@@ -1,0 +1,105 @@
+# AI-Powered Stock Market Intelligence Dashboard
+
+An end-to-end **Business Intelligence + Generative AI** analytics platform combining **Python**, **LLMs (OpenAI / Gemini)**, **SQL**, **Power BI (Power Query M + DAX)**, and an interactive **Streamlit + Plotly** web preview to analyze equity price trends, trading volume anomalies, company financials, and AI-synthesized news sentiment.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Market Data & Financials<br/>(Yahoo Finance / Synthetic Engine)"] --> C["stock_ai_pipeline.py"]
+    B["Financial News Headlines<br/>(OpenAI / Gemini LLM or Local NLP Fallback)"] --> C
+    C --> D["stock_market_data.csv<br/>(1,800 OHLCV + Technicals + Financials)"]
+    C --> E["stock_ai_sentiment.csv<br/>(LLM Sentiment + Catalysts + Insights)"]
+    D --> F["Power BI Desktop<br/>(Power Query M Star Schema + DAX)"]
+    E --> F
+    D --> G["SQL Warehouse<br/>(stock_analytics_queries.sql)"]
+    E --> G
+    D --> H["Streamlit Web Dashboard<br/>(app.py + Plotly)"]
+    E --> H
+```
+
+---
+
+## Project Structure
+
+| File | Description |
+| --- | --- |
+| `stock_ai_pipeline.py` | Python ETL & Generative AI pipeline computing SMA-20/50, RSI-14, 20D volatility, volume spikes, fundamentals, and LLM news sentiment/summaries. |
+| `stock_market_data.csv` | Clean Power BI & SQL-ready market dataset (10 bellwether equities × 180 trading days). |
+| `stock_ai_sentiment.csv` | News sentiment scores, confidence, catalyst categories, and executive AI insights. |
+| `stock_analytics_queries.sql` | PostgreSQL / DuckDB DDL, Golden Cross detection, volume spike correlation, and BI view (`vw_stock_ai_intelligence`). |
+| `stock_dax_measures.dax` | 25+ Power BI DAX measures across Price, Volume, Technicals, Financials, and `Dynamic AI Executive Summary`. |
+| `powerbi_setup_guide.md` | Step-by-step Star Schema modeling guide, Power Query (`M`) scripts, and Python-in-Power-BI integration. |
+| `app.py` | Interactive dark-mode Streamlit + Plotly dashboard preview mirroring the Power BI report pages. |
+| `requirements.txt` | Python dependencies for the web dashboard and optional live data/LLM connectors. |
+| `.streamlit/config.toml` | Custom dark financial theme configuration for Streamlit. |
+| `.env.example` | Environment template for optional `OPENAI_API_KEY` or `GEMINI_API_KEY`. |
+
+---
+
+## Quickstart (Local Setup)
+
+### 1. Generate or Refresh the Datasets
+`stock_ai_pipeline.py` runs out of the box with Python 3.10+ (even offline, using its deterministic financial engine + local NLP fallback):
+
+```powershell
+python stock_ai_pipeline.py
+```
+
+Optional modes:
+- **Live Market + LLM Mode**: Copy `.env.example` to `.env`, set `OPENAI_API_KEY` or `GEMINI_API_KEY`, install requirements, and run:
+  ```powershell
+  python stock_ai_pipeline.py --mode live
+  ```
+- **Offline Deterministic Mode**:
+  ```powershell
+  python stock_ai_pipeline.py --mode synthetic
+  ```
+
+### 2. Launch the Interactive Web Dashboard Preview
+```powershell
+pip install -r requirements.txt
+streamlit run app.py
+```
+Open the local URL printed by Streamlit (typically `http://localhost:8501`).
+
+---
+
+## Power BI Desktop Integration
+
+1. Open **Power BI Desktop**.
+2. Follow [`powerbi_setup_guide.md`](powerbi_setup_guide.md) to import `stock_market_data.csv` and `stock_ai_sentiment.csv` using the provided **Power Query (`M`)** scripts to create the Star Schema (`Dim_Company`, `Dim_Date`, `Fact_Market_Prices`, `Fact_AI_Sentiment`).
+3. Create the KPIs and dynamic narrative measures from [`stock_dax_measures.dax`](stock_dax_measures.dax).
+4. *(Optional)* Connect directly to `stock_ai_pipeline.py` via **Get Data → Python script** for one-click refresh inside Power BI.
+
+---
+
+## Deployment (GitHub, Streamlit Cloud & Render)
+
+### GitHub + Streamlit Community Cloud (Recommended)
+1. Push this directory to a GitHub repository.
+2. Go to [share.streamlit.io](https://share.streamlit.io), select your repository, and set **Main file path** to `app.py`.
+3. *(Optional)* Add `OPENAI_API_KEY` or `GEMINI_API_KEY` in **App Settings → Secrets**.
+4. Deploy — `app.py` automatically runs `stock_ai_pipeline.py` if CSVs are missing and serves the interactive dashboard.
+
+### Render Web Service
+1. Connect your GitHub repository in Render as a **Web Service** (`Python 3`).
+2. **Build Command**: `pip install -r requirements.txt`
+3. **Start Command**: `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
+
+---
+
+## Screenshots & Portfolio Preview Guidance
+
+To showcase this project on GitHub or your portfolio:
+1. Run `streamlit run app.py` and capture screenshots of:
+   - `assets/overview_kpis.png` — Executive KPI cards, AI Briefing banner, and Candlestick + SMA/Volume/RSI chart.
+   - `assets/ai_sentiment_feed.png` — LLM Sentiment Timeline, Catalyst Impact chart, and AI News Feed.
+   - `assets/financials_matrix.png` — Valuation vs. Growth bubble scatter and Sector Margin comparison.
+   - `assets/powerbi_report.png` — Your Power BI Desktop `.pbix` report canvas using `stock_dax_measures.dax`.
+2. Save them in an `assets/` folder and embed them here with Markdown:
+   ```markdown
+   ![Executive Overview](assets/overview_kpis.png)
+   ```

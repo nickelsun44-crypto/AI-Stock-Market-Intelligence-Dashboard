@@ -1,0 +1,244 @@
+// =============================================================================
+// AI-Powered Stock Market Intelligence Dashboard
+// Power BI DAX Measures Library
+// =============================================================================
+// Model Tables:
+//   - Fact_Market_Prices (from stock_market_data.csv)
+//   - Fact_AI_Sentiment  (from stock_ai_sentiment.csv)
+//   - Dim_Company        (distinct ticker attributes derived in Power Query)
+//   - Dim_Date           (calendar table linked to Fact_*[date])
+// =============================================================================
+
+
+// -----------------------------------------------------------------------------
+// 1. PRICE & RETURN KPIs
+// -----------------------------------------------------------------------------
+
+Latest Close Price =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[close] ),
+        Fact_Market_Prices[date] = MaxDate
+    )
+
+Previous Close Price =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+VAR PrevDate =
+    CALCULATE(
+        MAX( Fact_Market_Prices[date] ),
+        Fact_Market_Prices[date] < MaxDate
+    )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[close] ),
+        Fact_Market_Prices[date] = PrevDate
+    )
+
+Daily Price Change ($) =
+[Latest Close Price] - [Previous Close Price]
+
+Daily Return % =
+DIVIDE( [Daily Price Change ($)], [Previous Close Price], 0 )
+
+Period Start Close =
+VAR MinDate = MIN( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[close] ),
+        Fact_Market_Prices[date] = MinDate
+    )
+
+Period Return % =
+DIVIDE( [Latest Close Price] - [Period Start Close], [Period Start Close], 0 )
+
+52W High Price =
+MAX( Fact_Market_Prices[high_52w] )
+
+52W Low Price =
+MIN( Fact_Market_Prices[low_52w] )
+
+Distance from 52W High % =
+DIVIDE( [Latest Close Price] - [52W High Price], [52W High Price], 0 )
+
+
+// -----------------------------------------------------------------------------
+// 2. TRADING VOLUME & LIQUIDITY
+// -----------------------------------------------------------------------------
+
+Total Trading Volume =
+SUM( Fact_Market_Prices[volume] )
+
+Avg Daily Volume =
+AVERAGE( Fact_Market_Prices[volume] )
+
+Latest Volume Spike Ratio =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[volume_spike_ratio] ),
+        Fact_Market_Prices[date] = MaxDate
+    )
+
+High Volume Spike Days =
+CALCULATE(
+    COUNTROWS( Fact_Market_Prices ),
+    Fact_Market_Prices[volume_spike_ratio] >= 1.5
+)
+
+
+// -----------------------------------------------------------------------------
+// 3. TECHNICAL INDICATORS & RISK
+// -----------------------------------------------------------------------------
+
+Latest SMA 20 =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[sma_20] ),
+        Fact_Market_Prices[date] = MaxDate
+    )
+
+Latest SMA 50 =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[sma_50] ),
+        Fact_Market_Prices[date] = MaxDate
+    )
+
+Technical Trend Signal =
+IF(
+    ISBLANK( [Latest SMA 20] ) || ISBLANK( [Latest SMA 50] ),
+    "N/A",
+    IF( [Latest SMA 20] >= [Latest SMA 50], "Bullish (SMA20 >= SMA50)", "Bearish (SMA20 < SMA50)" )
+)
+
+Latest RSI 14 =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[rsi_14] ),
+        Fact_Market_Prices[date] = MaxDate
+    )
+
+RSI Regime =
+VAR RsiVal = [Latest RSI 14]
+RETURN
+    SWITCH(
+        TRUE(),
+        ISBLANK( RsiVal ), "N/A",
+        RsiVal >= 70, "Overbought (>=70)",
+        RsiVal <= 30, "Oversold (<=30)",
+        "Neutral (30-70)"
+    )
+
+Annualized Volatility % =
+VAR MaxDate = MAX( Fact_Market_Prices[date] )
+RETURN
+    CALCULATE(
+        AVERAGE( Fact_Market_Prices[volatility_20d_pct] ),
+        Fact_Market_Prices[date] = MaxDate
+    ) / 100
+
+
+// -----------------------------------------------------------------------------
+// 4. COMPANY FINANCIALS
+// -----------------------------------------------------------------------------
+
+Total Market Cap ($B) =
+SUMX(
+    VALUES( Dim_Company[ticker] ),
+    CALCULATE( MAX( Dim_Company[market_cap_b] ) )
+)
+
+Avg P/E Ratio =
+AVERAGE( Dim_Company[pe_ratio] )
+
+Avg Revenue Growth YoY % =
+AVERAGE( Dim_Company[revenue_growth_yoy_pct] ) / 100
+
+Avg Profit Margin % =
+AVERAGE( Dim_Company[profit_margin_pct] ) / 100
+
+Valuation Tier =
+VAR PE = [Avg P/E Ratio]
+RETURN
+    SWITCH(
+        TRUE(),
+        ISBLANK( PE ), "N/A",
+        PE >= 45, "High-Growth Premium",
+        PE >= 25, "Growth",
+        "Value / Core"
+    )
+
+
+// -----------------------------------------------------------------------------
+// 5. GENERATIVE AI SENTIMENT & EXECUTIVE NARRATIVE
+// -----------------------------------------------------------------------------
+
+Total News Analyzed =
+COUNTROWS( Fact_AI_Sentiment )
+
+Avg AI Sentiment Score =
+AVERAGE( Fact_AI_Sentiment[sentiment_score] )
+
+Bullish News Count =
+CALCULATE(
+    COUNTROWS( Fact_AI_Sentiment ),
+    Fact_AI_Sentiment[sentiment_label] = "Bullish"
+)
+
+Bearish News Count =
+CALCULATE(
+    COUNTROWS( Fact_AI_Sentiment ),
+    Fact_AI_Sentiment[sentiment_label] = "Bearish"
+)
+
+Bullish News % =
+DIVIDE( [Bullish News Count], [Total News Analyzed], 0 )
+
+Bearish News % =
+DIVIDE( [Bearish News Count], [Total News Analyzed], 0 )
+
+Sentiment Regime =
+VAR Score = [Avg AI Sentiment Score]
+RETURN
+    SWITCH(
+        TRUE(),
+        ISBLANK( Score ), "No Coverage",
+        Score >= 0.25, "Strong Bullish",
+        Score >= 0.05, "Moderately Bullish",
+        Score <= -0.25, "Strong Bearish",
+        Score <= -0.05, "Moderately Bearish",
+        "Neutral"
+    )
+
+Composite AI Conviction =
+VAR SentScore = [Avg AI Sentiment Score]
+VAR TechBull = [Latest SMA 20] >= [Latest SMA 50]
+RETURN
+    SWITCH(
+        TRUE(),
+        SentScore >= 0.20 && TechBull, "High-Conviction Bullish",
+        SentScore <= -0.15 && NOT( TechBull ), "Risk-Off Bearish",
+        "Mixed / Tactical Watch"
+    )
+
+Dynamic AI Executive Summary =
+VAR SelectedTicker = SELECTEDVALUE( Dim_Company[ticker], "Portfolio" )
+VAR LatestPrice = FORMAT( [Latest Close Price], "$#,##0.00" )
+VAR PeriodRet = FORMAT( [Period Return %], "+0.0%;-0.0%;0.0%" )
+VAR SentScore = FORMAT( [Avg AI Sentiment Score], "+0.00;-0.00;0.00" )
+VAR BullShare = FORMAT( [Bullish News %], "0%" )
+VAR TopHeadline =
+    MAXX(
+        TOPN( 1, Fact_AI_Sentiment, Fact_AI_Sentiment[date], DESC, Fact_AI_Sentiment[confidence_score], DESC ),
+        Fact_AI_Sentiment[ai_insight]
+    )
+RETURN
+    SelectedTicker & " trades at " & LatestPrice
+        & " (" & PeriodRet & " period return). Technical trend is " & [Technical Trend Signal]
+        & " with RSI at " & FORMAT( [Latest RSI 14], "0.0" ) & ". "
+        & "Generative AI sentiment averages " & SentScore & " (" & BullShare & " bullish across "
+        & [Total News Analyzed] & " news events). Key AI takeaway: " & COALESCE( TopHeadline, "No recent headlines." )
