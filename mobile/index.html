@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="StockAI" />
+  <meta name="description" content="AI-Powered Stock Market Intelligence Mobile App with technical charts, financials, and LLM news sentiment." />
+  <title>StockAI Intelligence</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <img src="/icons/icon-192.png" alt="StockAI" class="brand-icon" />
+        <div>
+          <div class="brand-title">StockAI <span class="badge-live" id="statusDot">LIVE</span></div>
+          <div class="brand-sub" id="lastLoadedText">Loading intelligence...</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn hidden" id="installBtn" type="button" title="Install Mobile App">Install</button>
+        <button class="icon-btn" id="refreshBtn" type="button" title="Refresh Pipeline Data">↻ Refresh</button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-content">
+      <!-- TAB 1: MARKETS -->
+      <section id="tab-markets" class="tab-panel active">
+        <div class="ticker-strip" id="tickerStrip" aria-label="Stock Ticker Selector"></div>
+
+        <article class="hero-card" id="heroCard">
+          <div class="hero-top">
+            <div>
+              <div class="hero-ticker-row">
+                <span class="hero-ticker" id="heroTicker">--</span>
+                <span class="pill pill-sector" id="heroSector">--</span>
+              </div>
+              <div class="hero-company" id="heroCompany">Loading company...</div>
+            </div>
+            <div class="hero-price-col">
+              <div class="hero-price" id="heroPrice">$0.00</div>
+              <div class="hero-change" id="heroChange">--</div>
+            </div>
+          </div>
+
+          <div class="chart-toolbar">
+            <div class="seg-group" id="timeframeGroup">
+              <button class="seg-btn" data-days="22" type="button">1M</button>
+              <button class="seg-btn active" data-days="65" type="button">3M</button>
+              <button class="seg-btn" data-days="180" type="button">6M</button>
+            </div>
+            <div class="seg-group" id="chartTypeGroup">
+              <button class="seg-btn active" data-type="line" type="button">Line</button>
+              <button class="seg-btn" data-type="candle" type="button">Candles</button>
+            </div>
+          </div>
+
+          <div class="scrub-readout" id="scrubReadout">Touch or drag chart to inspect daily OHLC, SMA &amp; RSI</div>
+
+          <div class="chart-wrap">
+            <canvas id="priceCanvas"></canvas>
+          </div>
+          <div class="chart-legend">
+            <span class="leg-item"><i class="dot dot-price"></i>Close</span>
+            <span class="leg-item"><i class="dot dot-sma20"></i>SMA 20</span>
+            <span class="leg-item"><i class="dot dot-sma50"></i>SMA 50</span>
+            <span class="leg-item"><i class="dot dot-rsi"></i>RSI(14): <strong id="legendRsi">--</strong></span>
+          </div>
+        </article>
+
+        <!-- 2x2 Mobile KPI Grid -->
+        <div class="kpi-grid">
+          <div class="kpi-tile">
+            <div class="kpi-label">Volume &amp; Spike</div>
+            <div class="kpi-val" id="kpiVolume">--</div>
+            <div class="kpi-sub" id="kpiVolumeSub">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Technical Trend</div>
+            <div class="kpi-val" id="kpiTrend">--</div>
+            <div class="kpi-sub" id="kpiTrendSub">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">AI Sentiment</div>
+            <div class="kpi-val" id="kpiSent">--</div>
+            <div class="kpi-sub" id="kpiSentSub">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Valuation / Growth</div>
+            <div class="kpi-val" id="kpiVal">--</div>
+            <div class="kpi-sub" id="kpiValSub">--</div>
+          </div>
+        </div>
+
+        <!-- Generative AI Briefing -->
+        <article class="ai-card">
+          <div class="ai-card-head">
+            <span>🤖 Generative AI Briefing</span>
+            <span class="engine-pill" id="aiEngineBadge">--</span>
+          </div>
+          <p class="ai-summary" id="aiExecSummary">Loading AI executive briefing...</p>
+          <div class="ai-catalyst-box">
+            <span class="ai-catalyst-label">Latest Catalyst Takeaway</span>
+            <p class="ai-catalyst-text" id="aiLatestInsight">--</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 2: AI PULSE (SENTIMENT) -->
+      <section id="tab-sentiment" class="tab-panel">
+        <div class="section-head">
+          <h2>AI News Sentiment</h2>
+          <span class="muted" id="sentCountLabel">0 stories</span>
+        </div>
+
+        <div class="sent-summary-card">
+          <div class="sent-metrics-row">
+            <div>
+              <div class="kpi-label">Avg Score</div>
+              <div class="kpi-val" id="sentAvgScore">0.00</div>
+            </div>
+            <div>
+              <div class="kpi-label">Bullish</div>
+              <div class="kpi-val pos" id="sentBullCount">0</div>
+            </div>
+            <div>
+              <div class="kpi-label">Neutral</div>
+              <div class="kpi-val" id="sentNeutCount">0</div>
+            </div>
+            <div>
+              <div class="kpi-label">Bearish</div>
+              <div class="kpi-val neg" id="sentBearCount">0</div>
+            </div>
+          </div>
+          <div class="sent-bar-track" id="sentDistBar">
+            <div class="sent-bar-bull" style="width: 50%"></div>
+            <div class="sent-bar-neut" style="width: 25%"></div>
+            <div class="sent-bar-bear" style="width: 25%"></div>
+          </div>
+        </div>
+
+        <div class="filter-controls">
+          <input type="search" id="sentSearchInput" class="search-input" placeholder="Search ticker, headline, or catalyst..." />
+          <div class="chip-row" id="sentLabelChips">
+            <button class="chip active" data-label="ALL" type="button">All</button>
+            <button class="chip" data-label="Bullish" type="button">Bullish</button>
+            <button class="chip" data-label="Neutral" type="button">Neutral</button>
+            <button class="chip" data-label="Bearish" type="button">Bearish</button>
+            <button class="chip" id="sentTickerToggle" data-scope="ALL" type="button">Focus: All</button>
+          </div>
+        </div>
+
+        <article class="card-block">
+          <div class="block-title">Catalyst Impact Breakdown</div>
+          <div id="catalystList" class="catalyst-list"></div>
+        </article>
+
+        <div id="newsFeedList" class="news-list"></div>
+      </section>
+
+      <!-- TAB 3: FINANCIALS -->
+      <section id="tab-financials" class="tab-panel">
+        <div class="section-head">
+          <h2>Financials &amp; Screener</h2>
+          <select id="finSortSelect" class="sort-select" aria-label="Sort companies">
+            <option value="market_cap_b">Sort: Market Cap</option>
+            <option value="revenue_growth_yoy_pct">Sort: Rev Growth</option>
+            <option value="period_return_pct">Sort: 6M Return</option>
+            <option value="avg_sentiment">Sort: AI Sentiment</option>
+            <option value="pe_ratio">Sort: P/E Ratio</option>
+          </select>
+        </div>
+
+        <div class="chip-row scrollable-chips" id="sectorChips"></div>
+
+        <div class="sector-scroll" id="sectorCards"></div>
+
+        <div id="companyScreenerList" class="screener-list"></div>
+      </section>
+
+      <!-- TAB 4: WATCHLIST & MOBILE / BI INFO -->
+      <section id="tab-bi" class="tab-panel">
+        <div class="section-head">
+          <h2>Leaderboard &amp; BI Stack</h2>
+        </div>
+
+        <article class="card-block">
+          <div class="block-title">6-Month Performance Leaderboard</div>
+          <div id="leaderboardList" class="leaderboard-list"></div>
+        </article>
+
+        <article class="card-block">
+          <div class="block-title">📱 Install as a Mobile App (PWA)</div>
+          <ul class="guide-list">
+            <li><strong>Android (Chrome):</strong> Open this URL over Wi-Fi or cloud HTTPS → tap <em>Install</em> above or menu <strong>⋮ → Add to Home screen</strong>.</li>
+            <li><strong>iPhone (Safari):</strong> Tap the <strong>Share</strong> icon → <strong>Add to Home Screen</strong> for full-screen standalone app mode.</li>
+            <li><strong>Same Wi-Fi Tip:</strong> Run <code>python mobile_app.py</code> on your PC and open the printed <em>Phone URL</em> on your mobile browser.</li>
+          </ul>
+        </article>
+
+        <article class="card-block">
+          <div class="block-title">⚡ Power BI, DAX &amp; SQL Architecture</div>
+          <p class="muted small-copy">
+            This mobile app consumes the same datasets powering the Power BI Star Schema
+            (<code>Dim_Company</code>, <code>Dim_Date</code>, <code>Fact_Market_Prices</code>, <code>Fact_AI_Sentiment</code>).
+          </p>
+          <div class="stack-pills">
+            <span class="pill">stock_ai_pipeline.py</span>
+            <span class="pill">stock_dax_measures.dax</span>
+            <span class="pill">stock_analytics_queries.sql</span>
+            <span class="pill">powerbi_setup_guide.md</span>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Mobile Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary Mobile Navigation">
+      <button class="nav-btn active" data-tab="markets" type="button">
+        <span class="nav-ico">📈</span>
+        <span class="nav-lbl">Markets</span>
+      </button>
+      <button class="nav-btn" data-tab="sentiment" type="button">
+        <span class="nav-ico">🧠</span>
+        <span class="nav-lbl">AI Pulse</span>
+      </button>
+      <button class="nav-btn" data-tab="financials" type="button">
+        <span class="nav-ico">🏢</span>
+        <span class="nav-lbl">Financials</span>
+      </button>
+      <button class="nav-btn" data-tab="bi" type="button">
+        <span class="nav-ico">⚡</span>
+        <span class="nav-lbl">BI &amp; App</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

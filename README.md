@@ -18,6 +18,8 @@ flowchart LR
     E --> G
     D --> H["Streamlit Web Dashboard<br/>(app.py + Plotly)"]
     E --> H
+    D --> I["Mobile-First PWA App<br/>(mobile_app.py + mobile/)"]
+    E --> I
 ```
 
 ---
@@ -33,6 +35,8 @@ flowchart LR
 | `stock_dax_measures.dax` | 25+ Power BI DAX measures across Price, Volume, Technicals, Financials, and `Dynamic AI Executive Summary`. |
 | `powerbi_setup_guide.md` | Step-by-step Star Schema modeling guide, Power Query (`M`) scripts, and Python-in-Power-BI integration. |
 | `app.py` | Interactive dark-mode Streamlit + Plotly dashboard preview mirroring the Power BI report pages. |
+| `mobile_app.py` | Zero-dependency Python REST API & Mobile-First Progressive Web App (PWA) server. |
+| `mobile/` | Installable mobile web app (`index.html`, `styles.css`, `app.js`, `manifest.json`, `sw.js`, `icons/`). |
 | `requirements.txt` | Python dependencies for the web dashboard and optional live data/LLM connectors. |
 | `.streamlit/config.toml` | Custom dark financial theme configuration for Streamlit. |
 | `.env.example` | Environment template for optional `OPENAI_API_KEY` or `GEMINI_API_KEY`. |
@@ -58,7 +62,18 @@ Optional modes:
   python stock_ai_pipeline.py --mode synthetic
   ```
 
-### 2. Launch the Interactive Web Dashboard Preview
+### 2. Launch the Mobile-First PWA App (Android / iOS Ready)
+Works out of the box with Python 3.10+ (no extra frameworks needed):
+
+```powershell
+python mobile_app.py
+```
+- Open `http://127.0.0.1:8000` on your PC, or open the **Phone URL** (`http://<your-PC-IP>:8000`) printed in the terminal from your phone on the same Wi-Fi.
+- **Install on Phone**:
+  - **Android (Chrome)**: Tap **Install** in the app header or **⋮ → Add to Home screen**.
+  - **iPhone (Safari)**: Tap **Share → Add to Home Screen** for standalone full-screen mode.
+
+### 3. Launch the Interactive Streamlit Web Dashboard Preview
 ```powershell
 pip install -r requirements.txt
 streamlit run app.py
@@ -86,8 +101,12 @@ Open the local URL printed by Streamlit (typically `http://localhost:8501`).
 
 ### Render Web Service
 1. Connect your GitHub repository in Render as a **Web Service** (`Python 3`).
-2. **Build Command**: `pip install -r requirements.txt`
-3. **Start Command**: `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
+2. **For Mobile PWA App**:
+   - **Build Command**: *(none needed, or `pip install -r requirements.txt` for live `yfinance`)*
+   - **Start Command**: `python mobile_app.py --host 0.0.0.0 --port $PORT`
+3. **For Streamlit Dashboard**:
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
 
 ---
 
