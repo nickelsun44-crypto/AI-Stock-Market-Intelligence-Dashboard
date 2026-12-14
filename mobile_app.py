@@ -598,6 +598,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
+    threading.Thread(target=AI_ASSISTANT.warmup, daemon=True).start()
     lan_ip = get_lan_ip()
     print("=" * 68)
     print("  Stock AI Analysis (India 50 · US 100 · Metals · Qwen2.5-3B) Running")

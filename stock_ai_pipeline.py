@@ -18,6 +18,7 @@ Outputs clean, Power BI, SQL & Mobile-App ready CSV files:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import csv
 import datetime as dt
 import json
@@ -381,6 +382,51 @@ def generate_trading_dates(end_date: dt.date, num_days: int = 180) -> List[dt.da
     return dates
 
 
+def fetch_batch_live_ohlcv(tickers: List[str], days: int = 180) -> Dict[str, List[Dict[str, Any]]]:
+    """Batch-downloads OHLCV for all tickers concurrently using yfinance."""
+    if yf is None or not tickers:
+        return {}
+    results: Dict[str, List[Dict[str, Any]]] = {}
+    try:
+        df = yf.download(
+            tickers=tickers,
+            period="9mo",
+            interval="1d",
+            group_by="ticker",
+            threads=True,
+            progress=False,
+            auto_adjust=False,
+        )
+        if df is None or df.empty:
+            return {}
+        multi = hasattr(df.columns, "levels")
+        for t in tickers:
+            try:
+                sub = df[t] if multi else df
+                sub = sub.dropna(subset=["Close"]).tail(days)
+                if len(sub) < 30:
+                    continue
+                bars: List[Dict[str, Any]] = []
+                for ts, row in sub.iterrows():
+                    bars.append(
+                        {
+                            "date": ts.date(),
+                            "open": float(row["Open"]),
+                            "high": float(row["High"]),
+                            "low": float(row["Low"]),
+                            "close": float(row["Close"]),
+                            "volume": int(row["Volume"]) if not math.isnan(float(row["Volume"])) else 0,
+                        }
+                    )
+                if len(bars) >= 30:
+                    results[t] = bars
+            except Exception:
+                continue
+    except Exception:
+        return {}
+    return results
+
+
 def fetch_live_ohlcv(ticker: str, days: int = 180) -> Optional[List[Dict[str, Any]]]:
     if yf is None:
         return None
@@ -587,39 +633,37 @@ def fetch_live_indian_rss_news(universe: List[Dict[str, Any]], max_items: int = 
         if len(first_word) >= 4:
             keyword_map.append((first_word, comp))
 
-    collected: List[Dict[str, str]] = []
-    seen_titles = set()
-
-    for source_name, url in RSS_FEEDS:
+    def _read_feed(feed_tuple: Tuple[str, str]) -> List[Dict[str, str]]:
+        source_name, url = feed_tuple
+        out: List[Dict[str, str]] = []
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "StockAI-Intelligence/2.0"})
-            with urllib.request.urlopen(req, timeout=4) as resp:
+            with urllib.request.urlopen(req, timeout=2.5) as resp:
                 xml_bytes = resp.read()
             root = ET.fromstring(xml_bytes)
             for item in root.findall(".//item"):
                 title = (item.findtext("title") or "").strip()
-                if not title or title in seen_titles:
+                if not title:
                     continue
                 lower_t = title.lower()
-                matched_comp = None
                 for kw, comp in keyword_map:
                     if kw in lower_t:
-                        matched_comp = comp
+                        out.append({"ticker": comp["ticker"], "source": source_name, "headline": title})
                         break
-                if matched_comp is None:
-                    continue
-                seen_titles.add(title)
-                collected.append(
-                    {
-                        "ticker": matched_comp["ticker"],
-                        "source": source_name,
-                        "headline": title,
-                    }
-                )
-                if len(collected) >= max_items:
-                    return collected
         except Exception:
-            continue
+            pass
+        return out
+
+    collected: List[Dict[str, str]] = []
+    seen_titles = set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(RSS_FEEDS)) as pool:
+        for feed_items in pool.map(_read_feed, RSS_FEEDS):
+            for entry in feed_items:
+                if entry["headline"] not in seen_titles:
+                    seen_titles.add(entry["headline"])
+                    collected.append(entry)
+                    if len(collected) >= max_items:
+                        return collected
     return collected
 
 
@@ -791,14 +835,13 @@ def run_pipeline(
     if mode == "auto" and os.getenv("ENABLE_AUTO_LIVE", "0") == "1":
         try_live = True
 
+    live_bars_map = fetch_batch_live_ohlcv([c["ticker"] for c in universe], days=days) if try_live else {}
     live_hits = 0
     for idx, company in enumerate(universe):
         ticker = company["ticker"]
-        raw_bars = None
-        if try_live:
-            raw_bars = fetch_live_ohlcv(ticker, days=days)
-            if raw_bars is not None:
-                live_hits += 1
+        raw_bars = live_bars_map.get(ticker)
+        if raw_bars is not None:
+            live_hits += 1
 
         if raw_bars is None:
             raw_bars = generate_synthetic_ohlcv(company, trading_dates, seed=202600 + idx * 19)

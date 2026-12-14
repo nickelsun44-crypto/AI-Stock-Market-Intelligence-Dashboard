@@ -858,12 +858,17 @@ function renderLeaderboard(customList) {
 
 async function bootstrap() {
   try {
-    state.overview = await apiGet("/api/overview");
+    const [ov, wl] = await Promise.all([
+      apiGet("/api/overview"),
+      apiGet("/api/watchlist").catch(() => ({ items: [] }))
+    ]);
+    state.overview = ov;
+    state.watchlistSet = new Set((wl.items || []).map((i) => i.ticker));
     if (state.overview.stocks.length && !state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
       state.activeTicker = state.overview.stocks[0].ticker;
     }
     document.getElementById("lastLoadedText").textContent = `${state.overview.count} Assets (India 50 · US 100 · Metals) · ${state.overview.last_loaded.slice(11, 16)}`;
-    await syncWatchlistSet();
+    renderTickerStrip();
     await loadStockDetail(state.activeTicker);
   } catch {
     showToast("Failed to load market API");

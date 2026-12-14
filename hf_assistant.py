@@ -143,6 +143,11 @@ class HuggingFaceStockAssistant:
         self._model = None
         self._tf_attempted = False
         self._load_error: Optional[str] = None
+        self._response_cache: Dict[str, Dict[str, Any]] = {}
+
+    def warmup(self) -> None:
+        """Pre-loads the local GGUF server in background so first query has zero cold-start."""
+        self._ensure_llama_server()
 
     def status(self) -> Dict[str, Any]:
         hf_token_present = bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN"))
@@ -206,7 +211,8 @@ class HuggingFaceStockAssistant:
             except Exception:
                 pass
 
-            threads = str(max(4, (os.cpu_count() or 8) - 2))
+            gen_threads = str(min(6, max(4, (os.cpu_count() or 8) // 2)))
+            batch_threads = str(max(6, (os.cpu_count() or 8) - 2))
             try:
                 self._llama_proc = subprocess.Popen(
                     [
@@ -214,8 +220,12 @@ class HuggingFaceStockAssistant:
                         "-m", gguf,
                         "--host", "127.0.0.1",
                         "--port", str(self._llama_server_port),
-                        "-c", "2048",
-                        "-t", threads,
+                        "-c", "1536",
+                        "-b", "512",
+                        "-ub", "256",
+                        "-fa", "on",
+                        "-t", gen_threads,
+                        "-tb", batch_threads,
                     ],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
@@ -445,7 +455,7 @@ class HuggingFaceStockAssistant:
         if not matched:
             matched = overview_stocks[:5]
 
-        selected = matched[:5]
+        selected = matched[:3]
         bull_trend = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
         avg_ret = sum(s["period_return_pct"] for s in overview_stocks) / max(1, len(overview_stocks))
         top_gainer = max(overview_stocks, key=lambda x: x["period_return_pct"])
@@ -533,7 +543,7 @@ class HuggingFaceStockAssistant:
                 payload = json.dumps(
                     {
                         "messages": messages,
-                        "max_tokens": 480,
+                        "max_tokens": 240,
                         "temperature": 0.4,
                         "top_p": 0.9,
                         "repeat_penalty": 1.18,
@@ -663,6 +673,13 @@ class HuggingFaceStockAssistant:
         focus_ticker: Optional[str] = None,
         history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
+        cache_key = None
+        if not history:
+            cache_key = f"{question.strip().lower()}::{focus_ticker or ''}"
+            cached = self._response_cache.get(cache_key)
+            if cached is not None:
+                return dict(cached)
+
         lang = self.detect_language(question)
         is_market = self.is_market_question(question, overview_stocks)
 
@@ -703,7 +720,7 @@ class HuggingFaceStockAssistant:
             answer = self._generate_fallback(question, lang, is_market, selected, overview_stocks)
             engine = "quantitative-rag-fallback"
 
-        return {
+        result = {
             "question": question,
             "language_detected": lang,
             "mode": "market-grounded" if is_market else "general-assistant",
@@ -712,6 +729,11 @@ class HuggingFaceStockAssistant:
             "referenced_tickers": [s["ticker"] for s in selected],
             "disclaimer": DISCLAIMER if is_market else "",
         }
+        if cache_key and not engine.startswith("quantitative"):
+            if len(self._response_cache) >= 64:
+                self._response_cache.pop(next(iter(self._response_cache)))
+            self._response_cache[cache_key] = dict(result)
+        return result
 
 
 def download_models() -> None:
