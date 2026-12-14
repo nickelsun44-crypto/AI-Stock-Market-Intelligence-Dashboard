@@ -83,14 +83,36 @@ function speakText(text, langHint, onDone) {
     return;
   }
   window.speechSynthesis.cancel();
-  const clean = String(text).replace(/\*\*/g, "").replace(/[₹]/g, "Rupees ");
-  const utter = new SpeechSynthesisUtterance(clean);
+  const clean = String(text)
+    .replace(/[#*`•]/g, " ")
+    .replace(/[₹]/g, "Rupees ")
+    .replace(/\$/g, "Dollars ")
+    .replace(/%/g, " percent ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const utter = new SpeechSynthesisUtterance(clean.slice(0, 750));
   const hasTamil = /[\u0B80-\u0BFF]/.test(clean);
   const hasHindi = /[\u0900-\u097F]/.test(clean);
-  utter.lang = hasTamil || langHint === "tamil" ? "ta-IN" : (hasHindi ? "hi-IN" : "en-IN");
+  const targetLang = hasTamil || langHint === "tamil" ? "ta-IN" : (hasHindi ? "hi-IN" : "en-IN");
+  utter.lang = targetLang;
+  const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+  if (voices.length) {
+    const langPrefix = targetLang.split("-")[0].toLowerCase();
+    const matched = voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase())
+      || voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+    if (matched) utter.voice = matched;
+  }
   utter.rate = 1.02;
-  utter.onend = () => { if (onDone) onDone(); };
-  utter.onerror = () => { if (onDone) onDone(); };
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(watchdog);
+    if (onDone) onDone();
+  };
+  const watchdog = setTimeout(finish, Math.max(8000, clean.length * 95));
+  utter.onend = finish;
+  utter.onerror = finish;
   window.speechSynthesis.speak(utter);
 }
 
@@ -853,6 +875,11 @@ function setupVoiceInput() {
     if (state.orbOpen) {
       document.getElementById("orbTranscript").textContent = `"${transcript}"`;
       setOrbState("thinking", "Thinking with Gemini / Gemma-3...");
+      const feed = document.getElementById("chatFeed");
+      const uDiv = document.createElement("div");
+      uDiv.className = "chat-msg user";
+      uDiv.innerHTML = `<div class="chat-meta">You (Voice)</div><div class="chat-bubble">${escapeHtml(transcript)}</div>`;
+      feed.appendChild(uDiv);
       try {
         const res = await fetch("/api/assistant", {
           method: "POST",
@@ -863,11 +890,21 @@ function setupVoiceInput() {
             history: state.chatHistory.slice(-4)
           })
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const ans = data.answer || "No response.";
         state.chatHistory.push({ role: "user", content: transcript });
         state.chatHistory.push({ role: "assistant", content: ans });
-        document.getElementById("orbReplyBox").innerHTML = formatChatMarkdown(ans);
+        if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
+
+        const aDiv = document.createElement("div");
+        aDiv.className = "chat-msg assistant";
+        aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(data.engine || "AI")} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
+        feed.appendChild(aDiv);
+
+        document.getElementById("orbReplyBox").innerHTML =
+          `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(data.engine || "AI")} · ${escapeHtml(data.language_detected || "auto")}</div>` +
+          formatChatMarkdown(ans);
         setOrbState("speaking", "Speaking response...");
         speakText(ans, data.language_detected, () => {
           if (state.orbOpen) {
@@ -885,11 +922,17 @@ function setupVoiceInput() {
     askAssistant(transcript);
   };
 
-  rec.onerror = () => {
+  rec.onerror = (ev) => {
     state.listening = false;
     micBtn.classList.remove("listening");
-    if (state.orbOpen) setOrbState("", "Didn't catch that — tap orb to speak");
-    else showToast("Could not capture voice — check mic permission");
+    const err = ev && ev.error ? ev.error : "";
+    const msg = err === "not-allowed"
+      ? "Mic permission denied — allow mic access in browser address bar"
+      : err === "no-speech"
+        ? "No speech detected — tap orb and speak clearly"
+        : "Could not capture voice — tap orb to retry";
+    if (state.orbOpen) setOrbState("", msg);
+    else showToast(msg);
   };
 
   rec.onend = () => {
@@ -1567,7 +1610,7 @@ function bindEvents() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=10").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=11").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

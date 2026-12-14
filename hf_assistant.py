@@ -99,11 +99,11 @@ SECTOR_ALIASES = {
 }
 
 TANGLISH_MARKERS = {
-    "epdi", "eppadi", "iruku", "irukku", "iruka", "irukanum", "enna", "nalla",
-    "sollu", "sollunga", "sollanum", "pannu", "panni", "panlam", "pannalam",
+    "epdi", "eppadi", "iruku", "irukku", "iruka", "irukanum", "enna", "ena", "nalla",
+    "sollu", "sollunga", "sollanum", "pannu", "panni", "panlam", "pannalam", "pannunga",
     "vaangalama", "vangalama", "venum", "mudiyuma", "mudiyala", "evlo", "evalo",
-    "inga", "atha", "intha", "pathu", "pathi", "aprom", "appadi", "theriyuma",
-    "nan", "naan", "enaku", "enakku", "oda", "mattum", "ella", "ellaam",
+    "inga", "atha", "intha", "pathu", "pathi", "aprom", "appadi", "theriyuma", "theriyum",
+    "nan", "naan", "enaku", "enakku", "oda", "mattum", "ella", "ellaam", "endral",
     "kuda", "romba", "konjam", "paru", "parunga", "kelu", "kelunga", "thambi",
     "anna", "machan", "bro", "athu", "ithu", "kudukura", "purichitu", "namma",
     "unga", "kitta", "kooda", "illa", "aana", "vaanga", "poga", "varum", "aagum",
@@ -324,7 +324,7 @@ class HuggingFaceStockAssistant:
         if "in tamil" in q_lower or "tamil la" in q_lower or "tamizhil" in q_lower:
             return "tamil" if "script" in q_lower else "tanglish"
         tokens = set(re.findall(r"[a-zA-Z]+", q_lower))
-        if len(tokens & TANGLISH_MARKERS) >= 1:
+        if len(tokens & TANGLISH_MARKERS) >= 1 or re.search(r"\b(?:na|nu)\s+(?:enna|ena)\b", q_lower):
             return "tanglish"
         if re.search(r"[\u0900-\u097F]", question):
             return "hindi"
@@ -353,11 +353,34 @@ class HuggingFaceStockAssistant:
         q_lower = question.lower()
         raw_tokens = set(re.findall(r"[A-Za-z0-9&\-\.=]+", question))
         tokens = set(re.findall(r"[a-z0-9&\-\.=]+", q_lower))
-        if (tokens & MARKET_KEYWORDS) or any(k in q_lower for k in TAMIL_MARKET_SUBSTRINGS):
-            return True
+
+        # Explicit stock/commodity symbol or company name always triggers grounded data
         for s in overview_stocks:
             if cls._matches_asset(question, q_lower, raw_tokens, tokens, s):
                 return True
+
+        has_live_intent = bool(
+            tokens & {"price", "nilavaram", "today", "ippo", "top", "best", "bullish", "bearish",
+                      "gainer", "gainers", "loser", "oversold", "volume", "spike", "recommend",
+                      "buy", "sell", "vaangalama", "vangalama", "compare", "vs", "gold", "silver",
+                      "copper", "oil", "crude", "bitcoin", "btc", "nifty", "us", "usa", "india",
+                      "sector", "bank", "pharma", "it", "tech", "auto", "portfolio", "watchlist"}
+            or any(k in q_lower for k in TAMIL_MARKET_SUBSTRINGS)
+            or any(p in q_lower for p in ("this stock", "intha stock", "current stock", "epdi iruku", "eppadi iruku"))
+        )
+
+        # Conceptual / educational questions ("stock na enna", "stock nan ena", "what is RSI", "explain trading")
+        # should NOT hijack onto RELIANCE.NS unless live/asset intent is present.
+        is_conceptual = bool(
+            re.search(r"\b((?:na|nan|nu)\s+(?:enna|ena)|endral\s+enna|what\s+is|what\s+are|define|meaning\s+of|explain|how\s+does|how\s+to|basics)\b", q_lower)
+            or re.search(r"\b(?:stock|share|market|trading|rsi|macd|bollinger|dividend|pe)\s+(?:enna|ena|meaning|basics)\b", q_lower)
+            or any(t in question for t in ("என்றால் என்ன", "என்ன என்பது", "விளக்கவும்"))
+        )
+        if is_conceptual and not has_live_intent:
+            return False
+
+        if has_live_intent or (tokens & MARKET_KEYWORDS):
+            return True
         return False
 
     def _select_relevant_stocks(
@@ -412,11 +435,13 @@ class HuggingFaceStockAssistant:
                     key=lambda x: (x["avg_sentiment"] * 50 + x["period_return_pct"]),
                     reverse=True,
                 )[:5]
-            elif focus_ticker:
+            elif focus_ticker and any(
+                p in q_lower for p in ("this stock", "intha stock", "current stock", "selected stock", "this chart", "focus")
+            ):
                 matched = [s for s in overview_stocks if s["ticker"].upper() == focus_ticker.upper()]
 
         if not matched:
-            matched = overview_stocks[:3]
+            matched = sorted(overview_stocks, key=lambda x: x["period_return_pct"], reverse=True)[:3]
 
         selected = matched[:3]
         bull_trend = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
@@ -481,7 +506,7 @@ class HuggingFaceStockAssistant:
             system_prompt = (
                 "You are Gemini-style AI Stock Analysis Assistant. You answer both general/complex questions and financial analysis questions. "
                 "For this market question, base every price, percentage, indicator (SMA, RSI, MACD, Support/Resistance), and sentiment score "
-                "STRICTLY on the provided Market Data Context. Be concise, clear, and accurate. "
+                "STRICTLY on the provided Market Data Context. Be concise (4-6 clear bullet points), crisp, and accurate so it completes cleanly. "
                 + lang_rule
             )
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
@@ -553,7 +578,7 @@ class HuggingFaceStockAssistant:
             payload = json.dumps(
                 {
                     "messages": messages,
-                    "max_tokens": 320,
+                    "max_tokens": 450,
                     "temperature": 0.35,
                     "top_p": 0.9,
                     "repeat_penalty": 1.15,
@@ -638,11 +663,12 @@ class HuggingFaceStockAssistant:
             )
 
         bull_cnt = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
-        header = (
-            f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} assets bullish trend la iruku."
-            if lang == "tanglish"
-            else f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} tracked assets are in a Bullish trend."
-        )
+        if lang == "tanglish":
+            header = f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} assets bullish trend la iruku."
+        elif lang == "tamil":
+            header = f"**உலகளாவிய சந்தை நிலவரம்:** {bull_cnt}/{len(overview_stocks)} பங்குகள்/உலோகங்கள் ஏற்றப் போக்கில் (Bullish) உள்ளன."
+        else:
+            header = f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} tracked assets are in a Bullish trend."
         lines = [header]
         for s in selected[:3]:
             cur = self._currency_symbol(s.get("currency", "INR"))
@@ -652,6 +678,14 @@ class HuggingFaceStockAssistant:
                     f"(1D {s['daily_return_pct']:+.2f}%, 6M {s['period_return_pct']:+.1f}%). "
                     f"Trend **{s['trend_signal']}**, RSI **{s['rsi_14']:.1f}**, MACD **{s.get('macd', 0.0):+.2f}**, "
                     f"AI Sentiment **{s['avg_sentiment']:+.2f}**."
+                )
+            elif lang == "tamil":
+                trend_ta = "ஏற்றம் (Bullish)" if s["trend_signal"] == "Bullish" else "இறக்கம் (Bearish)"
+                lines.append(
+                    f"• **{s['ticker']} ({s['company_name']})** — விலை **{cur}{s['close']:,.2f}** "
+                    f"(1 நாள் {s['daily_return_pct']:+.2f}%, 6 மாதம் {s['period_return_pct']:+.1f}%). "
+                    f"போக்கு **{trend_ta}**, RSI **{s['rsi_14']:.1f}**, MACD **{s.get('macd', 0.0):+.2f}**, "
+                    f"AI உணர்வு **{s['avg_sentiment']:+.2f}**."
                 )
             else:
                 lines.append(
