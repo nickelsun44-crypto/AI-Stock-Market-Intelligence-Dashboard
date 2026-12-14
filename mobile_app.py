@@ -3,8 +3,9 @@ Mobile-First PWA Server & JSON API for AI-Powered Stock Market Intelligence
 ===========================================================================
 Zero-dependency Python HTTP server (stdlib ThreadingHTTPServer) serving:
   1. Mobile-first Progressive Web App (mobile/) installable on Android & iOS
-  2. REST JSON APIs backed by India Top 50 (NIFTY 50) & Sentiment datasets
+  2. REST JSON APIs backed by India Top 50 (NIFTY 50) & FinBERT Sentiment
   3. Grounded Hugging Face AI Stock Assistant (POST /api/assistant)
+  4. SQLite Watchlist, Portfolio Tracker, Smart Alerts & Strategy Backtester
 
 Usage:
   python mobile_app.py
@@ -25,9 +26,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from hf_assistant import HuggingFaceStockAssistant
+from portfolio_store import UserPortfolioStore, run_strategy_backtest, scan_smart_alerts
 from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -53,15 +55,22 @@ class DataStore:
     def _parse_market_row(row: Dict[str, str]) -> Dict[str, Any]:
         float_fields = (
             "open", "high", "low", "close", "adj_close", "typical_price",
-            "daily_return_pct", "sma_20", "sma_50", "rsi_14", "volume_spike_ratio",
-            "volatility_20d_pct", "high_52w", "low_52w", "market_cap_b", "pe_ratio",
-            "eps", "revenue_growth_yoy_pct", "profit_margin_pct", "debt_to_equity",
-            "beta", "dividend_yield_pct",
+            "daily_return_pct", "sma_20", "sma_50", "rsi_14",
+            "ema_12", "ema_26", "macd", "macd_signal", "macd_hist",
+            "bb_upper", "bb_middle", "bb_lower", "support_20d", "resistance_20d",
+            "volume_spike_ratio", "volatility_20d_pct", "high_52w", "low_52w",
+            "market_cap_b", "pe_ratio", "eps", "revenue_growth_yoy_pct",
+            "profit_margin_pct", "debt_to_equity", "beta", "dividend_yield_pct",
         )
         parsed: Dict[str, Any] = dict(row)
         parsed.setdefault("currency", "INR" if row["ticker"].endswith(".NS") else "USD")
+        parsed.setdefault("market_group", "India Top 50" if row["ticker"].endswith(".NS") else "US Top 100")
+        parsed.setdefault("crossover_signal", "None")
         for key in float_fields:
-            parsed[key] = float(row[key])
+            if key in row and row[key] != "":
+                parsed[key] = float(row[key])
+            else:
+                parsed.setdefault(key, 0.0)
         parsed["volume"] = int(float(row["volume"]))
         parsed["volume_ma_20"] = int(float(row["volume_ma_20"]))
         return parsed
@@ -70,6 +79,7 @@ class DataStore:
     def _parse_sentiment_row(row: Dict[str, str]) -> Dict[str, Any]:
         parsed: Dict[str, Any] = dict(row)
         parsed.setdefault("currency", "INR" if row["ticker"].endswith(".NS") else "USD")
+        parsed.setdefault("market_group", "India Top 50" if row["ticker"].endswith(".NS") else "US Top 100")
         for key in ("sentiment_score", "confidence_score", "same_day_return_pct", "volume_spike_ratio"):
             parsed[key] = float(row[key])
         return parsed
@@ -77,15 +87,17 @@ class DataStore:
     def reload(self) -> None:
         with self._lock:
             if not MARKET_CSV_PATH.exists() or not SENTIMENT_CSV_PATH.exists():
-                run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "india"))
+                run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "all"))
 
             by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             sectors_set = set()
+            groups_set = set()
             with MARKET_CSV_PATH.open("r", encoding="utf-8", newline="") as handle:
                 for row in csv.DictReader(handle):
                     item = self._parse_market_row(row)
                     by_ticker.setdefault(item["ticker"], []).append(item)
                     sectors_set.add(item["sector"])
+                    groups_set.add(item["market_group"])
 
             for ticker in by_ticker:
                 by_ticker[ticker].sort(key=lambda r: r["date"])
@@ -99,9 +111,14 @@ class DataStore:
             self.market_by_ticker = by_ticker
             self.sentiment_rows = sent_rows
             self.sectors = sorted(sectors_set)
+            self.market_groups = sorted(groups_set)
             self.last_loaded = dt.datetime.now().isoformat(timespec="seconds")
 
-    def get_overview(self, sector: str = "All") -> Dict[str, Any]:
+    def latest_by_ticker(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            return {t: bars[-1] for t, bars in self.market_by_ticker.items() if bars}
+
+    def get_overview(self, sector: str = "All", market_group: str = "All") -> Dict[str, Any]:
         with self._lock:
             sent_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             for s in self.sentiment_rows:
@@ -110,6 +127,8 @@ class DataStore:
             tickers_summary: List[Dict[str, Any]] = []
             for ticker, bars in sorted(self.market_by_ticker.items()):
                 latest = bars[-1]
+                if market_group != "All" and latest.get("market_group") != market_group:
+                    continue
                 if sector != "All" and latest["sector"] != sector:
                     continue
                 first = bars[0]
@@ -128,6 +147,7 @@ class DataStore:
                         "company_name": latest["company_name"],
                         "sector": latest["sector"],
                         "industry": latest["industry"],
+                        "market_group": latest.get("market_group", "India Top 50"),
                         "currency": latest.get("currency", "INR"),
                         "date": latest["date"],
                         "close": latest["close"],
@@ -139,6 +159,13 @@ class DataStore:
                         "sma_20": latest["sma_20"],
                         "sma_50": latest["sma_50"],
                         "rsi_14": latest["rsi_14"],
+                        "macd": latest.get("macd", 0.0),
+                        "macd_signal": latest.get("macd_signal", 0.0),
+                        "bb_upper": latest.get("bb_upper", 0.0),
+                        "bb_lower": latest.get("bb_lower", 0.0),
+                        "support_20d": latest.get("support_20d", 0.0),
+                        "resistance_20d": latest.get("resistance_20d", 0.0),
+                        "crossover_signal": latest.get("crossover_signal", "None"),
                         "volatility_20d_pct": latest["volatility_20d_pct"],
                         "trend_signal": latest["trend_signal"],
                         "market_cap_b": latest["market_cap_b"],
@@ -155,6 +182,7 @@ class DataStore:
             tickers_summary.sort(key=lambda x: x["market_cap_b"], reverse=True)
             return {
                 "sectors": self.sectors,
+                "market_groups": self.market_groups,
                 "last_loaded": self.last_loaded,
                 "count": len(tickers_summary),
                 "stocks": tickers_summary,
@@ -186,6 +214,7 @@ class DataStore:
                 "company_name": latest["company_name"],
                 "sector": latest["sector"],
                 "industry": latest["industry"],
+                "market_group": latest.get("market_group", "India Top 50"),
                 "currency": latest.get("currency", "INR"),
                 "latest": latest,
                 "window_return_pct": round(window_ret, 2),
@@ -205,6 +234,11 @@ class DataStore:
                         "sma_20": b["sma_20"],
                         "sma_50": b["sma_50"],
                         "rsi_14": b["rsi_14"],
+                        "macd": b.get("macd", 0.0),
+                        "macd_signal": b.get("macd_signal", 0.0),
+                        "macd_hist": b.get("macd_hist", 0.0),
+                        "bb_upper": b.get("bb_upper", b["close"]),
+                        "bb_lower": b.get("bb_lower", b["close"]),
                         "daily_return_pct": b["daily_return_pct"],
                         "volume_spike_ratio": b["volume_spike_ratio"],
                     }
@@ -267,9 +301,9 @@ class DataStore:
                 "items": filtered[:80],
             }
 
-    def get_financials(self, sector: str = "All") -> Dict[str, Any]:
+    def get_financials(self, sector: str = "All", market_group: str = "All") -> Dict[str, Any]:
         with self._lock:
-            overview = self.get_overview(sector=sector)["stocks"]
+            overview = self.get_overview(sector=sector, market_group=market_group)["stocks"]
             sector_groups: Dict[str, List[Dict[str, Any]]] = {}
             rows: List[Dict[str, Any]] = []
             for item in overview:
@@ -305,6 +339,10 @@ class DataStore:
         with self._lock:
             return list(self.sentiment_rows)
 
+    def get_bars(self, ticker: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(self.market_by_ticker.get(ticker.upper(), []))
+
     def health(self) -> Dict[str, Any]:
         with self._lock:
             total_market_rows = sum(len(v) for v in self.market_by_ticker.values())
@@ -319,10 +357,11 @@ class DataStore:
 
 DATA_STORE = DataStore()
 AI_ASSISTANT = HuggingFaceStockAssistant()
+PORTFOLIO_STORE = UserPortfolioStore()
 
 
 class MobilePWAHandler(BaseHTTPRequestHandler):
-    server_version = "StockAIMobilePWA/2.0"
+    server_version = "StockAIMobilePWA/3.0"
 
     def log_message(self, format: str, *args: Any) -> None:
         print(f"[mobile_app] {self.address_string()} - {format % args}")
@@ -387,11 +426,12 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
         if path == "/api/overview":
             sector = qs.get("sector", ["All"])[0]
-            self._send_json(DATA_STORE.get_overview(sector=sector))
+            group = qs.get("group", ["All"])[0]
+            self._send_json(DATA_STORE.get_overview(sector=sector, market_group=group))
             return
 
         if path.startswith("/api/stocks/"):
-            ticker = path.split("/api/stocks/", 1)[1].strip("/")
+            ticker = unquote(path.split("/api/stocks/", 1)[1].strip("/"))
             try:
                 days = int(qs.get("days", ["65"])[0])
             except ValueError:
@@ -412,7 +452,23 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
         if path == "/api/financials":
             sector = qs.get("sector", ["All"])[0]
-            self._send_json(DATA_STORE.get_financials(sector=sector))
+            group = qs.get("group", ["All"])[0]
+            self._send_json(DATA_STORE.get_financials(sector=sector, market_group=group))
+            return
+
+        if path == "/api/watchlist":
+            items = PORTFOLIO_STORE.list_watchlist(DATA_STORE.latest_by_ticker())
+            self._send_json({"items": items})
+            return
+
+        if path == "/api/portfolio":
+            self._send_json(PORTFOLIO_STORE.list_portfolio(DATA_STORE.latest_by_ticker()))
+            return
+
+        if path == "/api/alerts":
+            wl = PORTFOLIO_STORE.list_watchlist(DATA_STORE.latest_by_ticker())
+            alerts = scan_smart_alerts(DATA_STORE.market_by_ticker, wl)
+            self._send_json({"count": len(alerts), "alerts": alerts})
             return
 
         if path == "/" or path == "":
@@ -423,14 +479,21 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        body = self._read_json_body()
+
         if parsed.path == "/api/refresh":
-            run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "india"))
+            mode = str(body.get("mode", "auto"))
+            include_rss = bool(body.get("include_rss", True))
+            run_pipeline(
+                mode=mode if mode in ("auto", "live", "synthetic") else "auto",
+                market=os.getenv("STOCK_MARKET", "all"),
+                include_rss=include_rss,
+            )
             DATA_STORE.reload()
-            self._send_json({"refreshed": True, **DATA_STORE.health()})
+            self._send_json({"refreshed": True, "mode": mode, **DATA_STORE.health()})
             return
 
         if parsed.path == "/api/assistant":
-            body = self._read_json_body()
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
             if not question:
@@ -445,6 +508,73 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 focus_ticker=str(focus_ticker) if focus_ticker else None,
             )
             self._send_json(reply)
+            return
+
+        if parsed.path == "/api/watchlist":
+            ticker = str(body.get("ticker", "")).strip().upper()
+            if not ticker or ticker not in DATA_STORE.market_by_ticker:
+                self._send_json({"error": "Invalid ticker"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            target_raw = body.get("target_price")
+            target_val = float(target_raw) if target_raw not in (None, "") else None
+            cond = str(body.get("condition", "above"))
+            res = PORTFOLIO_STORE.upsert_watchlist(ticker=ticker, target_price=target_val, condition=cond)
+            self._send_json({"saved": True, **res})
+            return
+
+        if parsed.path == "/api/portfolio":
+            ticker = str(body.get("ticker", "")).strip().upper()
+            if not ticker or ticker not in DATA_STORE.market_by_ticker:
+                self._send_json({"error": "Invalid ticker"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                qty = float(body.get("quantity", 0))
+                buy = float(body.get("buy_price", 0))
+            except (TypeError, ValueError):
+                self._send_json({"error": "Quantity and buy price must be numbers"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if qty <= 0 or buy <= 0:
+                self._send_json({"error": "Quantity and buy price must be positive"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            notes = str(body.get("notes", ""))
+            res = PORTFOLIO_STORE.add_holding(ticker=ticker, quantity=qty, buy_price=buy, notes=notes)
+            self._send_json({"added": True, **res})
+            return
+
+        if parsed.path == "/api/backtest":
+            ticker = str(body.get("ticker", "RELIANCE.NS")).strip().upper()
+            strategy = str(body.get("strategy", "sma_crossover"))
+            try:
+                capital = float(body.get("initial_capital", 100_000))
+            except (TypeError, ValueError):
+                capital = 100_000.0
+            bars = DATA_STORE.get_bars(ticker)
+            if not bars:
+                self._send_json({"error": f"Ticker '{ticker}' not found"}, status=HTTPStatus.NOT_FOUND)
+                return
+            self._send_json(run_strategy_backtest(bars=bars, strategy=strategy, initial_capital=max(1000.0, capital)))
+            return
+
+        self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/api/watchlist/"):
+            ticker = unquote(path.split("/api/watchlist/", 1)[1].strip("/"))
+            ok = PORTFOLIO_STORE.remove_watchlist(ticker)
+            self._send_json({"deleted": ok, "ticker": ticker.upper()})
+            return
+
+        if path.startswith("/api/portfolio/"):
+            raw_id = path.split("/api/portfolio/", 1)[1].strip("/")
+            try:
+                ok = PORTFOLIO_STORE.remove_holding(int(raw_id))
+            except ValueError:
+                self._send_json({"error": "Invalid holding ID"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json({"deleted": ok, "id": raw_id})
             return
 
         self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
@@ -467,11 +597,11 @@ def main() -> None:
 
     server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
     lan_ip = get_lan_ip()
-    print("=" * 66)
-    print("  StockAI India Top 50 + Hugging Face AI - Mobile PWA Running")
+    print("=" * 68)
+    print("  StockAI India Top 50 + HF AI + Portfolio/Backtest - PWA Running")
     print(f"  Local URL : http://127.0.0.1:{args.port}")
     print(f"  Phone URL : http://{lan_ip}:{args.port}  (same Wi-Fi)")
-    print("=" * 66)
+    print("=" * 68)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

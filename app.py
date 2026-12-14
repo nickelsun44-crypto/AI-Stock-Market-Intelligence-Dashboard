@@ -235,10 +235,17 @@ def main() -> None:
                 market_df, sentiment_df = load_datasets()
             st.success("Datasets refreshed!")
 
-        sectors = sorted(market_df["sector"].unique().tolist())
+        if "market_group" in market_df.columns:
+            groups = sorted(market_df["market_group"].unique().tolist())
+            selected_groups = st.multiselect("Market Universe", groups, default=groups)
+            market_scoped = market_df[market_df["market_group"].isin(selected_groups)]
+        else:
+            market_scoped = market_df
+
+        sectors = sorted(market_scoped["sector"].unique().tolist())
         selected_sectors = st.multiselect("Filter Sectors", sectors, default=sectors)
 
-        filtered_market_sector = market_df[market_df["sector"].isin(selected_sectors)]
+        filtered_market_sector = market_scoped[market_scoped["sector"].isin(selected_sectors)]
         available_tickers = sorted(filtered_market_sector["ticker"].unique().tolist())
         if not available_tickers:
             st.warning("Select at least one sector to display tickers.")

@@ -61,6 +61,23 @@ SECTOR_ALIASES = {
     "defense": "Capital Goods & Infra",
     "telecom": "Telecommunications",
     "retail": "Retail & Consumer Services",
+    "gold": "Precious Metals",
+    "silver": "Precious Metals",
+    "platinum": "Precious Metals",
+    "bullion": "Precious Metals",
+    "copper": "Industrial Metals",
+    "aluminum": "Industrial Metals",
+    "aluminium": "Industrial Metals",
+    "oil": "Energy Commodities",
+    "crude": "Energy Commodities",
+    "gas": "Energy Commodities",
+    "crypto": "Digital Assets",
+    "bitcoin": "Digital Assets",
+    "btc": "Digital Assets",
+    "eth": "Digital Assets",
+    "semiconductor": "Technology",
+    "chips": "Technology",
+    "ai": "Technology",
 }
 
 
@@ -159,6 +176,19 @@ class HuggingFaceStockAssistant:
             ):
                 matched.append(s)
 
+        # Match commodity/US keywords if not matched yet
+        if not matched:
+            if any(k in q_lower for k in ("gold", "silver", "copper", "commodity", "commodities", "metal", "oil", "crude")):
+                matched = [s for s in overview_stocks if s.get("market_group") == "Commodities & Metals"]
+                if "gold" in tokens:
+                    matched = [s for s in matched if "gold" in s["company_name"].lower() or "gold" in s["ticker"].lower()] or matched
+                elif "silver" in tokens:
+                    matched = [s for s in matched if "silver" in s["company_name"].lower()] or matched
+                elif "copper" in tokens:
+                    matched = [s for s in matched if "copper" in s["company_name"].lower()] or matched
+            elif any(k in q_lower for k in ("us", "usa", "america", "nasdaq", "s&p", "wall street")):
+                matched = [s for s in overview_stocks if s.get("market_group") == "US Top 100"]
+
         # Match sector if no explicit stocks matched
         matched_sector = None
         for kw, sec in SECTOR_ALIASES.items():
@@ -169,15 +199,17 @@ class HuggingFaceStockAssistant:
         if not matched and matched_sector:
             matched = [s for s in overview_stocks if s["sector"] == matched_sector]
 
-        # If asking for top/best/bullish/oversold/growth/value across Top 50
+        # If asking for top/best/bullish/oversold/growth/value/volume across Top 50
         if not matched:
-            if any(k in q_lower for k in ("oversold", "rsi", "dip", "low")):
+            if any(k in q_lower for k in ("oversold", "rsi", "dip", "low", "kammi")):
                 matched = sorted(overview_stocks, key=lambda x: x["rsi_14"])[:5]
+            elif any(k in q_lower for k in ("volume", "spike", "breakout", "macd")):
+                matched = sorted(overview_stocks, key=lambda x: x.get("volume_spike_ratio", 1.0), reverse=True)[:5]
             elif any(k in q_lower for k in ("value", "cheap", "pe", "undervalued")):
                 matched = sorted(overview_stocks, key=lambda x: x["pe_ratio"])[:5]
             elif any(k in q_lower for k in ("growth", "fast", "revenue")):
                 matched = sorted(overview_stocks, key=lambda x: x["revenue_growth_yoy_pct"], reverse=True)[:5]
-            elif any(k in q_lower for k in ("sentiment", "news", "bullish", "top", "best", "pick", "buy", "recommend", "nifty", "50")):
+            elif any(k in q_lower for k in ("sentiment", "news", "bullish", "top", "best", "pick", "buy", "recommend", "nifty", "50", "100", "nalla", "epdi", "vaangalama")):
                 matched = sorted(
                     overview_stocks,
                     key=lambda x: (x["avg_sentiment"] * 50 + x["period_return_pct"]),
@@ -218,7 +250,10 @@ class HuggingFaceStockAssistant:
                 f"- {s['ticker']} ({s['company_name']}, {s['sector']}): "
                 f"Price {cur}{s['close']:.2f} (1D {s['daily_return_pct']:+.2f}%, 6M {s['period_return_pct']:+.1f}%), "
                 f"Trend {s['trend_signal']} (SMA20 {cur}{s['sma_20']:.1f} vs SMA50 {cur}{s['sma_50']:.1f}), "
-                f"RSI14 {s['rsi_14']:.1f}, VolSpike {s['volume_spike_ratio']:.2f}x, "
+                f"RSI14 {s['rsi_14']:.1f}, MACD {s.get('macd', 0.0):+.2f} (Sig {s.get('macd_signal', 0.0):+.2f}), "
+                f"Support {cur}{s.get('support_20d', s['low_52w'] if 'low_52w' in s else s['close']*0.94):.1f}, "
+                f"Resistance {cur}{s.get('resistance_20d', s['high_52w'] if 'high_52w' in s else s['close']*1.06):.1f}, "
+                f"VolSpike {s['volume_spike_ratio']:.2f}x, "
                 f"MCap {cur}{s['market_cap_b']:.0f}B, P/E {s['pe_ratio']:.1f}x, "
                 f"RevGrowth {s['revenue_growth_yoy_pct']:.1f}%, Margin {s['profit_margin_pct']:.1f}%, "
                 f"AI Sentiment {s['avg_sentiment']:+.2f} ({s['bullish_pct']:.0f}% bullish). "
@@ -236,10 +271,12 @@ class HuggingFaceStockAssistant:
             {
                 "role": "system",
                 "content": (
-                    "You are StockAI, an Indian equity market intelligence assistant analyzing India's Top 50 (NIFTY 50) companies. "
+                    "You are StockAI, a multi-market financial intelligence assistant covering India Top 50 (NIFTY 50 in ₹), "
+                    "US Top 100 (in $), and Commodities & Metals (Gold, Silver, Copper, Crude Oil, Crypto). "
                     "Answer concisely using ONLY the numbers and news provided in the context. "
-                    "Cover technical trend (SMA/RSI), fundamentals (P/E, revenue growth, margins), and AI news sentiment. "
-                    "Use ₹ for Indian stocks. End with a one-line analytical takeaway."
+                    "Cover technical trend (SMA, RSI, MACD, Support/Resistance), fundamentals (when applicable), and AI news sentiment. "
+                    "If the user asks in Tamil/Tanglish, you may acknowledge warmly in simple English/Tanglish while keeping numbers clear. "
+                    "Use ₹ for .NS stocks and $ for US/futures assets. End with a one-line analytical takeaway."
                 ),
             },
             {

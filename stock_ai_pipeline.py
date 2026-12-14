@@ -27,8 +27,11 @@ import random
 import statistics
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from market_universes import COMMODITIES_UNIVERSE, US_TOP100_UNIVERSE
 
 try:
     import yfinance as yf  # type: ignore
@@ -162,6 +165,90 @@ SECTOR_NEWS_TEMPLATES: Dict[str, List[Tuple[str, str, float, str]]] = {
         ("Chinese steel export surge and softer coking coal spreads pressure quarterly margins", "Macro & Costs", -0.44, "Global pricing headwinds keep near-term earnings cyclical."),
         ("Brownfield capacity expansion stays on track to lift FY27 volume run-rate", "Capex & Expansion", 0.55, "Scale efficiencies improve leverage metrics over medium term."),
     ],
+    "Precious Metals": [
+        ("{company} gains on central bank bullion accumulation and safe-haven inflows", "Safe-Haven Demand", 0.79, "Rate-cut expectations and reserve diversification support precious metal momentum."),
+        ("Festive jewellery and ETF inflows lift physical demand for {company}", "ETF Inflows", 0.72, "Institutional and retail allocation strengthens medium-term price floor."),
+        ("Stronger US Dollar index and rising Treasury yields trigger short-term pullback in {company}", "Macro & Rates", -0.34, "Currency strength caps near-term upside despite structural central bank buying."),
+        ("Industrial photovoltaic and electronics demand bolsters {company} supply deficit thesis", "Industrial Demand", 0.68, "Solar capacity buildout tightens physical silver and bullion inventories."),
+    ],
+    "Industrial Metals": [
+        ("{company} rallies on EV grid electrification and AI data center power infrastructure demand", "Electrification Demand", 0.81, "Global copper wiring and grid upgrades create multi-year supply tightness."),
+        ("Smelting tightness and mine supply disruptions tighten global {company} inventories", "Supply Deficit", 0.74, "Low exchange warehouse stocks keep forward curves well supported."),
+        ("Softer manufacturing PMI readings weigh briefly on industrial metal sentiment", "Macro & PMI", -0.32, "Cyclical industrial slowdown induces short-term consolidation."),
+        ("{company} benefits from domestic infrastructure capex and renewable grid expansion", "Policy Tailwind", 0.69, "Long-term decarbonization demand underpins structural pricing."),
+    ],
+    "Energy Commodities": [
+        ("{company} advances on disciplined OPEC+ supply management and seasonal inventory draws", "Supply Tightness", 0.64, "Drawdowns in commercial stockpiles support near-term energy spreads."),
+        ("LNG export demand and winter heating forecasts boost {company} momentum", "Demand Surge", 0.71, "Power generation and industrial gas burn tighten regional balances."),
+        ("Higher non-OPEC production and demand caution weigh on {company} futures", "Macro & Supply", -0.38, "Spare capacity buffers limit sustained upside breakouts."),
+        ("Refinery throughput recovery strengthens short-term crack spreads", "Refining Demand", 0.54, "Steady transport fuel consumption stabilizes energy pricing."),
+    ],
+    "Digital Assets": [
+        ("{company} surges on institutional spot ETF inflows and corporate treasury adoption", "Institutional Flow", 0.84, "Sustained ETF accumulation tightens liquid exchange supply."),
+        ("Network upgrade milestones and Layer-2 activity reach record highs for {company}", "Network Growth", 0.76, "Rising on-chain fee velocity underscores ecosystem utility."),
+        ("Macro risk-off volatility and leveraged liquidations spark sharp pullback in {company}", "Volatility & Macro", -0.46, "High beta to global liquidity drives wide intraday swings."),
+        ("Regulatory clarity across major financial hubs supports {company} custody expansion", "Regulatory Tailwind", 0.66, "Traditional wealth platforms expand digital asset allocations."),
+    ],
+    "Technology": [
+        ("{company} beats Wall Street estimates as enterprise AI infrastructure demand accelerates", "AI Infrastructure", 0.85, "Strong hyperscaler and enterprise software bookings lift forward guidance."),
+        ("{company} expands next-generation cloud and silicon roadmap with major partner wins", "Product Launch", 0.76, "High gross margins and software attach deepen competitive moat."),
+        ("Export controls and elevated AI capex depreciation prompt near-term margin caution", "Regulatory & Capex", -0.31, "Valuation sensitivity rises ahead of next quarterly guidance update."),
+        ("Recurring subscription ARR and operating cash flow hit new highs at {company}", "Earnings Beat", 0.78, "Disciplined opex offsets accelerated R&D investment."),
+    ],
+    "Financials": [
+        ("{company} tops earnings estimates on resilient net interest income and fee rebound", "Earnings Beat", 0.75, "Capital markets revival and payment volume growth lift ROE."),
+        ("Record card spend and wealth net new assets strengthen {company} growth outlook", "Market Share", 0.68, "Fee-based diversification cushions interest rate cycle shifts."),
+        ("Consumer credit reserve build and rate-cut trajectory weigh on NII outlook", "Macro & Rates", -0.28, "Normalized delinquency trends remain manageable across prime tiers."),
+        ("{company} deploys generative AI underwriting and fraud-detection automation", "AI Infrastructure", 0.59, "Operating efficiency gains support long-term margin expansion."),
+    ],
+    "Healthcare": [
+        ("{company} reports surging specialty therapy sales and raises full-year EPS guidance", "Earnings Beat", 0.82, "Strong prescription volume growth offsets patent cliff concerns."),
+        ("FDA approval and positive Phase 3 clinical readout boost {company} pipeline value", "Product Launch", 0.80, "Label expansion unlocks multi-billion addressable market."),
+        ("Pricing reform negotiations and payer rebates create near-term margin overhang", "Regulatory & Policy", -0.35, "Volume growth expected to offset modest net price compression."),
+        ("MedTech surgical robotics and diagnostics demand accelerates sequentially", "Market Share", 0.66, "Procedure normalization drives recurring consumable revenue."),
+    ],
+    "Communication Services": [
+        ("{company} AI ad-targeting improvements drive higher monetization and operating margins", "Earnings Beat", 0.81, "Higher engagement and ad conversion lift free cash flow."),
+        ("Cloud AI platform adoption and streaming subscriber gains beat consensus for {company}", "Market Share", 0.73, "Operating leverage pushes segment profitability higher."),
+        ("Antitrust proceedings and elevated content/AI capex weigh on near-term multiple", "Regulatory & Capex", -0.36, "Long-term platform dominance remains intact despite legal headlines."),
+        ("{company} expands connected-TV and enterprise AI developer ecosystem", "Product Launch", 0.62, "Diversified revenue streams strengthen earnings durability."),
+    ],
+    "Consumer Discretionary": [
+        ("{company} posts strong comparable sales growth and margin expansion across key regions", "Earnings Beat", 0.74, "Fulfillment efficiencies and brand strength lift operating income."),
+        ("Omnichannel and autonomous/EV product milestones boost {company} sentiment", "Product Launch", 0.68, "Higher service attach supports long-term gross margins."),
+        ("Promotional discounting and softer discretionary spending temper near-term outlook", "Macro & Costs", -0.38, "Value-seeking consumer behavior pressures average selling prices."),
+        ("International expansion and loyalty membership growth lift recurring revenue", "Market Share", 0.59, "Strong repeat purchase frequency supports cash flow visibility."),
+    ],
+    "Consumer Staples": [
+        ("{company} delivers steady volume growth and gross margin recovery on softer input costs", "Margin Beat", 0.68, "Brand pricing power sustains reliable dividend and cash generation."),
+        ("Membership and private-label momentum drive market share gains at {company}", "Market Share", 0.71, "High renewal rates anchor defensive earnings profile."),
+        ("Foreign exchange headwinds and volume elasticity weigh on quarterly revenue", "Macro & Costs", -0.27, "Management balances promotional investment with margin protection."),
+        ("Supply chain automation lifts operating margin across North America and global units", "Operational Milestone", 0.55, "Working capital efficiency supports steady buybacks."),
+    ],
+    "Industrials": [
+        ("{company} raises backlog outlook on aerospace, defence, and grid electrification demand", "Orderbook Win", 0.79, "Multi-year aftermarket service contracts drive high-margin visibility."),
+        ("Infrastructure and data center power equipment orders accelerate at {company}", "AI Infrastructure", 0.75, "Grid modernization and industrial reshoring fuel strong book-to-bill."),
+        ("Supply chain component bottlenecks and certification delays pressure deliveries", "Operational Risk", -0.37, "Execution cadence remains key to free cash flow conversion."),
+        ("Automation and precision industrial upgrades expand segment operating margins", "Margin Beat", 0.63, "Pricing discipline offsets modest labor inflation."),
+    ],
+    "Energy": [
+        ("{company} delivers strong upstream production growth and disciplined capital returns", "Earnings Beat", 0.69, "Low-breakeven basin assets support resilient dividends and buybacks."),
+        ("Permian output expansion and LNG project milestones boost {company} cash flow", "Capex & Expansion", 0.64, "Integrated downstream refining cushions crude price swings."),
+        ("Lower benchmark crude realizations and refining margin compression weigh on EPS", "Macro & Costs", -0.34, "Balance sheet strength protects shareholder distributions."),
+        ("{company} scales carbon capture and low-carbon fuels investments", "AI & CleanTech", 0.51, "Disciplined transition capex aligns with core cash flow targets."),
+    ],
+    "Utilities": [
+        ("{company} secures new renewable PPA contracts fueled by hyperscale data center power demand", "AI Infrastructure", 0.77, "Long-term regulated and contracted growth lifts visible EPS trajectory."),
+        ("Grid resilience investments expand regulated rate base for {company}", "Capex & Expansion", 0.66, "Predictable cash flows support consistent dividend growth."),
+        ("Higher borrowing costs and storm restoration expenses weigh on quarterly earnings", "Macro & Rates", -0.26, "Constructive regulatory recovery mitigates long-term impact."),
+        ("Clean energy storage pipeline reaches record gigawatt backlog", "Capacity Growth", 0.62, "Decarbonization policy incentives accelerate project IRRs."),
+    ],
+    "Materials": [
+        ("{company} expands industrial gas and electronics backlog with higher on-site pricing", "Margin Beat", 0.72, "Long-term take-or-pay contracts ensure stable cash flow resilience."),
+        ("Semiconductor and clean-hydrogen supply agreements boost {company} project pipeline", "Orderbook Win", 0.68, "Disciplined capital allocation drives steady ROCE expansion."),
+        ("Soft European industrial activity tempers merchant volume growth", "Macro & Costs", -0.24, "Productivity programs offset cyclical demand pockets."),
+        ("Pricing execution and network density sustain industry-leading EBITDA margins", "Earnings Beat", 0.64, "Defensive industrial business model outperforms peers."),
+    ],
     "Default": [
         ("{company} delivers ahead-of-consensus quarterly revenue and margin expansion", "Earnings Beat", 0.76, "Strong domestic execution and cost discipline drive upward earnings revisions."),
         ("Store network and supply chain expansion boosts market share for {company}", "Market Share", 0.69, "Operating leverage supports healthy return on capital employed."),
@@ -211,6 +298,27 @@ def get_finbert_pipeline():
     return _FINBERT_PIPE
 
 
+def score_batch_with_finbert(headlines: List[str]) -> Optional[List[Tuple[float, str, float]]]:
+    pipe = get_finbert_pipeline()
+    if pipe is None or not headlines:
+        return None
+    try:
+        outputs = pipe([h[:512] for h in headlines], batch_size=32, truncation=True)
+        results: List[Tuple[float, str, float]] = []
+        for out in outputs:
+            raw_label = str(out.get("label", "neutral")).lower()
+            conf = float(out.get("score", 0.75))
+            if "pos" in raw_label:
+                results.append((round(min(0.96, 0.35 + 0.60 * conf), 2), "Bullish", round(conf, 2)))
+            elif "neg" in raw_label:
+                results.append((round(-min(0.96, 0.35 + 0.60 * conf), 2), "Bearish", round(conf, 2)))
+            else:
+                results.append((round((conf - 0.5) * 0.15, 2), "Neutral", round(conf, 2)))
+        return results
+    except Exception:
+        return None
+
+
 def score_with_finbert(headline: str) -> Optional[Tuple[float, str, float]]:
     pipe = get_finbert_pipeline()
     if pipe is None:
@@ -232,6 +340,16 @@ def compute_sma(values: List[float], window: int, idx: int) -> float:
     start = max(0, idx - window + 1)
     subset = values[start : idx + 1]
     return round(sum(subset) / len(subset), 2)
+
+
+def compute_ema_series(values: List[float], period: int) -> List[float]:
+    if not values:
+        return []
+    k = 2.0 / (period + 1)
+    emas: List[float] = [values[0]]
+    for val in values[1:]:
+        emas.append(val * k + emas[-1] * (1.0 - k))
+    return emas
 
 
 def compute_rsi(closes: List[float], idx: int, period: int = 14) -> float:
@@ -301,7 +419,7 @@ def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed
             regime_bias = rng.uniform(-0.0014, 0.0020)
         shock = rng.gauss(daily_drift + regime_bias, daily_vol)
         open_price = price * (1.0 + rng.gauss(0.0, daily_vol * 0.25))
-        close_price = max(10.0, price * math.exp(shock))
+        close_price = max(0.5, price * math.exp(shock))
         intraday_range = abs(rng.gauss(daily_vol * 0.85, daily_vol * 0.32))
         high_price = max(open_price, close_price) * (1.0 + intraday_range * 0.65)
         low_price = min(open_price, close_price) * (1.0 - intraday_range * 0.65)
@@ -326,12 +444,21 @@ def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed
 
 def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     closes = [b["close"] for b in raw_bars]
+    highs = [b["high"] for b in raw_bars]
+    lows = [b["low"] for b in raw_bars]
     volumes = [b["volume"] for b in raw_bars]
-    high_52w = max(b["high"] for b in raw_bars)
-    low_52w = min(b["low"] for b in raw_bars)
+    high_52w = max(highs)
+    low_52w = min(lows)
+
+    ema_12 = compute_ema_series(closes, 12)
+    ema_26 = compute_ema_series(closes, 26)
+    macd_line_series = [e12 - e26 for e12, e26 in zip(ema_12, ema_26)]
+    macd_signal_series = compute_ema_series(macd_line_series, 9)
 
     enriched: List[Dict[str, Any]] = []
     daily_returns: List[float] = []
+    prev_sma20: Optional[float] = None
+    prev_sma50: Optional[float] = None
 
     for i, bar in enumerate(raw_bars):
         prev_close = closes[i - 1] if i > 0 else bar["open"]
@@ -341,6 +468,27 @@ def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) 
         sma_20 = compute_sma(closes, 20, i)
         sma_50 = compute_sma(closes, 50, i)
         rsi_14 = compute_rsi(closes, i, 14)
+
+        close_slice_20 = closes[max(0, i - 19) : i + 1]
+        std_20 = statistics.pstdev(close_slice_20) if len(close_slice_20) > 1 else 0.0
+        bb_middle = sma_20
+        bb_upper = round(bb_middle + 2.0 * std_20, 2)
+        bb_lower = round(max(0.0, bb_middle - 2.0 * std_20), 2)
+
+        macd_val = round(macd_line_series[i], 2)
+        macd_sig = round(macd_signal_series[i], 2)
+        macd_hist = round(macd_val - macd_sig, 2)
+
+        support_20d = round(min(lows[max(0, i - 19) : i + 1]), 2)
+        resistance_20d = round(max(highs[max(0, i - 19) : i + 1]), 2)
+
+        crossover_signal = "None"
+        if prev_sma20 is not None and prev_sma50 is not None:
+            if prev_sma20 <= prev_sma50 and sma_20 > sma_50:
+                crossover_signal = "Golden Cross"
+            elif prev_sma20 >= prev_sma50 and sma_20 < sma_50:
+                crossover_signal = "Death Cross"
+        prev_sma20, prev_sma50 = sma_20, sma_50
 
         vol_slice = volumes[max(0, i - 19) : i + 1]
         vol_ma_20 = sum(vol_slice) / len(vol_slice)
@@ -358,6 +506,7 @@ def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) 
                 "company_name": company["company_name"],
                 "sector": company["sector"],
                 "industry": company["industry"],
+                "market_group": company.get("market_group", "India Top 50"),
                 "currency": company.get("currency", "INR"),
                 "open": round(bar["open"], 2),
                 "high": round(bar["high"], 2),
@@ -370,6 +519,17 @@ def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) 
                 "sma_20": sma_20,
                 "sma_50": sma_50,
                 "rsi_14": rsi_14,
+                "ema_12": round(ema_12[i], 2),
+                "ema_26": round(ema_26[i], 2),
+                "macd": macd_val,
+                "macd_signal": macd_sig,
+                "macd_hist": macd_hist,
+                "bb_upper": bb_upper,
+                "bb_middle": bb_middle,
+                "bb_lower": bb_lower,
+                "support_20d": support_20d,
+                "resistance_20d": resistance_20d,
+                "crossover_signal": crossover_signal,
                 "volume_ma_20": int(round(vol_ma_20)),
                 "volume_spike_ratio": volume_spike_ratio,
                 "volatility_20d_pct": vol_20d_ann,
@@ -408,10 +568,66 @@ def classify_sentiment(score: float) -> str:
     return "Neutral"
 
 
+RSS_FEEDS = [
+    ("Economic Times Markets", "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms"),
+    ("LiveMint Markets", "https://www.livemint.com/rss/markets"),
+    ("Google News NSE India", "https://news.google.com/rss/search?q=NIFTY+50+NSE+India+stocks&hl=en-IN&gl=IN&ceid=IN:en"),
+]
+
+
+def fetch_live_indian_rss_news(universe: List[Dict[str, Any]], max_items: int = 30) -> List[Dict[str, str]]:
+    """Fetches recent Indian stock headlines from RSS feeds and maps them to NIFTY 50 tickers."""
+    keyword_map: List[Tuple[str, Dict[str, Any]]] = []
+    for comp in universe:
+        base = comp["ticker"].split(".")[0].lower()
+        name_short = comp["company_name"].replace(" Ltd.", "").replace(" Corporation", "").lower()
+        first_word = name_short.split()[0]
+        if len(base) >= 3:
+            keyword_map.append((base, comp))
+        if len(first_word) >= 4:
+            keyword_map.append((first_word, comp))
+
+    collected: List[Dict[str, str]] = []
+    seen_titles = set()
+
+    for source_name, url in RSS_FEEDS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "StockAI-Intelligence/2.0"})
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                xml_bytes = resp.read()
+            root = ET.fromstring(xml_bytes)
+            for item in root.findall(".//item"):
+                title = (item.findtext("title") or "").strip()
+                if not title or title in seen_titles:
+                    continue
+                lower_t = title.lower()
+                matched_comp = None
+                for kw, comp in keyword_map:
+                    if kw in lower_t:
+                        matched_comp = comp
+                        break
+                if matched_comp is None:
+                    continue
+                seen_titles.add(title)
+                collected.append(
+                    {
+                        "ticker": matched_comp["ticker"],
+                        "source": source_name,
+                        "headline": title,
+                    }
+                )
+                if len(collected) >= max_items:
+                    return collected
+        except Exception:
+            continue
+    return collected
+
+
 def build_sentiment_dataset(
     universe: List[Dict[str, Any]],
     market_rows_by_ticker: Dict[str, List[Dict[str, Any]]],
     use_finbert: bool = True,
+    fetch_rss: bool = False,
 ) -> Tuple[List[Dict[str, Any]], str]:
     sentiment_rows: List[Dict[str, Any]] = []
     sources = [
@@ -421,9 +637,16 @@ def build_sentiment_dataset(
     rng = random.Random(2026)
     finbert_used = False
 
-    # Pre-check FinBERT once on first headline
     if use_finbert:
         get_finbert_pipeline()
+
+    live_rss_by_ticker: Dict[str, List[Dict[str, str]]] = {}
+    if fetch_rss:
+        for rss_item in fetch_live_indian_rss_news(universe):
+            live_rss_by_ticker.setdefault(rss_item["ticker"], []).append(rss_item)
+
+    pending_rows: List[Dict[str, Any]] = []
+    per_asset_news = 4 if len(universe) > 60 else 6
 
     for company in universe:
         ticker = company["ticker"]
@@ -434,55 +657,94 @@ def build_sentiment_dataset(
         return_30d = round(((latest["close"] - first_30d["close"]) / first_30d["close"]) * 100.0, 2)
 
         templates = SECTOR_NEWS_TEMPLATES.get(company["sector"], SECTOR_NEWS_TEMPLATES["Default"])
-        sample_indices = sorted(rng.sample(range(len(recent_bars)), k=min(6, len(recent_bars))))
+        sample_indices = sorted(rng.sample(range(len(recent_bars)), k=min(per_asset_news, len(recent_bars))))
+        rss_queue = live_rss_by_ticker.get(ticker, [])
 
         for idx_pos, bar_idx in enumerate(sample_indices):
             tmpl_headline, catalyst, base_score, tmpl_insight = templates[idx_pos % len(templates)]
             short_name = company["company_name"].replace(" Ltd.", "").replace(" Corporation", "")
-            headline = tmpl_headline.format(company=short_name, sector=company["sector"])
-            insight = tmpl_insight.format(company=short_name, sector=company["sector"])
             bar = recent_bars[bar_idx]
-            source = sources[(idx_pos + len(ticker)) % len(sources)]
 
-            fb_res = score_with_finbert(headline) if use_finbert else None
-            if fb_res is not None:
-                score, label, confidence = fb_res
-                engine = "huggingface-finbert"
-                finbert_used = True
+            if idx_pos == 0 and rss_queue:
+                rss_entry = rss_queue.pop(0)
+                headline = rss_entry["headline"]
+                source = f"{rss_entry['source']} (Live RSS)"
+                catalyst = "Live Market News"
+                insight = f"Live RSS headline for {short_name} analyzed automatically for market sentiment."
             else:
-                jitter = rng.uniform(-0.06, 0.06)
-                score = score_headline_lexicon(headline, base_score + jitter)
-                label = classify_sentiment(score)
-                confidence = round(min(0.97, 0.72 + abs(score) * 0.24), 2)
-                engine = "local-nlp-lexicon"
+                headline = tmpl_headline.format(company=short_name, sector=company["sector"])
+                insight = tmpl_insight.format(company=short_name, sector=company["sector"])
+                source = sources[(idx_pos + len(ticker)) % len(sources)]
 
-            executive_summary = (
-                f"{company['company_name']} ({ticker}) trades in a {latest['trend_signal'].lower()} setup "
-                f"with a {return_30d:+.1f}% 30D move, RSI at {latest['rsi_14']:.1f}, P/E {company['pe_ratio']:.1f}x, "
-                f"and {label.lower()} sentiment around {catalyst}."
-            )
-
-            sentiment_rows.append(
+            pending_rows.append(
                 {
-                    "news_id": f"{ticker.replace('.', '_')}-{bar['date'].replace('-', '')}-{idx_pos + 1}",
-                    "date": bar["date"],
+                    "company": company,
                     "ticker": ticker,
-                    "company_name": company["company_name"],
-                    "sector": company["sector"],
-                    "currency": company.get("currency", "INR"),
-                    "news_source": source,
+                    "bar": bar,
+                    "latest": latest,
+                    "return_30d": return_30d,
+                    "idx_pos": idx_pos,
+                    "source": source,
                     "headline": headline,
-                    "catalyst_category": catalyst,
-                    "sentiment_score": score,
-                    "sentiment_label": label,
-                    "confidence_score": confidence,
-                    "same_day_return_pct": bar["daily_return_pct"],
-                    "volume_spike_ratio": bar["volume_spike_ratio"],
-                    "ai_insight": insight,
-                    "executive_summary": executive_summary,
-                    "analysis_engine": engine,
+                    "catalyst": catalyst,
+                    "base_score": base_score,
+                    "insight": insight,
                 }
             )
+
+    finbert_scores = (
+        score_batch_with_finbert([p["headline"] for p in pending_rows])
+        if use_finbert
+        else None
+    )
+    finbert_used = finbert_scores is not None
+
+    for idx_row, p in enumerate(pending_rows):
+        company = p["company"]
+        ticker = p["ticker"]
+        bar = p["bar"]
+        latest = p["latest"]
+        headline = p["headline"]
+        catalyst = p["catalyst"]
+
+        if finbert_scores is not None:
+            score, label, confidence = finbert_scores[idx_row]
+            engine = "huggingface-finbert"
+        else:
+            jitter = rng.uniform(-0.06, 0.06)
+            score = score_headline_lexicon(headline, p["base_score"] + jitter)
+            label = classify_sentiment(score)
+            confidence = round(min(0.97, 0.72 + abs(score) * 0.24), 2)
+            engine = "local-nlp-lexicon"
+
+        executive_summary = (
+            f"{company['company_name']} ({ticker}) trades in a {latest['trend_signal'].lower()} setup "
+            f"with a {p['return_30d']:+.1f}% 30D move, RSI at {latest['rsi_14']:.1f}, MACD {latest['macd']:+.2f}, "
+            f"P/E {company['pe_ratio']:.1f}x, and {label.lower()} sentiment around {catalyst}."
+        )
+
+        sentiment_rows.append(
+            {
+                "news_id": f"{ticker.replace('.', '_').replace('=', '_')}-{bar['date'].replace('-', '')}-{p['idx_pos'] + 1}",
+                "date": bar["date"],
+                "ticker": ticker,
+                "company_name": company["company_name"],
+                "sector": company["sector"],
+                "market_group": company.get("market_group", "India Top 50"),
+                "currency": company.get("currency", "INR"),
+                "news_source": p["source"],
+                "headline": headline,
+                "catalyst_category": catalyst,
+                "sentiment_score": score,
+                "sentiment_label": label,
+                "confidence_score": confidence,
+                "same_day_return_pct": bar["daily_return_pct"],
+                "volume_spike_ratio": bar["volume_spike_ratio"],
+                "ai_insight": p["insight"],
+                "executive_summary": executive_summary,
+                "analysis_engine": engine,
+            }
+        )
 
     sentiment_rows.sort(key=lambda r: (r["date"], r["ticker"]), reverse=True)
     return sentiment_rows, ("huggingface-finbert" if finbert_used else "local-nlp-lexicon")
@@ -500,19 +762,22 @@ def write_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
 
 def select_universe(market: str) -> List[Dict[str, Any]]:
     market = market.lower()
+    if market == "india":
+        return INDIA_TOP50_UNIVERSE
     if market == "us":
-        return US_TOP10_UNIVERSE
-    if market == "all":
-        return INDIA_TOP50_UNIVERSE + US_TOP10_UNIVERSE
-    return INDIA_TOP50_UNIVERSE
+        return US_TOP100_UNIVERSE
+    if market == "commodities":
+        return COMMODITIES_UNIVERSE
+    return INDIA_TOP50_UNIVERSE + COMMODITIES_UNIVERSE + US_TOP100_UNIVERSE
 
 
 def run_pipeline(
     mode: str = "auto",
-    market: str = "india",
+    market: str = "all",
     days: int = 180,
     end_date_str: str = "2026-12-14",
     use_finbert: bool = True,
+    include_rss: bool = True,
 ) -> Tuple[int, int]:
     universe = select_universe(market)
     end_date = dt.date.fromisoformat(end_date_str)
@@ -521,11 +786,16 @@ def run_pipeline(
     all_market_rows: List[Dict[str, Any]] = []
     market_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
 
+    # Quick network check for live mode so offline runs never hang
+    try_live = mode == "live"
+    if mode == "auto" and os.getenv("ENABLE_AUTO_LIVE", "0") == "1":
+        try_live = True
+
     live_hits = 0
     for idx, company in enumerate(universe):
         ticker = company["ticker"]
         raw_bars = None
-        if mode == "live":
+        if try_live:
             raw_bars = fetch_live_ohlcv(ticker, days=days)
             if raw_bars is not None:
                 live_hits += 1
@@ -539,7 +809,10 @@ def run_pipeline(
 
     all_market_rows.sort(key=lambda r: (r["date"], r["ticker"]))
     sentiment_rows, active_engine = build_sentiment_dataset(
-        universe, market_rows_by_ticker=market_by_ticker, use_finbert=use_finbert
+        universe,
+        market_rows_by_ticker=market_by_ticker,
+        use_finbert=use_finbert,
+        fetch_rss=(include_rss and mode != "synthetic"),
     )
 
     write_csv(MARKET_CSV_PATH, all_market_rows)
@@ -557,9 +830,9 @@ def run_pipeline(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AI-Powered Stock Market Intelligence Pipeline (India Top 50)")
+    parser = argparse.ArgumentParser(description="AI-Powered Stock Market Intelligence Pipeline (India 50 + US 100 + Commodities)")
     parser.add_argument("--mode", choices=["auto", "synthetic", "live"], default=os.getenv("STOCK_PIPELINE_MODE", "auto"))
-    parser.add_argument("--market", choices=["india", "us", "all"], default=os.getenv("STOCK_MARKET", "india"))
+    parser.add_argument("--market", choices=["all", "india", "us", "commodities"], default=os.getenv("STOCK_MARKET", "all"))
     parser.add_argument("--days", type=int, default=180)
     parser.add_argument("--end-date", default="2026-12-14")
     parser.add_argument("--no-finbert", action="store_true", help="Skip Hugging Face FinBERT scoring")

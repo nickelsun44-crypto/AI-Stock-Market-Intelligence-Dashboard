@@ -31,7 +31,8 @@ flowchart LR
 | File | Description |
 | --- | --- |
 | `stock_ai_pipeline.py` | Python ETL & AI pipeline for India Top 50 (NIFTY 50) OHLCV, SMA-20/50, RSI-14, financials, and FinBERT sentiment. |
-| `hf_assistant.py` | Grounded Hugging Face AI Stock Assistant (`Qwen/Qwen2.5-0.5B-Instruct` + `InferenceClient` + quantitative fallback). |
+| `hf_assistant.py` | Grounded Hugging Face AI Stock Assistant (`Qwen/Qwen2.5-0.5B-Instruct` + `InferenceClient` + Tanglish & quantitative fallback). |
+| `portfolio_store.py` | SQLite-backed Watchlist, Portfolio P&L Tracker, Smart Technical Alerts, and Strategy Backtester. |
 | `stock_market_data.csv` | Clean Power BI, SQL & Mobile-ready dataset (50 Indian NIFTY 50 equities × 180 trading days = 9,000 rows). |
 | `stock_ai_sentiment.csv` | News sentiment scores, confidence, catalyst categories, and executive AI insights (300 records). |
 | `stock_analytics_queries.sql` | PostgreSQL / DuckDB DDL, Golden Cross detection, volume spike correlation, and BI view (`vw_stock_ai_intelligence`). |
