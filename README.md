@@ -1,4 +1,4 @@
-# Stock AI Analysis
+# AI Stock Analysis
 
 An end-to-end **Business Intelligence + Generative AI** platform covering **162 global assets** (**India Top 50 NIFTY 50**, **US Top 100**, and **Gold / Silver / Copper / Commodities**), combining **Python**, **Hugging Face Large LLMs (`Qwen/Qwen2.5-3B-Instruct-GGUF` & `ProsusAI/finbert`)**, **SQL**, **Power BI (Power Query M + DAX)**, an installable **Mobile-First PWA App** (English, தமிழ் & Tanglish Voice AI + Portfolio + Backtester), and an interactive **Streamlit + Plotly** web preview.
 

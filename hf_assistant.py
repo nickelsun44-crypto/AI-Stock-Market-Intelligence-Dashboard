@@ -154,7 +154,7 @@ class HuggingFaceStockAssistant:
         gguf_cached = self._find_cached_gguf() is not None
         server_exe = self._find_llama_server_exe() is not None
         return {
-            "app_name": "Stock AI Analysis",
+            "app_name": "AI Stock Analysis",
             "primary_llm": f"{self.gguf_repo} ({self.gguf_file})",
             "fallback_llm": self.chat_model,
             "cloud_llm": self.cloud_model,
@@ -511,7 +511,7 @@ class HuggingFaceStockAssistant:
 
         if is_market and context_text:
             system_prompt = (
-                "You are Stock AI Analysis Assistant, an intelligent, versatile AI powered by Hugging Face. "
+                "You are AI Stock Analysis Assistant, an intelligent, versatile AI powered by Hugging Face. "
                 "You can answer both financial/market analysis questions and general knowledge, coding, or reasoning questions. "
                 "For this market question, ground your analysis in the exact numbers from the provided Market Data Context "
                 "(prices in ₹ for .NS stocks and $ for US/commodities, SMA, RSI, MACD, Support/Resistance, P/E, and sentiment). "
@@ -520,7 +520,7 @@ class HuggingFaceStockAssistant:
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
         else:
             system_prompt = (
-                "You are Stock AI Analysis Assistant, a smart, helpful general-purpose & financial AI powered by Hugging Face. "
+                "You are AI Stock Analysis Assistant, a smart, helpful general-purpose & financial AI powered by Hugging Face. "
                 "You answer ANY question accurately — general knowledge, technology, coding, math, Power BI/SQL, business, or finance — "
                 "without forcing stock data when the user asks a non-stock question. Think carefully for complex tasks. "
                 + lang_rule

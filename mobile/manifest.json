@@ -1,7 +1,7 @@
 {
-  "name": "Stock AI Analysis",
-  "short_name": "Stock AI",
-  "description": "Stock AI Analysis — India Top 50, US Top 100, Gold/Silver/Copper Intelligence with Hugging Face Qwen2.5-3B AI Assistant.",
+  "name": "AI Stock Analysis",
+  "short_name": "AI Stock",
+  "description": "AI Stock Analysis — India Top 50, US Top 100, Gold/Silver/Copper Intelligence with Hugging Face Qwen2.5-3B AI Assistant.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

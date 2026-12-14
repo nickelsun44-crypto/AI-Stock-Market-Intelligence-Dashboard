@@ -483,7 +483,7 @@ async function askAssistant(question) {
 
   const thinking = document.createElement("div");
   thinking.className = "chat-msg assistant";
-  thinking.innerHTML = `<div class="chat-meta">Stock AI Analysis · Hugging Face LLM</div><div class="chat-bubble muted">Thinking with Hugging Face LLM...</div>`;
+  thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis · Hugging Face LLM</div><div class="chat-bubble muted">Thinking with Hugging Face LLM...</div>`;
   feed.appendChild(thinking);
   thinking.scrollIntoView({ behavior: "smooth", block: "end" });
 
@@ -517,7 +517,7 @@ async function askAssistant(question) {
     thinking.querySelector(".speak-btn").addEventListener("click", () => speakText(answerText, data.language_detected));
     if (state.autoSpeak) speakText(answerText, data.language_detected);
   } catch {
-    thinking.innerHTML = `<div class="chat-meta">Stock AI Analysis</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
+    thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
   } finally {
     sendBtn.disabled = false;
     thinking.scrollIntoView({ behavior: "smooth", block: "end" });

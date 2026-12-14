@@ -592,7 +592,7 @@ def get_lan_ip() -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Stock AI Analysis — Mobile-First PWA Server")
+    parser = argparse.ArgumentParser(description="AI Stock Analysis — Mobile-First PWA Server")
     parser.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"), help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")), help="Port (default: 8000)")
     args = parser.parse_args()
@@ -601,7 +601,7 @@ def main() -> None:
     threading.Thread(target=AI_ASSISTANT.warmup, daemon=True).start()
     lan_ip = get_lan_ip()
     print("=" * 68)
-    print("  Stock AI Analysis (India 50 · US 100 · Metals · Qwen2.5-3B) Running")
+    print("  AI Stock Analysis (India 50 · US 100 · Metals · Qwen2.5-3B) Running")
     print(f"  Local URL : http://127.0.0.1:{args.port}")
     print(f"  Phone URL : http://{lan_ip}:{args.port}  (same Wi-Fi)")
     print("=" * 68)

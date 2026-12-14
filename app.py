@@ -29,7 +29,7 @@ def get_hf_assistant() -> HuggingFaceStockAssistant:
 BASE_DIR = Path(__file__).resolve().parent
 
 st.set_page_config(
-    page_title="Stock AI Analysis",
+    page_title="AI Stock Analysis",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -314,7 +314,7 @@ def main() -> None:
 
     # Header
     st.markdown(
-        f"### 📈 Stock AI Analysis  "
+        f"### 📈 AI Stock Analysis  "
         f"<span style='font-size:0.95rem;color:#94A3B8;'>| {latest_row['company_name']} ({focus_ticker}) · {latest_row['sector']}</span>",
         unsafe_allow_html=True,
     )
@@ -570,7 +570,7 @@ def main() -> None:
     # TAB AI: HUGGING FACE AI STOCK ASSISTANT
     # -------------------------------------------------------------------------
     with tab_ai:
-        st.subheader("🤖 Stock AI Assistant (English · தமிழ் · Tanglish)")
+        st.subheader("🤖 AI Stock Analysis Assistant (English · தமிழ் · Tanglish)")
         assistant = get_hf_assistant()
         st.caption(
             f"Large LLM: `{assistant.status()['primary_llm']}` | Sentiment: `{assistant.status()['sentiment_model']}` | "
