@@ -489,11 +489,19 @@ class HuggingFaceStockAssistant:
                 "Keep stock tickers and exact numeric figures unchanged. Do not repeat phrases."
             )
         elif lang == "tanglish":
-            lang_rule = (
-                "IMPORTANT: The user wrote in Tanglish (Tamil written in English letters). "
-                "You MUST reply in natural conversational Tanglish (e.g. 'Ippo RELIANCE.NS Bullish trend la iruku, RSI 54.2 neutral zone la iruku. Support ₹1360 kitta iruku.'), "
-                "NOT pure English. Keep every ticker and number 100% accurate from the context. Do not repeat the question."
-            )
+            if is_market:
+                lang_rule = (
+                    "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
+                    "Reply naturally in Tanglish (e.g. 'Ippo trend bullish ah iruku, support level paathu decide pannalam.'), "
+                    "NOT pure English. Keep every ticker and number 100% accurate from the Market Data Context."
+                )
+            else:
+                lang_rule = (
+                    "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
+                    "In Tanglish, 'na enna' / 'nan ena' / 'nu enna' means 'What is ...?'. "
+                    "Reply clearly in natural Tanglish (e.g. 'Stock na oru company oda oru chinna ownership share dhaan...'). "
+                    "Answer the question directly; do NOT list random live stock prices or tickers unless the user specifically asked for a company."
+                )
         elif lang == "hindi":
             lang_rule = "Reply clearly in natural Hindi (हिन्दी), matching the user's question."
         else:
@@ -512,9 +520,9 @@ class HuggingFaceStockAssistant:
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
         else:
             system_prompt = (
-                "You are Gemini-style AI Stock Analysis Assistant — a versatile, smart AI capable of answering ANY general, "
-                "coding, math, science, business, daily-life, or complex multi-step reasoning question accurately. "
-                "Do NOT bring up stocks unless the user asked about stocks. "
+                "You are a helpful, smart multilingual AI Assistant (like Google Gemini), capable of answering ANY general, "
+                "educational, coding, math, science, finance-concept, or daily-life question accurately and clearly. "
+                "Do NOT invent live market prices or company tickers (like RELIANCE) when explaining a general question or concept. "
                 + lang_rule
             )
             user_content = question
