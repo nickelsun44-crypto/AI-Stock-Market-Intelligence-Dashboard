@@ -50,7 +50,7 @@ except ImportError:
 
 DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
 DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 DEFAULT_CLOUD_MODEL = os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
 DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 DEFAULT_FINBERT_MODEL = os.getenv("HF_SENTIMENT_MODEL", "ProsusAI/finbert")
@@ -548,10 +548,10 @@ class HuggingFaceStockAssistant:
         messages.append({"role": "user", "content": user_content})
         return messages
 
-    def _generate_gemini_api(self, messages: List[Dict[str, str]]) -> Optional[str]:
+    def _generate_gemini_api(self, messages: List[Dict[str, str]]) -> Tuple[Optional[str], Optional[str]]:
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
-            return None
+            return None, None
         system_parts = [m["content"] for m in messages if m["role"] == "system"]
         contents = []
         for m in messages:
@@ -560,26 +560,40 @@ class HuggingFaceStockAssistant:
             role = "model" if m["role"] == "assistant" else "user"
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent?key={api_key}"
         payload: Dict[str, Any] = {
             "contents": contents,
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 512},
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 600},
         }
         if system_parts:
             payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
+        body_bytes = json.dumps(payload).encode("utf-8")
 
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except Exception:
-            return None
+        candidates: List[str] = []
+        for m_name in (self.gemini_model, "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"):
+            if m_name and m_name not in candidates:
+                candidates.append(m_name)
+
+        for model_name in candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            req = urllib.request.Request(
+                url,
+                data=body_bytes,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if text:
+                        return text, model_name
+            except urllib.error.HTTPError as exc:
+                if exc.code in (400, 404, 429):
+                    continue
+                break
+            except Exception:
+                break
+        return None, None
 
     def _generate_llama_cpp(self, messages: List[Dict[str, str]]) -> Optional[str]:
         if self._ensure_llama_server():
@@ -740,8 +754,8 @@ class HuggingFaceStockAssistant:
             history=history,
         )
 
-        engine = f"google-gemini ({self.gemini_model})"
-        answer = self._generate_gemini_api(messages)
+        answer, gemini_used = self._generate_gemini_api(messages)
+        engine = f"google-gemini ({gemini_used or self.gemini_model})"
 
         if not answer:
             local_ans = self._generate_llama_cpp(messages)
