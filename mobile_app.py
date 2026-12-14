@@ -36,6 +36,24 @@ from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, fast_incremen
 BASE_DIR = Path(__file__).resolve().parent
 MOBILE_DIR = BASE_DIR / "mobile"
 
+
+def _load_dotenv() -> None:
+    env_file = BASE_DIR / ".env"
+    if not env_file.is_file():
+        return
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        clean = line.strip()
+        if not clean or clean.startswith("#") or "=" not in clean:
+            continue
+        k, v = clean.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and v and not os.getenv(k):
+            os.environ[k] = v
+
+
+_load_dotenv()
+
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("image/png", ".png")
@@ -583,6 +601,18 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json({"refreshed": True, "mode": "fast-live", **fast_info, **DATA_STORE.health()})
             return
 
+        if parsed.path == "/api/assistant/config":
+            gemini_key = str(body.get("gemini_api_key", "")).strip()
+            if gemini_key:
+                AI_ASSISTANT.set_gemini_key(gemini_key)
+                env_path = BASE_DIR / ".env"
+                existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
+                updated = [ln for ln in existing if not ln.startswith("GEMINI_API_KEY=")]
+                updated.append(f"GEMINI_API_KEY={gemini_key}")
+                env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+            self._send_json({"saved": True, "status": AI_ASSISTANT.status()})
+            return
+
         if parsed.path == "/api/assistant":
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
@@ -691,7 +721,7 @@ def main() -> None:
     threading.Thread(target=AI_ASSISTANT.warmup, daemon=True).start()
     lan_ip = get_lan_ip()
     print("=" * 68)
-    print("  AI Stock Analysis (India 50 · US 100 · Metals · Qwen2.5-3B) Running")
+    print("  AI Stock Analysis (India 50 · US 100 · Metals · Gemma-3 / Gemini) Running")
     print(f"  Local URL : http://127.0.0.1:{args.port}")
     print(f"  Phone URL : http://{lan_ip}:{args.port}  (same Wi-Fi)")
     print("=" * 68)

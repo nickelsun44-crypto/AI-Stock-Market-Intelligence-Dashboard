@@ -1,6 +1,6 @@
 # AI Stock Analysis
 
-An end-to-end **Business Intelligence + Generative AI** platform covering **162 global assets** (**India Top 50 NIFTY 50**, **US Top 100**, and **Gold / Silver / Copper / Commodities**), combining **Python**, **Hugging Face Large LLMs (`Qwen/Qwen2.5-3B-Instruct-GGUF` & `ProsusAI/finbert`)**, **SQL**, **Power BI (Power Query M + DAX)**, an installable **Mobile-First PWA App** (English, தமிழ் & Tanglish Voice AI + Portfolio + Backtester), and an interactive **Streamlit + Plotly** web preview.
+An end-to-end **Business Intelligence + Generative AI** platform covering **162 global assets** (**India Top 50 NIFTY 50**, **US Top 100**, and **Gold / Silver / Copper / Commodities**), combining **Python**, **Google Gemini & Hugging Face Gemma-3 4B (`unsloth/gemma-3-4b-it-GGUF` & `ProsusAI/finbert`)**, **SQL**, **Power BI (Power Query M + DAX)**, an installable **Mobile-First PWA App** (Gemini-style Live Voice Orb in English, தமிழ் & Tanglish + Portfolio + Chart Zoom), and an interactive **Streamlit + Plotly** web preview.
 
 ---
 
@@ -31,7 +31,7 @@ flowchart LR
 | File | Description |
 | --- | --- |
 | `stock_ai_pipeline.py` | Python ETL & AI pipeline for India Top 50 (NIFTY 50) OHLCV, SMA-20/50, RSI-14, financials, and FinBERT sentiment. |
-| `hf_assistant.py` | Multilingual Hugging Face AI Assistant (`Qwen2.5-3B-Instruct` GGUF + `Qwen2.5-72B` Cloud API) supporting English, Tamil & Tanglish for both general & market Q&A. |
+| `hf_assistant.py` | Gemini & Hugging Face Gemma-3 4B Voice/Text AI Assistant (`gemini-2.5-flash` + `unsloth/gemma-3-4b-it-GGUF`) supporting English, Tamil & Tanglish for general & market Q&A. |
 | `portfolio_store.py` | SQLite-backed Watchlist, Portfolio P&L Tracker, Smart Technical Alerts, and Strategy Backtester. |
 | `stock_market_data.csv` | Clean Power BI, SQL & Mobile-ready dataset (50 Indian NIFTY 50 equities × 180 trading days = 9,000 rows). |
 | `stock_ai_sentiment.csv` | News sentiment scores, confidence, catalyst categories, and executive AI insights (300 records). |

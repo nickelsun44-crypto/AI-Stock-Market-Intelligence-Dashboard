@@ -134,6 +134,49 @@
     </div>
   </div>
 
+  <!-- GEMINI LIVE VOICE ORB OVERLAY -->
+  <div id="geminiVoiceModal" class="modal-backdrop hidden">
+    <div class="voice-orb-box">
+      <div class="modal-head" style="width:100%;">
+        <span class="pill" style="background:rgba(167,139,250,0.16);color:#C084FC;border-color:rgba(167,139,250,0.35);">✨ Gemini Live Voice</span>
+        <button type="button" class="icon-btn" id="closeVoiceOrbBtn">✕</button>
+      </div>
+      <div class="chip-row" style="justify-content:center;margin:8px 0;">
+        <button type="button" class="chip active orb-lang-btn" data-lang="en-IN">EN / Tanglish</button>
+        <button type="button" class="chip orb-lang-btn" data-lang="ta-IN">தமிழ்</button>
+        <button type="button" class="chip orb-lang-btn" data-lang="hi-IN">हिन्दी</button>
+      </div>
+      <button type="button" id="voiceOrbBtn" class="gemini-orb" aria-label="Tap to Speak">
+        <span class="orb-core">🎙</span>
+      </button>
+      <div id="orbStateLabel" class="orb-state-label">Tap the glowing orb &amp; speak in English, தமிழ், or Tanglish</div>
+      <div id="orbTranscript" class="orb-transcript"></div>
+      <div id="orbReplyBox" class="orb-reply"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button type="button" class="chip active" id="orbAutoLoopBtn">🔁 Auto-Listen: On</button>
+        <button type="button" class="chip" id="orbStopSpeakBtn">⏹ Stop Voice</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GEMINI API KEY SETTINGS MODAL -->
+  <div id="geminiKeyModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <strong>✨ Exact Google Gemini Key (Optional)</strong>
+        <button type="button" class="icon-btn" id="closeGeminiKeyBtn">✕</button>
+      </div>
+      <p class="muted small-copy">
+        By default, this app runs Google's open <strong>Gemma-3 4B</strong> locally from Hugging Face.
+        Paste a free Google AI Studio key below to switch to live <strong>gemini-2.5-flash</strong>!
+      </p>
+      <form id="geminiKeyForm" class="pf-form">
+        <input type="password" id="geminiKeyInput" class="search-input" placeholder="AIza..." />
+        <button type="submit" class="auth-submit-btn">Save Gemini Key</button>
+      </form>
+    </div>
+  </div>
+
   <!-- FULL-SCREEN CHART ZOOM MODAL -->
   <div id="chartZoomModal" class="modal-backdrop hidden">
     <div class="zoom-modal-box">
@@ -322,10 +365,12 @@
       <!-- TAB 2: VOICE + HUGGING FACE AI ASSISTANT -->
       <section id="tab-assistant" class="tab-panel">
         <div class="section-head">
-          <h2>🤖 AI Stock Assistant</h2>
-          <div style="display:flex;gap:6px;">
-            <button class="chip" id="micLangToggle" type="button">🎙 EN/Tanglish</button>
+          <h2>✨ Gemini / Gemma-3 AI</h2>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+            <button class="chip active" id="openVoiceOrbBtn" type="button">🎙 Live Voice</button>
+            <button class="chip" id="micLangToggle" type="button">EN/Tanglish</button>
             <button class="chip" id="autoSpeakToggle" type="button">🔊 Off</button>
+            <button class="chip" id="openGeminiKeyBtn" type="button" title="Configure Google Gemini API Key">🔑</button>
           </div>
         </div>
 
@@ -340,9 +385,9 @@
 
         <div class="chat-feed" id="chatFeed">
           <div class="chat-msg assistant">
-            <div class="chat-meta">AI Stock Analysis · Qwen2.5-3B (English · தமிழ் · Tanglish)</div>
+            <div class="chat-meta">AI Stock Analysis · Google Gemma-3 4B / Gemini (English · தமிழ் · Tanglish)</div>
             <div class="chat-bubble">
-              Vanakkam! Ask me <strong>anything</strong> — any stock in India Top 50, US Top 100, Gold/Silver/Copper, coding, math, or general questions — in <strong>English, தமிழ், or Tanglish</strong>!
+              Vanakkam! Tap <strong>🎙 Live Voice</strong> for the Gemini-style voice orb, or ask me <strong>anything</strong> (stocks, Gold/Silver/Copper, coding, math, daily questions) in <strong>English, தமிழ், or Tanglish</strong>!
             </div>
           </div>
         </div>

@@ -1,13 +1,13 @@
 """
-Hugging Face Large LLM AI Assistant (General + Multi-Market Intelligence)
-=========================================================================
-Supports general Q&A, complex reasoning, coding, Power BI/SQL help, AND
-grounded analysis across 162 assets (India Top 50, US Top 100, Gold/Silver/Copper)
-in English, Tamil (தமிழ்), and Tanglish.
+AI Stock Analysis — Gemini & Hugging Face Gemma-3 Voice Assistant
+=================================================================
+Supports ALL questions (general knowledge, coding, math, reasoning, career,
+and grounded multi-market analysis across India 50, US 100, Gold/Silver/Copper)
+with automatic same-language responses in Tamil, Tanglish, English, and more.
 
 Execution Tiers:
-  1. Local Large LLM (llama-cpp-python + Qwen/Qwen2.5-3B-Instruct-GGUF Q4_K_M)
-  2. Local Transformers Fallback (Qwen/Qwen2.5-0.5B-Instruct)
+  1. Official Google Gemini API (gemini-2.5-flash) when GEMINI_API_KEY is set
+  2. Local Google Gemma 3 4B (unsloth/gemma-3-4b-it-GGUF Q4_K_M via llama-server)
   3. Hugging Face Cloud Inference API (Qwen/Qwen2.5-72B-Instruct via HF_TOKEN)
   4. Quantitative & General Fallback (low-RAM cloud safety)
 """
@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -47,10 +48,11 @@ except ImportError:
     AutoTokenizer = None
 
 
-DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "Qwen/Qwen2.5-3B-Instruct-GGUF")
-DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "qwen2.5-3b-instruct-q4_k_m.gguf")
-DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
+DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 DEFAULT_CLOUD_MODEL = os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
+DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 DEFAULT_FINBERT_MODEL = os.getenv("HF_SENTIMENT_MODEL", "ProsusAI/finbert")
 DISCLAIMER = "Educational & analytical intelligence only — not SEBI-registered investment advice."
 
@@ -97,12 +99,14 @@ SECTOR_ALIASES = {
 }
 
 TANGLISH_MARKERS = {
-    "epdi", "eppadi", "iruku", "irukku", "iruka", "enna", "nalla", "sollu", "sollunga",
-    "sollanum", "pannu", "panni", "panlam", "pannalam", "vaangalama", "vangalama",
-    "venum", "mudiyuma", "mudiyala", "evlo", "evalo", "inga", "atha", "intha",
-    "pathu", "pathi", "aprom", "appadi", "theriyuma", "nan", "naan", "enaku",
-    "enakku", "oda", "la", "ku", "mattum", "ella", "kuda", "romba", "konjam",
-    "paru", "parunga", "kelu", "kelunga", "thambi", "anna", "machan", "bro",
+    "epdi", "eppadi", "iruku", "irukku", "iruka", "irukanum", "enna", "nalla",
+    "sollu", "sollunga", "sollanum", "pannu", "panni", "panlam", "pannalam",
+    "vaangalama", "vangalama", "venum", "mudiyuma", "mudiyala", "evlo", "evalo",
+    "inga", "atha", "intha", "pathu", "pathi", "aprom", "appadi", "theriyuma",
+    "nan", "naan", "enaku", "enakku", "oda", "mattum", "ella", "ellaam",
+    "kuda", "romba", "konjam", "paru", "parunga", "kelu", "kelunga", "thambi",
+    "anna", "machan", "bro", "athu", "ithu", "kudukura", "purichitu", "namma",
+    "unga", "kitta", "kooda", "illa", "aana", "vaanga", "poga", "varum", "aagum",
 }
 
 MARKET_KEYWORDS = {
@@ -114,7 +118,7 @@ MARKET_KEYWORDS = {
     "crude", "gas", "bitcoin", "btc", "eth", "crypto", "metal", "etf", "invest",
     "trading", "price", "chart", "valuation", "cap", "sector", "bank", "pharma",
 }
-
+TAMIL_MARKET_SUBSTRINGS = ("தங்கம்", "வெள்ளி", "செம்பு", "பங்கு", "சந்தை", "நிஃப்டி", "முதலீடு")
 
 GENERIC_COMPANY_WORDS = {
     "corp", "corporation", "limited", "company", "group", "india", "indian",
@@ -126,13 +130,14 @@ GENERIC_COMPANY_WORDS = {
 
 
 class HuggingFaceStockAssistant:
-    """Thread-safe general & financial AI assistant powered by Hugging Face LLMs."""
+    """Thread-safe Gemini + Google Gemma-3 4B voice & text assistant."""
 
     def __init__(self) -> None:
         self.gguf_repo = DEFAULT_GGUF_REPO
         self.gguf_file = DEFAULT_GGUF_FILE
-        self.chat_model = DEFAULT_CHAT_MODEL
+        self.gemini_model = DEFAULT_GEMINI_MODEL
         self.cloud_model = DEFAULT_CLOUD_MODEL
+        self.chat_model = DEFAULT_CHAT_MODEL
         self._lock = threading.Lock()
         self._llama_proc: Optional[subprocess.Popen] = None
         self._llama_server_port = int(os.getenv("LLAMA_SERVER_PORT", "8089"))
@@ -145,18 +150,27 @@ class HuggingFaceStockAssistant:
         self._load_error: Optional[str] = None
         self._response_cache: Dict[str, Dict[str, Any]] = {}
 
+    def set_gemini_key(self, api_key: str) -> None:
+        os.environ["GEMINI_API_KEY"] = api_key.strip()
+        self._response_cache.clear()
+
+    def clear_cache(self) -> None:
+        self._response_cache.clear()
+
     def warmup(self) -> None:
-        """Pre-loads the local GGUF server in background so first query has zero cold-start."""
+        """Pre-loads Google Gemma-3 4B GGUF server in background for fast responses."""
         self._ensure_llama_server()
 
     def status(self) -> Dict[str, Any]:
         hf_token_present = bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN"))
+        gemini_present = bool(os.getenv("GEMINI_API_KEY"))
         gguf_cached = self._find_cached_gguf() is not None
         server_exe = self._find_llama_server_exe() is not None
         return {
             "app_name": "AI Stock Analysis",
             "primary_llm": f"{self.gguf_repo} ({self.gguf_file})",
-            "fallback_llm": self.chat_model,
+            "gemini_model": self.gemini_model,
+            "gemini_configured": gemini_present,
             "cloud_llm": self.cloud_model,
             "sentiment_model": DEFAULT_FINBERT_MODEL,
             "llama_server_available": server_exe,
@@ -167,6 +181,24 @@ class HuggingFaceStockAssistant:
             "hf_token_configured": hf_token_present,
             "load_error": self._load_error,
         }
+
+    def _find_cached_gguf(self) -> Optional[str]:
+        if hf_hub_download is not None:
+            try:
+                return hf_hub_download(
+                    repo_id=self.gguf_repo,
+                    filename=self.gguf_file,
+                    local_files_only=True,
+                )
+            except Exception:
+                pass
+        cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
+        repo_dir = cache_dir / f"models--{self.gguf_repo.replace('/', '--')}"
+        if repo_dir.exists():
+            for p in repo_dir.rglob("*.gguf"):
+                if "q4" in p.name.lower() or p.name == self.gguf_file:
+                    return str(p)
+        return None
 
     @staticmethod
     def _find_llama_server_exe() -> Optional[str]:
@@ -203,7 +235,6 @@ class HuggingFaceStockAssistant:
             if not exe or not gguf:
                 return False
 
-            # Check if an instance is already listening on the port
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{self._llama_server_port}/health", timeout=1) as r:
                     if r.status == 200:
@@ -220,7 +251,7 @@ class HuggingFaceStockAssistant:
                         "-m", gguf,
                         "--host", "127.0.0.1",
                         "--port", str(self._llama_server_port),
-                        "-c", "1536",
+                        "-c", "2048",
                         "-b", "512",
                         "-ub", "256",
                         "-fa", "on",
@@ -231,7 +262,7 @@ class HuggingFaceStockAssistant:
                     stderr=subprocess.DEVNULL,
                 )
                 atexit.register(self._stop_llama_server)
-                for _ in range(50):
+                for _ in range(60):
                     if self._llama_proc.poll() is not None:
                         break
                     try:
@@ -246,27 +277,6 @@ class HuggingFaceStockAssistant:
                 self._load_error = str(exc)
                 self._stop_llama_server()
                 return False
-
-    def _find_cached_gguf(self) -> Optional[str]:
-        if hf_hub_download is None:
-            return None
-        # Check exact file locally first without network
-        try:
-            return hf_hub_download(
-                repo_id=self.gguf_repo,
-                filename=self.gguf_file,
-                local_files_only=True,
-            )
-        except Exception:
-            pass
-        # Check Hugging Face cache directory for any matching q4_k_m gguf in repo
-        cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
-        repo_dir = cache_dir / f"models--{self.gguf_repo.replace('/', '--')}"
-        if repo_dir.exists():
-            for p in repo_dir.rglob("*.gguf"):
-                if "q4" in p.name.lower() or p.name == self.gguf_file:
-                    return str(p)
-        return None
 
     def _ensure_llama_model(self) -> bool:
         if self._llama is not None:
@@ -285,18 +295,10 @@ class HuggingFaceStockAssistant:
             self._llama_attempted = True
             try:
                 model_path = self._find_cached_gguf()
-                if not model_path and hf_hub_download is not None and os.getenv("HF_LOCAL_FILES_ONLY", "0") != "1":
-                    fname = self.gguf_file
-                    if list_repo_files is not None:
-                        files = list_repo_files(self.gguf_repo)
-                        fname = next((f for f in files if "q4_k_m" in f.lower()), self.gguf_file)
-                    model_path = hf_hub_download(repo_id=self.gguf_repo, filename=fname)
-
                 if not model_path:
-                    self._load_error = "GGUF model not found locally"
+                    self._load_error = "GGUF model not cached locally"
                     return False
-
-                threads = max(4, (os.cpu_count() or 8) - 2)
+                threads = max(4, (os.cpu_count() or 8) // 2)
                 self._llama = Llama(
                     model_path=model_path,
                     n_ctx=2048,
@@ -310,61 +312,22 @@ class HuggingFaceStockAssistant:
                 self._llama = None
                 return False
 
-    def _ensure_transformers_model(self) -> bool:
-        if self._model is not None and self._tokenizer is not None:
-            return True
-        if self._tf_attempted:
-            return False
-        if AutoModelForCausalLM is None or AutoTokenizer is None or torch is None:
-            self._tf_attempted = True
-            return False
-        if os.getenv("HF_DISABLE_LOCAL", "0") == "1":
-            self._tf_attempted = True
-            return False
-
-        with self._lock:
-            if self._model is not None and self._tokenizer is not None:
-                return True
-            if self._tf_attempted:
-                return False
-            self._tf_attempted = True
-            try:
-                try:
-                    self._tokenizer = AutoTokenizer.from_pretrained(self.chat_model, local_files_only=True)
-                    self._model = AutoModelForCausalLM.from_pretrained(
-                        self.chat_model,
-                        dtype=torch.float32,
-                        low_cpu_mem_usage=True,
-                        local_files_only=True,
-                    )
-                except Exception:
-                    if os.getenv("HF_LOCAL_FILES_ONLY", "0") == "1":
-                        raise
-                    self._tokenizer = AutoTokenizer.from_pretrained(self.chat_model)
-                    self._model = AutoModelForCausalLM.from_pretrained(
-                        self.chat_model,
-                        dtype=torch.float32,
-                        low_cpu_mem_usage=True,
-                    )
-                self._model.eval()
-                return True
-            except Exception as exc:
-                self._load_error = str(exc)
-                self._tokenizer = None
-                self._model = None
-                return False
-
     @staticmethod
     def _currency_symbol(currency: str) -> str:
         return "₹" if currency.upper() == "INR" else "$"
 
     @staticmethod
     def detect_language(question: str) -> str:
+        q_lower = question.lower()
         if re.search(r"[\u0B80-\u0BFF]", question):
             return "tamil"
-        tokens = set(re.findall(r"[a-zA-Z]+", question.lower()))
+        if "in tamil" in q_lower or "tamil la" in q_lower or "tamizhil" in q_lower:
+            return "tamil" if "script" in q_lower else "tanglish"
+        tokens = set(re.findall(r"[a-zA-Z]+", q_lower))
         if len(tokens & TANGLISH_MARKERS) >= 1:
             return "tanglish"
+        if re.search(r"[\u0900-\u097F]", question):
+            return "hindi"
         return "english"
 
     @staticmethod
@@ -390,7 +353,7 @@ class HuggingFaceStockAssistant:
         q_lower = question.lower()
         raw_tokens = set(re.findall(r"[A-Za-z0-9&\-\.=]+", question))
         tokens = set(re.findall(r"[a-z0-9&\-\.=]+", q_lower))
-        if tokens & MARKET_KEYWORDS:
+        if (tokens & MARKET_KEYWORDS) or any(k in q_lower for k in TAMIL_MARKET_SUBSTRINGS):
             return True
         for s in overview_stocks:
             if cls._matches_asset(question, q_lower, raw_tokens, tokens, s):
@@ -414,13 +377,13 @@ class HuggingFaceStockAssistant:
         ]
 
         if not matched:
-            if any(k in q_lower for k in ("gold", "silver", "copper", "commodity", "commodities", "metal", "oil", "crude")):
+            if any(k in q_lower for k in ("gold", "silver", "copper", "commodity", "commodities", "metal", "oil", "crude", "தங்கம்", "வெள்ளி", "செம்பு")):
                 matched = [s for s in overview_stocks if s.get("market_group") == "Commodities & Metals"]
-                if "gold" in tokens:
+                if "gold" in tokens or "தங்கம்" in q_lower:
                     matched = [s for s in matched if "gold" in s["company_name"].lower()] or matched
-                elif "silver" in tokens:
+                elif "silver" in tokens or "வெள்ளி" in q_lower:
                     matched = [s for s in matched if "silver" in s["company_name"].lower()] or matched
-                elif "copper" in tokens:
+                elif "copper" in tokens or "செம்பு" in q_lower:
                     matched = [s for s in matched if "copper" in s["company_name"].lower()] or matched
             elif any(k in q_lower for k in ("us", "usa", "america", "nasdaq", "s&p", "wall street")):
                 matched = [s for s in overview_stocks if s.get("market_group") == "US Top 100"]
@@ -453,7 +416,7 @@ class HuggingFaceStockAssistant:
                 matched = [s for s in overview_stocks if s["ticker"].upper() == focus_ticker.upper()]
 
         if not matched:
-            matched = overview_stocks[:5]
+            matched = overview_stocks[:3]
 
         selected = matched[:3]
         bull_trend = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
@@ -497,32 +460,36 @@ class HuggingFaceStockAssistant:
     ) -> List[Dict[str, str]]:
         if lang == "tamil":
             lang_rule = (
-                "Do NOT repeat the question or loop phrases. Reply concisely in clear, natural Tamil (தமிழ்) with bullet points, "
-                "keeping ticker symbols and numbers exact (e.g., 'தங்கம் (GC=F): $2,918.69, 6M +15.1%, RSI 62.3')."
+                "IMPORTANT: The user wrote in Tamil (தமிழ்). Reply completely in clear, grammatically accurate Tamil script (தமிழ்). "
+                "Keep stock tickers and exact numeric figures unchanged. Do not repeat phrases."
             )
         elif lang == "tanglish":
             lang_rule = (
-                "Do NOT repeat the question. Reply naturally in conversational Tanglish (Tamil words in English letters + simple English terms), "
-                "for example: 'RELIANCE.NS ippo ₹1,398.00 la trade aaguthu. Short-term trend bearish ah iruku (SMA20 < SMA50), "
-                "aana P/E 25.8x and 6M return +11% steady ah iruku.'"
+                "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
+                "You MUST reply in natural Tanglish (Tamil words in English letters + simple English words like trend, RSI, price, support), "
+                "NOT pure English. Keep every ticker and number 100% accurate from the context. Do not repeat the question."
             )
+        elif lang == "hindi":
+            lang_rule = "Reply clearly in natural Hindi (हिन्दी), matching the user's question."
         else:
-            lang_rule = "Respond in clear, structured English (or match the user's requested language)."
+            lang_rule = (
+                "Reply in clear, accurate, well-structured English — or if the user explicitly asks for another language, "
+                "reply accurately in that exact language."
+            )
 
         if is_market and context_text:
             system_prompt = (
-                "You are AI Stock Analysis Assistant, an intelligent, versatile AI powered by Hugging Face. "
-                "You can answer both financial/market analysis questions and general knowledge, coding, or reasoning questions. "
-                "For this market question, ground your analysis in the exact numbers from the provided Market Data Context "
-                "(prices in ₹ for .NS stocks and $ for US/commodities, SMA, RSI, MACD, Support/Resistance, P/E, and sentiment). "
+                "You are Gemini-style AI Stock Analysis Assistant. You answer both general/complex questions and financial analysis questions. "
+                "For this market question, base every price, percentage, indicator (SMA, RSI, MACD, Support/Resistance), and sentiment score "
+                "STRICTLY on the provided Market Data Context. Be concise, clear, and accurate. "
                 + lang_rule
             )
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
         else:
             system_prompt = (
-                "You are AI Stock Analysis Assistant, a smart, helpful general-purpose & financial AI powered by Hugging Face. "
-                "You answer ANY question accurately — general knowledge, technology, coding, math, Power BI/SQL, business, or finance — "
-                "without forcing stock data when the user asks a non-stock question. Think carefully for complex tasks. "
+                "You are Gemini-style AI Stock Analysis Assistant — a versatile, smart AI capable of answering ANY general, "
+                "coding, math, science, business, daily-life, or complex multi-step reasoning question accurately. "
+                "Do NOT bring up stocks unless the user asked about stocks. "
                 + lang_rule
             )
             user_content = question
@@ -537,31 +504,73 @@ class HuggingFaceStockAssistant:
         messages.append({"role": "user", "content": user_content})
         return messages
 
+    def _generate_gemini_api(self, messages: List[Dict[str, str]]) -> Optional[str]:
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            return None
+        system_parts = [m["content"] for m in messages if m["role"] == "system"]
+        contents = []
+        for m in messages:
+            if m["role"] == "system":
+                continue
+            role = "model" if m["role"] == "assistant" else "user"
+            contents.append({"role": role, "parts": [{"text": m["content"]}]})
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent?key={api_key}"
+        payload: Dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 512},
+        }
+        if system_parts:
+            payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
+
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except Exception:
+            return None
+
     def _generate_llama_cpp(self, messages: List[Dict[str, str]]) -> Optional[str]:
         if self._ensure_llama_server():
-            try:
-                payload = json.dumps(
-                    {
-                        "messages": messages,
-                        "max_tokens": 240,
-                        "temperature": 0.4,
-                        "top_p": 0.9,
-                        "repeat_penalty": 1.18,
-                    }
-                ).encode("utf-8")
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{self._llama_server_port}/v1/chat/completions",
-                    data=payload,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=90) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    text = data["choices"][0]["message"]["content"].strip()
-                    if text:
-                        return text
-            except Exception as exc:
-                self._load_error = str(exc)
+            payload = json.dumps(
+                {
+                    "messages": messages,
+                    "max_tokens": 320,
+                    "temperature": 0.35,
+                    "top_p": 0.9,
+                    "repeat_penalty": 1.15,
+                }
+            ).encode("utf-8")
+            for attempt in range(10):
+                try:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{self._llama_server_port}/v1/chat/completions",
+                        data=payload,
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        text = data["choices"][0]["message"]["content"].strip()
+                        if text:
+                            return text
+                        break
+                except urllib.error.HTTPError as exc:
+                    if exc.code == 503 and attempt < 9:
+                        time.sleep(0.6)
+                        continue
+                    self._load_error = f"HTTP {exc.code}: {exc.reason}"
+                    break
+                except Exception as exc:
+                    self._load_error = str(exc)
+                    break
 
         if not self._ensure_llama_model():
             return None
@@ -570,35 +579,13 @@ class HuggingFaceStockAssistant:
             with self._lock:
                 resp = self._llama.create_chat_completion(
                     messages=messages,
-                    max_tokens=480,
-                    temperature=0.3,
+                    max_tokens=320,
+                    temperature=0.35,
                     top_p=0.9,
+                    repeat_penalty=1.15,
                 )
             text = resp["choices"][0]["message"]["content"].strip()
             return text if text else None
-        except Exception as exc:
-            self._load_error = str(exc)
-            return None
-
-    def _generate_transformers(self, messages: List[Dict[str, str]]) -> Optional[str]:
-        if not self._ensure_transformers_model():
-            return None
-        assert self._tokenizer is not None and self._model is not None and torch is not None
-        try:
-            prompt_text = self._tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
-            )
-            inputs = self._tokenizer(prompt_text, return_tensors="pt")
-            with torch.no_grad():
-                output_ids = self._model.generate(
-                    **inputs,
-                    max_new_tokens=360,
-                    do_sample=False,
-                    pad_token_id=self._tokenizer.eos_token_id,
-                )
-            gen_ids = output_ids[0][inputs["input_ids"].shape[1]:]
-            answer = self._tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-            return answer if answer else None
         except Exception as exc:
             self._load_error = str(exc)
             return None
@@ -609,7 +596,7 @@ class HuggingFaceStockAssistant:
             return None
         try:
             client = InferenceClient(model=self.cloud_model, token=token)
-            resp = client.chat_completion(messages=messages, max_tokens=480, temperature=0.3)
+            resp = client.chat_completion(messages=messages, max_tokens=420, temperature=0.35)
             return resp.choices[0].message.content.strip()
         except Exception:
             return None
@@ -625,19 +612,17 @@ class HuggingFaceStockAssistant:
         if not is_market:
             if lang == "tanglish":
                 return (
-                    f"Neenga ketta kelvi: \"{question}\" — Ippo cloud/light mode run aaguthu (local 3B LLM load aagala). "
-                    "Full general & complex tasks (coding, Tamil/Tanglish chat, reasoning) run panna local server la Qwen2.5-3B model load aagum, "
-                    "illana Render la HF_TOKEN add pannunga!"
+                    f"Neenga ketta kelvi: \"{question}\" — Ippo cloud lightweight mode la iruku. "
+                    "Full Gemini / Gemma-3 AI answers venum na local server run pannunga illana app settings la free GEMINI_API_KEY add pannunga."
                 )
             if lang == "tamil":
                 return (
                     f"உங்கள் கேள்வி: \"{question}\" — தற்போது லைட் மோட் இயங்குகிறது. "
-                    "முழுமையான பொது மற்றும் சிக்கலான கேள்விகளுக்கு Hugging Face Qwen2.5-3B அல்லது HF_TOKEN தேவை."
+                    "முழுமையான பதில்களுக்கு Gemini API Key அல்லது உள்ளூர் Gemma-3 மாதிரியை இயக்கவும்."
                 )
             return (
-                f"Cloud lightweight mode is active (no local GGUF or HF_TOKEN configured). "
-                "I can still analyze all 162 India Top 50, US Top 100, and Gold/Silver/Copper assets — "
-                "for full general-purpose reasoning, run locally with Qwen2.5-3B-Instruct or set HF_TOKEN on Render."
+                "Cloud lightweight mode is active (local Gemma-3 GGUF is not loaded here and no GEMINI_API_KEY / HF_TOKEN is set). "
+                "Add a free Gemini API key in the assistant settings or run locally for full general & multilingual AI reasoning."
             )
 
         bull_cnt = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
@@ -651,10 +636,10 @@ class HuggingFaceStockAssistant:
             cur = self._currency_symbol(s.get("currency", "INR"))
             if lang == "tanglish":
                 lines.append(
-                    f"• **{s['ticker']} ({s['company_name']})** — Ippo price **{cur}{s['close']:,.2f}** "
+                    f"• **{s['ticker']} ({s['company_name']})** — Price **{cur}{s['close']:,.2f}** "
                     f"(1D {s['daily_return_pct']:+.2f}%, 6M {s['period_return_pct']:+.1f}%). "
                     f"Trend **{s['trend_signal']}**, RSI **{s['rsi_14']:.1f}**, MACD **{s.get('macd', 0.0):+.2f}**, "
-                    f"AI News Sentiment **{s['avg_sentiment']:+.2f}**."
+                    f"AI Sentiment **{s['avg_sentiment']:+.2f}**."
                 )
             else:
                 lines.append(
@@ -675,7 +660,7 @@ class HuggingFaceStockAssistant:
     ) -> Dict[str, Any]:
         cache_key = None
         if not history:
-            cache_key = f"{question.strip().lower()}::{focus_ticker or ''}"
+            cache_key = f"{question.strip().lower()}::{focus_ticker or ''}::{bool(os.getenv('GEMINI_API_KEY'))}"
             cached = self._response_cache.get(cache_key)
             if cached is not None:
                 return dict(cached)
@@ -701,14 +686,14 @@ class HuggingFaceStockAssistant:
             history=history,
         )
 
-        engine = f"huggingface-3b ({self.gguf_repo})"
-        answer = self._generate_llama_cpp(messages)
+        engine = f"google-gemini ({self.gemini_model})"
+        answer = self._generate_gemini_api(messages)
 
         if not answer:
-            tf_ans = self._generate_transformers(messages)
-            if tf_ans:
-                answer = tf_ans
-                engine = f"huggingface-local ({self.chat_model})"
+            local_ans = self._generate_llama_cpp(messages)
+            if local_ans:
+                answer = local_ans
+                engine = f"huggingface-gemma3 ({self.gguf_repo})"
 
         if not answer:
             cloud_ans = self._generate_hf_cloud(messages)
@@ -737,19 +722,17 @@ class HuggingFaceStockAssistant:
 
 
 def download_models() -> None:
-    """Downloads Qwen2.5-3B-Instruct-GGUF + ProsusAI/finbert locally."""
+    """Downloads Google Gemma-3-4B-it GGUF + ProsusAI/finbert locally."""
     from transformers import AutoModelForSequenceClassification  # type: ignore
 
-    if list_repo_files is not None and hf_hub_download is not None:
-        files = list_repo_files(DEFAULT_GGUF_REPO)
-        target = next((f for f in files if "q4_k_m" in f.lower()), DEFAULT_GGUF_FILE)
-        print(f"[hf_assistant] Caching GGUF LLM: {DEFAULT_GGUF_REPO}/{target}")
-        hf_hub_download(repo_id=DEFAULT_GGUF_REPO, filename=target)
+    if hf_hub_download is not None:
+        print(f"[hf_assistant] Caching Google Gemma 3 4B GGUF: {DEFAULT_GGUF_REPO}/{DEFAULT_GGUF_FILE}")
+        hf_hub_download(repo_id=DEFAULT_GGUF_REPO, filename=DEFAULT_GGUF_FILE)
 
     print(f"[hf_assistant] Caching FinBERT: {DEFAULT_FINBERT_MODEL}")
     AutoTokenizer.from_pretrained(DEFAULT_FINBERT_MODEL)
     AutoModelForSequenceClassification.from_pretrained(DEFAULT_FINBERT_MODEL)
-    print("[hf_assistant] Hugging Face models ready!")
+    print("[hf_assistant] Hugging Face Gemma 3 4B & FinBERT ready!")
 
 
 if __name__ == "__main__":

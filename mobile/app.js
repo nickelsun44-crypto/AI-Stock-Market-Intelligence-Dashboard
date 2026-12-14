@@ -30,6 +30,8 @@ const state = {
   recognition: null,
   listening: false,
   micLang: "en-IN",
+  orbOpen: false,
+  orbAutoLoop: true,
   chatHistory: []
 };
 
@@ -75,17 +77,20 @@ function formatChatMarkdown(text) {
     .replace(/\n/g, "<br/>");
 }
 
-function speakText(text, langHint) {
+function speakText(text, langHint, onDone) {
   if (!("speechSynthesis" in window)) {
-    showToast("Speech playback not supported on this browser");
+    if (onDone) onDone();
     return;
   }
   window.speechSynthesis.cancel();
   const clean = String(text).replace(/\*\*/g, "").replace(/[₹]/g, "Rupees ");
   const utter = new SpeechSynthesisUtterance(clean);
   const hasTamil = /[\u0B80-\u0BFF]/.test(clean);
-  utter.lang = hasTamil || langHint === "tamil" ? "ta-IN" : "en-IN";
+  const hasHindi = /[\u0900-\u097F]/.test(clean);
+  utter.lang = hasTamil || langHint === "tamil" ? "ta-IN" : (hasHindi ? "hi-IN" : "en-IN");
   utter.rate = 1.02;
+  utter.onend = () => { if (onDone) onDone(); };
+  utter.onerror = () => { if (onDone) onDone(); };
   window.speechSynthesis.speak(utter);
 }
 
@@ -806,41 +811,104 @@ async function askAssistant(question) {
 
 function setupVoiceInput() {
   const micBtn = document.getElementById("micBtn");
+  const orbBtn = document.getElementById("voiceOrbBtn");
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  const setOrbState = (cls, label) => {
+    orbBtn.classList.remove("listening", "thinking", "speaking");
+    if (cls) orbBtn.classList.add(cls);
+    document.getElementById("orbStateLabel").textContent = label;
+  };
+
   if (!SpeechRec) {
     micBtn.addEventListener("click", () => showToast("Voice mic requires Chrome/Edge HTTPS or localhost"));
+    orbBtn.addEventListener("click", () => showToast("Voice mic requires Chrome/Edge HTTPS or localhost"));
     return;
   }
 
   const rec = new SpeechRec();
-  rec.lang = "en-IN";
   rec.interimResults = false;
   rec.maxAlternatives = 1;
+  state.recognition = rec;
 
-  rec.onresult = (event) => {
+  const startListening = () => {
+    if (state.listening) return;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    rec.lang = state.micLang;
+    state.listening = true;
+    micBtn.classList.add("listening");
+    if (state.orbOpen) setOrbState("listening", "Listening... Speak now");
+    try {
+      rec.start();
+    } catch {
+      state.listening = false;
+    }
+  };
+
+  rec.onresult = async (event) => {
     const transcript = event.results[0][0].transcript;
+    state.listening = false;
+    micBtn.classList.remove("listening");
+
+    if (state.orbOpen) {
+      document.getElementById("orbTranscript").textContent = `"${transcript}"`;
+      setOrbState("thinking", "Thinking with Gemini / Gemma-3...");
+      try {
+        const res = await fetch("/api/assistant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: transcript,
+            focus_ticker: state.activeTicker,
+            history: state.chatHistory.slice(-4)
+          })
+        });
+        const data = await res.json();
+        const ans = data.answer || "No response.";
+        state.chatHistory.push({ role: "user", content: transcript });
+        state.chatHistory.push({ role: "assistant", content: ans });
+        document.getElementById("orbReplyBox").innerHTML = formatChatMarkdown(ans);
+        setOrbState("speaking", "Speaking response...");
+        speakText(ans, data.language_detected, () => {
+          if (state.orbOpen) {
+            setOrbState("", "Tap orb to speak again");
+            if (state.orbAutoLoop) setTimeout(startListening, 450);
+          }
+        });
+      } catch {
+        setOrbState("", "Error reaching assistant — tap orb to retry");
+      }
+      return;
+    }
+
     document.getElementById("chatInput").value = transcript;
     askAssistant(transcript);
   };
+
   rec.onerror = () => {
     state.listening = false;
     micBtn.classList.remove("listening");
-    showToast("Could not capture voice — try typing or check mic permission");
+    if (state.orbOpen) setOrbState("", "Didn't catch that — tap orb to speak");
+    else showToast("Could not capture voice — check mic permission");
   };
+
   rec.onend = () => {
     state.listening = false;
     micBtn.classList.remove("listening");
   };
 
   micBtn.addEventListener("click", () => {
+    if (state.listening) rec.stop();
+    else startListening();
+  });
+
+  orbBtn.addEventListener("click", () => {
     if (state.listening) {
       rec.stop();
-      return;
+      setOrbState("", "Paused — tap orb to speak");
+    } else {
+      startListening();
     }
-    rec.lang = state.micLang;
-    state.listening = true;
-    micBtn.classList.add("listening");
-    rec.start();
   });
 }
 
@@ -1322,7 +1390,56 @@ function bindEvents() {
 
   document.getElementById("micLangToggle").addEventListener("click", (e) => {
     state.micLang = state.micLang === "en-IN" ? "ta-IN" : "en-IN";
-    e.target.textContent = state.micLang === "ta-IN" ? "🎙 தமிழ்" : "🎙 EN/Tanglish";
+    e.target.textContent = state.micLang === "ta-IN" ? "தமிழ்" : "EN/Tanglish";
+  });
+
+  document.getElementById("openVoiceOrbBtn").addEventListener("click", () => {
+    state.orbOpen = true;
+    document.getElementById("geminiVoiceModal").classList.remove("hidden");
+  });
+
+  document.getElementById("closeVoiceOrbBtn").addEventListener("click", () => {
+    state.orbOpen = false;
+    if (state.listening && state.recognition) state.recognition.stop();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    document.getElementById("geminiVoiceModal").classList.add("hidden");
+  });
+
+  document.querySelectorAll(".orb-lang-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".orb-lang-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.micLang = b.dataset.lang;
+    });
+  });
+
+  document.getElementById("orbAutoLoopBtn").addEventListener("click", (e) => {
+    state.orbAutoLoop = !state.orbAutoLoop;
+    e.target.classList.toggle("active", state.orbAutoLoop);
+    e.target.textContent = state.orbAutoLoop ? "🔁 Auto-Listen: On" : "🔁 Auto-Listen: Off";
+  });
+
+  document.getElementById("orbStopSpeakBtn").addEventListener("click", () => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+
+  document.getElementById("openGeminiKeyBtn").addEventListener("click", () => {
+    document.getElementById("geminiKeyModal").classList.remove("hidden");
+  });
+  document.getElementById("closeGeminiKeyBtn").addEventListener("click", () => {
+    document.getElementById("geminiKeyModal").classList.add("hidden");
+  });
+  document.getElementById("geminiKeyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const key = document.getElementById("geminiKeyInput").value.trim();
+    if (!key) return;
+    await fetch("/api/assistant/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gemini_api_key: key })
+    });
+    document.getElementById("geminiKeyModal").classList.add("hidden");
+    showToast("Google Gemini API key activated!");
   });
 
   document.getElementById("autoSpeakToggle").addEventListener("click", (e) => {
