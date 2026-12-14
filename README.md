@@ -1,6 +1,6 @@
 # AI-Powered Stock Market Intelligence Dashboard
 
-An end-to-end **Business Intelligence + Generative AI** analytics platform combining **Python**, **LLMs (OpenAI / Gemini)**, **SQL**, **Power BI (Power Query M + DAX)**, and an interactive **Streamlit + Plotly** web preview to analyze equity price trends, trading volume anomalies, company financials, and AI-synthesized news sentiment.
+An end-to-end **Business Intelligence + Generative AI** analytics platform for **India's Top 50 (NIFTY 50)** equities, combining **Python**, **Hugging Face LLMs (`Qwen2.5-0.5B-Instruct` & `ProsusAI/finbert`)**, **SQL**, **Power BI (Power Query M + DAX)**, an installable **Mobile-First PWA App**, and an interactive **Streamlit + Plotly** web preview.
 
 ---
 
@@ -8,17 +8,19 @@ An end-to-end **Business Intelligence + Generative AI** analytics platform combi
 
 ```mermaid
 flowchart LR
-    A["Market Data & Financials<br/>(Yahoo Finance / Synthetic Engine)"] --> C["stock_ai_pipeline.py"]
-    B["Financial News Headlines<br/>(OpenAI / Gemini LLM or Local NLP Fallback)"] --> C
-    C --> D["stock_market_data.csv<br/>(1,800 OHLCV + Technicals + Financials)"]
-    C --> E["stock_ai_sentiment.csv<br/>(LLM Sentiment + Catalysts + Insights)"]
+    A["India Top 50 (NIFTY 50) Data<br/>(Yahoo Finance NSE / Synthetic Engine)"] --> C["stock_ai_pipeline.py"]
+    B["Financial News Headlines<br/>(Hugging Face FinBERT / Local NLP)"] --> C
+    C --> D["stock_market_data.csv<br/>(9,000 OHLCV + Technicals + Financials)"]
+    C --> E["stock_ai_sentiment.csv<br/>(FinBERT Sentiment + Catalysts + Insights)"]
+    D --> J["Hugging Face AI Assistant<br/>(hf_assistant.py · Qwen2.5-0.5B)"]
+    E --> J
+    J --> I["Mobile-First PWA App<br/>(mobile_app.py + mobile/)"]
     D --> F["Power BI Desktop<br/>(Power Query M Star Schema + DAX)"]
     E --> F
     D --> G["SQL Warehouse<br/>(stock_analytics_queries.sql)"]
     E --> G
     D --> H["Streamlit Web Dashboard<br/>(app.py + Plotly)"]
     E --> H
-    D --> I["Mobile-First PWA App<br/>(mobile_app.py + mobile/)"]
     E --> I
 ```
 
@@ -28,16 +30,18 @@ flowchart LR
 
 | File | Description |
 | --- | --- |
-| `stock_ai_pipeline.py` | Python ETL & Generative AI pipeline computing SMA-20/50, RSI-14, 20D volatility, volume spikes, fundamentals, and LLM news sentiment/summaries. |
-| `stock_market_data.csv` | Clean Power BI & SQL-ready market dataset (10 bellwether equities × 180 trading days). |
-| `stock_ai_sentiment.csv` | News sentiment scores, confidence, catalyst categories, and executive AI insights. |
+| `stock_ai_pipeline.py` | Python ETL & AI pipeline for India Top 50 (NIFTY 50) OHLCV, SMA-20/50, RSI-14, financials, and FinBERT sentiment. |
+| `hf_assistant.py` | Grounded Hugging Face AI Stock Assistant (`Qwen/Qwen2.5-0.5B-Instruct` + `InferenceClient` + quantitative fallback). |
+| `stock_market_data.csv` | Clean Power BI, SQL & Mobile-ready dataset (50 Indian NIFTY 50 equities × 180 trading days = 9,000 rows). |
+| `stock_ai_sentiment.csv` | News sentiment scores, confidence, catalyst categories, and executive AI insights (300 records). |
 | `stock_analytics_queries.sql` | PostgreSQL / DuckDB DDL, Golden Cross detection, volume spike correlation, and BI view (`vw_stock_ai_intelligence`). |
 | `stock_dax_measures.dax` | 25+ Power BI DAX measures across Price, Volume, Technicals, Financials, and `Dynamic AI Executive Summary`. |
 | `powerbi_setup_guide.md` | Step-by-step Star Schema modeling guide, Power Query (`M`) scripts, and Python-in-Power-BI integration. |
 | `app.py` | Interactive dark-mode Streamlit + Plotly dashboard preview mirroring the Power BI report pages. |
 | `mobile_app.py` | Zero-dependency Python REST API & Mobile-First Progressive Web App (PWA) server. |
 | `mobile/` | Installable mobile web app (`index.html`, `styles.css`, `app.js`, `manifest.json`, `sw.js`, `icons/`). |
-| `requirements.txt` | Python dependencies for the web dashboard and optional live data/LLM connectors. |
+| `requirements.txt` | Lightweight Python dependencies for cloud/Render & Streamlit deployment. |
+| `requirements-hf.txt` | Hugging Face local LLM dependencies (`transformers`, `accelerate`, `safetensors`). |
 | `.streamlit/config.toml` | Custom dark financial theme configuration for Streamlit. |
 | `.env.example` | Environment template for optional `OPENAI_API_KEY` or `GEMINI_API_KEY`. |
 
@@ -45,21 +49,28 @@ flowchart LR
 
 ## Quickstart (Local Setup)
 
-### 1. Generate or Refresh the Datasets
-`stock_ai_pipeline.py` runs out of the box with Python 3.10+ (even offline, using its deterministic financial engine + local NLP fallback):
+### 1. Generate or Refresh the India Top 50 Datasets
+`stock_ai_pipeline.py` defaults to `--market india` (50 NIFTY 50 companies in INR `₹`) and runs with `ProsusAI/finbert` when cached locally (or fast local NLP fallback):
 
 ```powershell
 python stock_ai_pipeline.py
 ```
 
-Optional modes:
-- **Live Market + LLM Mode**: Copy `.env.example` to `.env`, set `OPENAI_API_KEY` or `GEMINI_API_KEY`, install requirements, and run:
+Optional Hugging Face local LLM download (one-time):
+```powershell
+pip install --index-url https://download.pytorch.org/whl/cpu torch
+pip install -r requirements-hf.txt
+python hf_assistant.py
+```
+
+Optional pipeline modes:
+- **Live NSE Market Mode (`yfinance`)**:
   ```powershell
-  python stock_ai_pipeline.py --mode live
+  python stock_ai_pipeline.py --mode live --market india
   ```
 - **Offline Deterministic Mode**:
   ```powershell
-  python stock_ai_pipeline.py --mode synthetic
+  python stock_ai_pipeline.py --mode synthetic --market india
   ```
 
 ### 2. Launch the Mobile-First PWA App (Android / iOS Ready)

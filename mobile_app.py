@@ -3,7 +3,8 @@ Mobile-First PWA Server & JSON API for AI-Powered Stock Market Intelligence
 ===========================================================================
 Zero-dependency Python HTTP server (stdlib ThreadingHTTPServer) serving:
   1. Mobile-first Progressive Web App (mobile/) installable on Android & iOS
-  2. REST JSON APIs backed by stock_market_data.csv & stock_ai_sentiment.csv
+  2. REST JSON APIs backed by India Top 50 (NIFTY 50) & Sentiment datasets
+  3. Grounded Hugging Face AI Stock Assistant (POST /api/assistant)
 
 Usage:
   python mobile_app.py
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlparse
 
+from hf_assistant import HuggingFaceStockAssistant
 from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -57,6 +59,7 @@ class DataStore:
             "beta", "dividend_yield_pct",
         )
         parsed: Dict[str, Any] = dict(row)
+        parsed.setdefault("currency", "INR" if row["ticker"].endswith(".NS") else "USD")
         for key in float_fields:
             parsed[key] = float(row[key])
         parsed["volume"] = int(float(row["volume"]))
@@ -66,6 +69,7 @@ class DataStore:
     @staticmethod
     def _parse_sentiment_row(row: Dict[str, str]) -> Dict[str, Any]:
         parsed: Dict[str, Any] = dict(row)
+        parsed.setdefault("currency", "INR" if row["ticker"].endswith(".NS") else "USD")
         for key in ("sentiment_score", "confidence_score", "same_day_return_pct", "volume_spike_ratio"):
             parsed[key] = float(row[key])
         return parsed
@@ -73,7 +77,7 @@ class DataStore:
     def reload(self) -> None:
         with self._lock:
             if not MARKET_CSV_PATH.exists() or not SENTIMENT_CSV_PATH.exists():
-                run_pipeline(mode="auto")
+                run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "india"))
 
             by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             sectors_set = set()
@@ -124,6 +128,7 @@ class DataStore:
                         "company_name": latest["company_name"],
                         "sector": latest["sector"],
                         "industry": latest["industry"],
+                        "currency": latest.get("currency", "INR"),
                         "date": latest["date"],
                         "close": latest["close"],
                         "daily_return_pct": latest["daily_return_pct"],
@@ -181,6 +186,7 @@ class DataStore:
                 "company_name": latest["company_name"],
                 "sector": latest["sector"],
                 "industry": latest["industry"],
+                "currency": latest.get("currency", "INR"),
                 "latest": latest,
                 "window_return_pct": round(window_ret, 2),
                 "avg_sentiment": round(avg_sent, 2),
@@ -216,7 +222,14 @@ class DataStore:
                     continue
                 if label != "ALL" and row["sentiment_label"].lower() != label.lower():
                     continue
-                if q and q not in row["headline"].lower() and q not in row["ai_insight"].lower() and q not in row["catalyst_category"].lower() and q not in row["ticker"].lower():
+                if (
+                    q
+                    and q not in row["headline"].lower()
+                    and q not in row["ai_insight"].lower()
+                    and q not in row["catalyst_category"].lower()
+                    and q not in row["ticker"].lower()
+                    and q not in row["company_name"].lower()
+                ):
                     continue
                 filtered.append(row)
 
@@ -251,7 +264,7 @@ class DataStore:
                     "avg_sentiment": avg_score,
                 },
                 "catalysts": catalysts,
-                "items": filtered[:60],
+                "items": filtered[:80],
             }
 
     def get_financials(self, sector: str = "All") -> Dict[str, Any]:
@@ -261,7 +274,15 @@ class DataStore:
             rows: List[Dict[str, Any]] = []
             for item in overview:
                 latest = self.market_by_ticker[item["ticker"]][-1]
-                merged = {**item, "eps": latest["eps"], "debt_to_equity": latest["debt_to_equity"], "beta": latest["beta"], "dividend_yield_pct": latest["dividend_yield_pct"], "high_52w": latest["high_52w"], "low_52w": latest["low_52w"]}
+                merged = {
+                    **item,
+                    "eps": latest["eps"],
+                    "debt_to_equity": latest["debt_to_equity"],
+                    "beta": latest["beta"],
+                    "dividend_yield_pct": latest["dividend_yield_pct"],
+                    "high_52w": latest["high_52w"],
+                    "low_52w": latest["low_52w"],
+                }
                 rows.append(merged)
                 sector_groups.setdefault(item["sector"], []).append(merged)
 
@@ -280,6 +301,10 @@ class DataStore:
             sector_summary.sort(key=lambda s: s["total_market_cap_b"], reverse=True)
             return {"companies": rows, "sectors": sector_summary}
 
+    def get_sentiment_snapshot(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(self.sentiment_rows)
+
     def health(self) -> Dict[str, Any]:
         with self._lock:
             total_market_rows = sum(len(v) for v in self.market_by_ticker.values())
@@ -293,13 +318,13 @@ class DataStore:
 
 
 DATA_STORE = DataStore()
+AI_ASSISTANT = HuggingFaceStockAssistant()
 
 
 class MobilePWAHandler(BaseHTTPRequestHandler):
-    server_version = "StockAIMobilePWA/1.0"
+    server_version = "StockAIMobilePWA/2.0"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Concise request log
         print(f"[mobile_app] {self.address_string()} - {format % args}")
 
     def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
@@ -310,6 +335,16 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode("utf-8")
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
 
     def _send_file(self, rel_path: str) -> None:
         clean = rel_path.lstrip("/") or "index.html"
@@ -343,7 +378,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
 
         if path == "/api/health":
-            self._send_json(DATA_STORE.health())
+            self._send_json({**DATA_STORE.health(), "assistant": AI_ASSISTANT.status()})
+            return
+
+        if path == "/api/assistant/status":
+            self._send_json(AI_ASSISTANT.status())
             return
 
         if path == "/api/overview":
@@ -354,9 +393,9 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/stocks/"):
             ticker = path.split("/api/stocks/", 1)[1].strip("/")
             try:
-                days = int(qs.get("days", ["90"])[0])
+                days = int(qs.get("days", ["65"])[0])
             except ValueError:
-                days = 90
+                days = 65
             detail = DATA_STORE.get_stock_detail(ticker=ticker, days=days)
             if detail is None:
                 self._send_json({"error": f"Ticker '{ticker}' not found"}, status=HTTPStatus.NOT_FOUND)
@@ -385,9 +424,27 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/refresh":
-            run_pipeline(mode="auto")
+            run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "india"))
             DATA_STORE.reload()
             self._send_json({"refreshed": True, **DATA_STORE.health()})
+            return
+
+        if parsed.path == "/api/assistant":
+            body = self._read_json_body()
+            question = str(body.get("question", "")).strip()
+            focus_ticker = body.get("focus_ticker")
+            if not question:
+                self._send_json({"error": "Please enter a question."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            overview = DATA_STORE.get_overview(sector="All")["stocks"]
+            sent_rows = DATA_STORE.get_sentiment_snapshot()
+            reply = AI_ASSISTANT.ask(
+                question=question,
+                overview_stocks=overview,
+                sentiment_rows=sent_rows,
+                focus_ticker=str(focus_ticker) if focus_ticker else None,
+            )
+            self._send_json(reply)
             return
 
         self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
@@ -403,18 +460,18 @@ def get_lan_ip() -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Mobile-First PWA Server for StockAI Intelligence")
+    parser = argparse.ArgumentParser(description="Mobile-First PWA Server for StockAI India Top 50")
     parser.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"), help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")), help="Port (default: 8000)")
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
     lan_ip = get_lan_ip()
-    print("=" * 64)
-    print("  StockAI Intelligence - Mobile PWA App Server Running")
+    print("=" * 66)
+    print("  StockAI India Top 50 + Hugging Face AI - Mobile PWA Running")
     print(f"  Local URL : http://127.0.0.1:{args.port}")
     print(f"  Phone URL : http://{lan_ip}:{args.port}  (same Wi-Fi)")
-    print("=" * 64)
+    print("=" * 66)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

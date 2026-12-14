@@ -18,7 +18,13 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+from hf_assistant import HuggingFaceStockAssistant
 from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, run_pipeline
+
+
+@st.cache_resource
+def get_hf_assistant() -> HuggingFaceStockAssistant:
+    return HuggingFaceStockAssistant()
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -238,13 +244,19 @@ def main() -> None:
             st.warning("Select at least one sector to display tickers.")
             return
 
-        default_ticker_idx = available_tickers.index("NVDA") if "NVDA" in available_tickers else 0
+        default_ticker_idx = (
+            available_tickers.index("RELIANCE.NS")
+            if "RELIANCE.NS" in available_tickers
+            else (available_tickers.index("NVDA") if "NVDA" in available_tickers else 0)
+        )
         focus_ticker = st.selectbox("Primary Focus Ticker", available_tickers, index=default_ticker_idx)
 
         compare_tickers = st.multiselect(
             "Compare Tickers (Normalized Return)",
             available_tickers,
-            default=[t for t in ["NVDA", "MSFT", "AAPL", "GOOGL"] if t in available_tickers] or available_tickers[:2],
+            default=[t for t in ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS"] if t in available_tickers]
+            or [t for t in ["NVDA", "MSFT", "AAPL", "GOOGL"] if t in available_tickers]
+            or available_tickers[:2],
         )
 
         min_date = market_df["date"].min().date()
@@ -301,12 +313,13 @@ def main() -> None:
     )
 
     # KPI Row
+    cur_sym = "₹" if str(latest_row.get("currency", "INR")).upper() == "INR" else "$"
     k1, k2, k3, k4, k5 = st.columns(5)
     with k1:
         tone = "pos" if daily_ret_pct >= 0 else "neg"
         render_kpi_card(
             f"{focus_ticker} Latest Close",
-            f"${latest_row['close']:,.2f}",
+            f"{cur_sym}{latest_row['close']:,.2f}",
             f"{daily_ret_pct:+.2f}% today · {period_ret_pct:+.1f}% window",
             tone=tone,
         )
@@ -339,7 +352,7 @@ def main() -> None:
         render_kpi_card(
             "Valuation & Growth",
             f"{latest_row['pe_ratio']:.1f}x P/E",
-            f"MCap ${latest_row['market_cap_b']:,.0f}B · Rev {latest_row['revenue_growth_yoy_pct']:+.1f}%",
+            f"MCap {cur_sym}{latest_row['market_cap_b']:,.0f}B · Rev {latest_row['revenue_growth_yoy_pct']:+.1f}%",
             tone="pos" if latest_row["revenue_growth_yoy_pct"] >= 15 else "neu",
         )
 
@@ -360,9 +373,10 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab_ai, tab2, tab3, tab4 = st.tabs(
         [
             "📊 Market Trends & Technicals",
+            "🤖 Hugging Face AI Assistant",
             "🧠 AI News Sentiment & Insights",
             "🏢 Company Financials & Sector Matrix",
             "🔌 Power BI, DAX & SQL Blueprint",
@@ -544,6 +558,42 @@ def main() -> None:
             use_container_width=True,
             hide_index=True,
         )
+
+    # -------------------------------------------------------------------------
+    # TAB AI: HUGGING FACE AI STOCK ASSISTANT
+    # -------------------------------------------------------------------------
+    with tab_ai:
+        st.subheader("🤖 Hugging Face AI Stock Assistant (India Top 50 NIFTY)")
+        assistant = get_hf_assistant()
+        st.caption(
+            f"Model: `{assistant.model_id}` | Sentiment: `{assistant.status()['sentiment_model']}` | "
+            "Grounded in all 50 NIFTY companies' technicals, financials, and news."
+        )
+        user_q = st.text_input(
+            "Ask about any Indian Top 50 stock or sector",
+            placeholder="e.g., Compare TCS.NS and INFY.NS, or list top 5 bullish NIFTY 50 stocks",
+        )
+        if st.button("Ask Hugging Face AI", type="primary") and user_q.strip():
+            latest_snap = market_df.sort_values("date").groupby("ticker", as_index=False).last()
+            first_snap = market_df.sort_values("date").groupby("ticker", as_index=False).first()
+            merged = latest_snap.merge(first_snap[["ticker", "close"]], on="ticker", suffixes=("", "_start"))
+            merged["period_return_pct"] = ((merged["close"] - merged["close_start"]) / merged["close_start"]) * 100.0
+            sent_agg = sentiment_df.groupby("ticker", as_index=False).agg(
+                avg_sentiment=("sentiment_score", "mean"),
+                bullish_pct=("sentiment_label", lambda s: (s == "Bullish").mean() * 100.0),
+            )
+            overview_records = merged.merge(sent_agg, on="ticker", how="left").fillna(0.0).to_dict("records")
+            sent_records = sentiment_df.assign(date=sentiment_df["date"].dt.strftime("%Y-%m-%d")).to_dict("records")
+            with st.spinner("Generating grounded analysis..."):
+                reply = assistant.ask(
+                    question=user_q.strip(),
+                    overview_stocks=overview_records,
+                    sentiment_rows=sent_records,
+                    focus_ticker=focus_ticker,
+                )
+            st.markdown(f"**Engine:** `{reply['engine']}` | **Grounded Tickers:** `{', '.join(reply['referenced_tickers'])}`")
+            st.info(reply["answer"])
+            st.caption(reply["disclaimer"])
 
     # -------------------------------------------------------------------------
     # TAB 4: POWER BI, DAX & SQL BLUEPRINT

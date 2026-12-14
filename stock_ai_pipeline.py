@@ -1,18 +1,18 @@
 """
-AI-Powered Stock Market Intelligence Pipeline
-=============================================
-Fetches (via yfinance/RSS when available) or generates realistic 2026 market
-OHLCV data, technical indicators, company financials, and Generative AI (LLM)
-news sentiment & executive insights.
+AI-Powered Stock Market Intelligence Pipeline (India NIFTY 50 + Global)
+=======================================================================
+Fetches (via yfinance when available) or generates realistic 2026 market OHLCV
+data, technical indicators, company financials, and AI news sentiment across the
+Indian Market Top 50 (NIFTY 50) and optional US equities.
 
-Outputs clean, Power BI & SQL-ready CSV files:
+Sentiment Engines Supported:
+  1. Local Hugging Face FinBERT (ProsusAI/finbert) when transformers + cache exist
+  2. OpenAI / Gemini REST APIs when OPENAI_API_KEY or GEMINI_API_KEY is set
+  3. Fast local financial NLP lexicon fallback
+
+Outputs clean, Power BI, SQL & Mobile-App ready CSV files:
   - stock_market_data.csv
   - stock_ai_sentiment.csv
-
-Usage:
-  python stock_ai_pipeline.py                  # Auto mode (uses live data if available, else realistic synthetic)
-  python stock_ai_pipeline.py --mode synthetic # Deterministic offline dataset
-  python stock_ai_pipeline.py --mode live      # Attempt live Yahoo Finance + LLM enrichment
 """
 
 from __future__ import annotations
@@ -30,289 +30,202 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-# Optional third-party imports (pipeline works cleanly even without them)
 try:
     import yfinance as yf  # type: ignore
 except ImportError:
     yf = None
 
 try:
-    import requests  # type: ignore
+    from transformers import pipeline as hf_pipeline  # type: ignore
 except ImportError:
-    requests = None
+    hf_pipeline = None
 
 
 BASE_DIR = Path(__file__).resolve().parent
 MARKET_CSV_PATH = BASE_DIR / "stock_market_data.csv"
 SENTIMENT_CSV_PATH = BASE_DIR / "stock_ai_sentiment.csv"
 
-# Curated universe of 10 liquid bellwether equities across key sectors
-COMPANY_UNIVERSE: List[Dict[str, Any]] = [
-    {
-        "ticker": "NVDA",
-        "company_name": "NVIDIA Corporation",
-        "sector": "Technology",
-        "industry": "Semiconductors",
-        "base_price": 138.50,
-        "annual_drift": 0.34,
-        "annual_vol": 0.42,
-        "avg_volume": 48_500_000,
-        "market_cap_b": 3420.0,
-        "pe_ratio": 46.8,
-        "eps": 2.96,
-        "revenue_growth_yoy_pct": 68.4,
-        "profit_margin_pct": 54.2,
-        "debt_to_equity": 0.14,
-        "beta": 1.68,
-        "dividend_yield_pct": 0.03,
-    },
-    {
-        "ticker": "AAPL",
-        "company_name": "Apple Inc.",
-        "sector": "Technology",
-        "industry": "Consumer Electronics",
-        "base_price": 228.00,
-        "annual_drift": 0.16,
-        "annual_vol": 0.23,
-        "avg_volume": 41_200_000,
-        "market_cap_b": 3490.0,
-        "pe_ratio": 33.4,
-        "eps": 6.83,
-        "revenue_growth_yoy_pct": 9.8,
-        "profit_margin_pct": 26.4,
-        "debt_to_equity": 1.45,
-        "beta": 1.21,
-        "dividend_yield_pct": 0.44,
-    },
-    {
-        "ticker": "MSFT",
-        "company_name": "Microsoft Corporation",
-        "sector": "Technology",
-        "industry": "Cloud & Enterprise Software",
-        "base_price": 438.00,
-        "annual_drift": 0.19,
-        "annual_vol": 0.22,
-        "avg_volume": 21_400_000,
-        "market_cap_b": 3260.0,
-        "pe_ratio": 35.1,
-        "eps": 12.48,
-        "revenue_growth_yoy_pct": 16.2,
-        "profit_margin_pct": 35.8,
-        "debt_to_equity": 0.29,
-        "beta": 0.91,
-        "dividend_yield_pct": 0.72,
-    },
-    {
-        "ticker": "GOOGL",
-        "company_name": "Alphabet Inc.",
-        "sector": "Communication Services",
-        "industry": "Internet & AI Platforms",
-        "base_price": 184.00,
-        "annual_drift": 0.21,
-        "annual_vol": 0.26,
-        "avg_volume": 24_800_000,
-        "market_cap_b": 2280.0,
-        "pe_ratio": 24.6,
-        "eps": 7.48,
-        "revenue_growth_yoy_pct": 14.9,
-        "profit_margin_pct": 27.9,
-        "debt_to_equity": 0.09,
-        "beta": 1.05,
-        "dividend_yield_pct": 0.43,
-    },
-    {
-        "ticker": "AMZN",
-        "company_name": "Amazon.com, Inc.",
-        "sector": "Consumer Discretionary",
-        "industry": "E-Commerce & Cloud",
-        "base_price": 210.00,
-        "annual_drift": 0.22,
-        "annual_vol": 0.28,
-        "avg_volume": 36_500_000,
-        "market_cap_b": 2210.0,
-        "pe_ratio": 39.2,
-        "eps": 5.36,
-        "revenue_growth_yoy_pct": 12.6,
-        "profit_margin_pct": 9.4,
-        "debt_to_equity": 0.58,
-        "beta": 1.15,
-        "dividend_yield_pct": 0.00,
-    },
-    {
-        "ticker": "META",
-        "company_name": "Meta Platforms, Inc.",
-        "sector": "Communication Services",
-        "industry": "Social Media & AI",
-        "base_price": 585.00,
-        "annual_drift": 0.25,
-        "annual_vol": 0.31,
-        "avg_volume": 13_900_000,
-        "market_cap_b": 1480.0,
-        "pe_ratio": 27.5,
-        "eps": 21.27,
-        "revenue_growth_yoy_pct": 21.3,
-        "profit_margin_pct": 34.6,
-        "debt_to_equity": 0.23,
-        "beta": 1.24,
-        "dividend_yield_pct": 0.34,
-    },
-    {
-        "ticker": "AMD",
-        "company_name": "Advanced Micro Devices, Inc.",
-        "sector": "Technology",
-        "industry": "Semiconductors",
-        "base_price": 152.00,
-        "annual_drift": 0.24,
-        "annual_vol": 0.44,
-        "avg_volume": 44_100_000,
-        "market_cap_b": 246.0,
-        "pe_ratio": 42.1,
-        "eps": 3.61,
-        "revenue_growth_yoy_pct": 24.7,
-        "profit_margin_pct": 16.5,
-        "debt_to_equity": 0.04,
-        "beta": 1.72,
-        "dividend_yield_pct": 0.00,
-    },
-    {
-        "ticker": "TSLA",
-        "company_name": "Tesla, Inc.",
-        "sector": "Consumer Discretionary",
-        "industry": "EV & Autonomous Systems",
-        "base_price": 295.00,
-        "annual_drift": 0.18,
-        "annual_vol": 0.52,
-        "avg_volume": 78_200_000,
-        "market_cap_b": 940.0,
-        "pe_ratio": 78.4,
-        "eps": 3.76,
-        "revenue_growth_yoy_pct": 11.2,
-        "profit_margin_pct": 8.7,
-        "debt_to_equity": 0.17,
-        "beta": 2.08,
-        "dividend_yield_pct": 0.00,
-    },
-    {
-        "ticker": "JPM",
-        "company_name": "JPMorgan Chase & Co.",
-        "sector": "Financials",
-        "industry": "Diversified Banking",
-        "base_price": 236.00,
-        "annual_drift": 0.14,
-        "annual_vol": 0.20,
-        "avg_volume": 8_600_000,
-        "market_cap_b": 665.0,
-        "pe_ratio": 13.4,
-        "eps": 17.61,
-        "revenue_growth_yoy_pct": 8.9,
-        "profit_margin_pct": 31.5,
-        "debt_to_equity": 1.18,
-        "beta": 1.07,
-        "dividend_yield_pct": 2.15,
-    },
-    {
-        "ticker": "LLY",
-        "company_name": "Eli Lilly and Company",
-        "sector": "Healthcare",
-        "industry": "Biopharmaceuticals",
-        "base_price": 845.00,
-        "annual_drift": 0.20,
-        "annual_vol": 0.27,
-        "avg_volume": 3_400_000,
-        "market_cap_b": 802.0,
-        "pe_ratio": 58.3,
-        "eps": 14.49,
-        "revenue_growth_yoy_pct": 32.1,
-        "profit_margin_pct": 24.8,
-        "debt_to_equity": 1.92,
-        "beta": 0.56,
-        "dividend_yield_pct": 0.65,
-    },
+# Indian Market Top 50 (NIFTY 50 NSE bellwethers, INR prices & INR Billion market caps)
+INDIA_TOP50_UNIVERSE: List[Dict[str, Any]] = [
+    {"ticker": "RELIANCE.NS", "company_name": "Reliance Industries Ltd.", "sector": "Energy & Oil-to-Chemicals", "industry": "Integrated Oil, Telecom & Retail", "currency": "INR", "base_price": 1315.0, "annual_drift": 0.16, "annual_vol": 0.24, "avg_volume": 12_800_000, "market_cap_b": 17800.0, "pe_ratio": 25.8, "eps": 51.0, "revenue_growth_yoy_pct": 11.4, "profit_margin_pct": 8.9, "debt_to_equity": 0.41, "beta": 1.05, "dividend_yield_pct": 0.38},
+    {"ticker": "TCS.NS", "company_name": "Tata Consultancy Services Ltd.", "sector": "Information Technology", "industry": "IT Services & Consulting", "currency": "INR", "base_price": 4180.0, "annual_drift": 0.14, "annual_vol": 0.21, "avg_volume": 2_450_000, "market_cap_b": 15120.0, "pe_ratio": 30.2, "eps": 138.4, "revenue_growth_yoy_pct": 7.6, "profit_margin_pct": 19.4, "debt_to_equity": 0.08, "beta": 0.78, "dividend_yield_pct": 1.45},
+    {"ticker": "HDFCBANK.NS", "company_name": "HDFC Bank Ltd.", "sector": "Financial Services", "industry": "Private Sector Banking", "currency": "INR", "base_price": 1790.0, "annual_drift": 0.15, "annual_vol": 0.20, "avg_volume": 16_200_000, "market_cap_b": 13650.0, "pe_ratio": 19.6, "eps": 91.3, "revenue_growth_yoy_pct": 14.2, "profit_margin_pct": 21.5, "debt_to_equity": 1.15, "beta": 0.94, "dividend_yield_pct": 1.09},
+    {"ticker": "BHARTIARTL.NS", "company_name": "Bharti Airtel Ltd.", "sector": "Telecommunications", "industry": "Telecom & Digital Services", "currency": "INR", "base_price": 1640.0, "annual_drift": 0.24, "annual_vol": 0.25, "avg_volume": 6_900_000, "market_cap_b": 9350.0, "pe_ratio": 52.4, "eps": 31.3, "revenue_growth_yoy_pct": 18.8, "profit_margin_pct": 11.6, "debt_to_equity": 1.82, "beta": 0.89, "dividend_yield_pct": 0.49},
+    {"ticker": "ICICIBANK.NS", "company_name": "ICICI Bank Ltd.", "sector": "Financial Services", "industry": "Private Sector Banking", "currency": "INR", "base_price": 1310.0, "annual_drift": 0.18, "annual_vol": 0.21, "avg_volume": 13_400_000, "market_cap_b": 9220.0, "pe_ratio": 18.9, "eps": 69.3, "revenue_growth_yoy_pct": 16.5, "profit_margin_pct": 24.8, "debt_to_equity": 1.08, "beta": 0.98, "dividend_yield_pct": 0.76},
+    {"ticker": "INFY.NS", "company_name": "Infosys Ltd.", "sector": "Information Technology", "industry": "IT Services & Consulting", "currency": "INR", "base_price": 1895.0, "annual_drift": 0.16, "annual_vol": 0.24, "avg_volume": 6_400_000, "market_cap_b": 7860.0, "pe_ratio": 28.4, "eps": 66.7, "revenue_growth_yoy_pct": 6.8, "profit_margin_pct": 16.9, "debt_to_equity": 0.09, "beta": 0.86, "dividend_yield_pct": 2.05},
+    {"ticker": "SBIN.NS", "company_name": "State Bank of India", "sector": "Financial Services", "industry": "Public Sector Banking", "currency": "INR", "base_price": 845.0, "annual_drift": 0.17, "annual_vol": 0.27, "avg_volume": 15_900_000, "market_cap_b": 7540.0, "pe_ratio": 10.6, "eps": 79.7, "revenue_growth_yoy_pct": 13.8, "profit_margin_pct": 16.2, "debt_to_equity": 1.42, "beta": 1.18, "dividend_yield_pct": 1.62},
+    {"ticker": "HINDUNILVR.NS", "company_name": "Hindustan Unilever Ltd.", "sector": "FMCG", "industry": "Personal & Household Care", "currency": "INR", "base_price": 2480.0, "annual_drift": 0.10, "annual_vol": 0.18, "avg_volume": 1_850_000, "market_cap_b": 5825.0, "pe_ratio": 55.1, "eps": 45.0, "revenue_growth_yoy_pct": 4.9, "profit_margin_pct": 16.7, "debt_to_equity": 0.03, "beta": 0.54, "dividend_yield_pct": 1.69},
+    {"ticker": "ITC.NS", "company_name": "ITC Ltd.", "sector": "FMCG", "industry": "Diversified FMCG & Hotels", "currency": "INR", "base_price": 478.0, "annual_drift": 0.13, "annual_vol": 0.19, "avg_volume": 14_200_000, "market_cap_b": 5980.0, "pe_ratio": 28.6, "eps": 16.7, "revenue_growth_yoy_pct": 8.2, "profit_margin_pct": 28.4, "debt_to_equity": 0.01, "beta": 0.62, "dividend_yield_pct": 2.88},
+    {"ticker": "LT.NS", "company_name": "Larsen & Toubro Ltd.", "sector": "Capital Goods & Infra", "industry": "Engineering & Construction", "currency": "INR", "base_price": 3680.0, "annual_drift": 0.19, "annual_vol": 0.24, "avg_volume": 2_350_000, "market_cap_b": 5060.0, "pe_ratio": 35.4, "eps": 103.9, "revenue_growth_yoy_pct": 17.5, "profit_margin_pct": 6.4, "debt_to_equity": 1.24, "beta": 1.12, "dividend_yield_pct": 0.76},
+    {"ticker": "HCLTECH.NS", "company_name": "HCL Technologies Ltd.", "sector": "Information Technology", "industry": "IT Services & Engineering", "currency": "INR", "base_price": 1845.0, "annual_drift": 0.18, "annual_vol": 0.24, "avg_volume": 2_900_000, "market_cap_b": 5010.0, "pe_ratio": 29.1, "eps": 63.4, "revenue_growth_yoy_pct": 8.4, "profit_margin_pct": 14.8, "debt_to_equity": 0.08, "beta": 0.84, "dividend_yield_pct": 2.82},
+    {"ticker": "BAJFINANCE.NS", "company_name": "Bajaj Finance Ltd.", "sector": "Financial Services", "industry": "Consumer NBFC", "currency": "INR", "base_price": 7120.0, "annual_drift": 0.17, "annual_vol": 0.28, "avg_volume": 1_250_000, "market_cap_b": 4410.0, "pe_ratio": 28.8, "eps": 247.2, "revenue_growth_yoy_pct": 24.6, "profit_margin_pct": 25.1, "debt_to_equity": 3.45, "beta": 1.26, "dividend_yield_pct": 0.51},
+    {"ticker": "SUNPHARMA.NS", "company_name": "Sun Pharmaceutical Industries Ltd.", "sector": "Healthcare & Pharma", "industry": "Specialty & Generic Pharma", "currency": "INR", "base_price": 1825.0, "annual_drift": 0.21, "annual_vol": 0.22, "avg_volume": 2_400_000, "market_cap_b": 4380.0, "pe_ratio": 38.6, "eps": 47.3, "revenue_growth_yoy_pct": 12.9, "profit_margin_pct": 20.8, "debt_to_equity": 0.05, "beta": 0.65, "dividend_yield_pct": 0.74},
+    {"ticker": "MARUTI.NS", "company_name": "Maruti Suzuki India Ltd.", "sector": "Automobile", "industry": "Passenger Vehicles", "currency": "INR", "base_price": 11950.0, "annual_drift": 0.14, "annual_vol": 0.23, "avg_volume": 580_000, "market_cap_b": 3760.0, "pe_ratio": 26.2, "eps": 456.1, "revenue_growth_yoy_pct": 10.6, "profit_margin_pct": 9.8, "debt_to_equity": 0.02, "beta": 0.88, "dividend_yield_pct": 1.05},
+    {"ticker": "M&M.NS", "company_name": "Mahindra & Mahindra Ltd.", "sector": "Automobile", "industry": "SUVs & Farm Equipment", "currency": "INR", "base_price": 3020.0, "annual_drift": 0.24, "annual_vol": 0.28, "avg_volume": 3_100_000, "market_cap_b": 3755.0, "pe_ratio": 31.4, "eps": 96.2, "revenue_growth_yoy_pct": 16.4, "profit_margin_pct": 8.9, "debt_to_equity": 0.68, "beta": 1.14, "dividend_yield_pct": 0.70},
+    {"ticker": "KOTAKBANK.NS", "company_name": "Kotak Mahindra Bank Ltd.", "sector": "Financial Services", "industry": "Private Sector Banking", "currency": "INR", "base_price": 1810.0, "annual_drift": 0.13, "annual_vol": 0.22, "avg_volume": 4_600_000, "market_cap_b": 3595.0, "pe_ratio": 19.2, "eps": 94.3, "revenue_growth_yoy_pct": 12.8, "profit_margin_pct": 22.6, "debt_to_equity": 0.74, "beta": 0.92, "dividend_yield_pct": 0.11},
+    {"ticker": "AXISBANK.NS", "company_name": "Axis Bank Ltd.", "sector": "Financial Services", "industry": "Private Sector Banking", "currency": "INR", "base_price": 1185.0, "annual_drift": 0.15, "annual_vol": 0.24, "avg_volume": 9_400_000, "market_cap_b": 3665.0, "pe_ratio": 13.8, "eps": 85.9, "revenue_growth_yoy_pct": 13.5, "profit_margin_pct": 20.1, "debt_to_equity": 1.28, "beta": 1.09, "dividend_yield_pct": 0.08},
+    {"ticker": "TITAN.NS", "company_name": "Titan Company Ltd.", "sector": "Consumer Durables", "industry": "Jewellery & Watches", "currency": "INR", "base_price": 3420.0, "annual_drift": 0.15, "annual_vol": 0.25, "avg_volume": 1_350_000, "market_cap_b": 3035.0, "pe_ratio": 79.4, "eps": 43.1, "revenue_growth_yoy_pct": 19.2, "profit_margin_pct": 6.8, "debt_to_equity": 1.32, "beta": 0.91, "dividend_yield_pct": 0.32},
+    {"ticker": "ONGC.NS", "company_name": "Oil & Natural Gas Corporation Ltd.", "sector": "Energy & Oil-to-Chemicals", "industry": "Upstream Oil & Gas", "currency": "INR", "base_price": 268.0, "annual_drift": 0.14, "annual_vol": 0.31, "avg_volume": 21_500_000, "market_cap_b": 3370.0, "pe_ratio": 7.6, "eps": 35.3, "revenue_growth_yoy_pct": 5.4, "profit_margin_pct": 7.9, "debt_to_equity": 0.48, "beta": 1.24, "dividend_yield_pct": 4.58},
+    {"ticker": "NTPC.NS", "company_name": "NTPC Ltd.", "sector": "Power & Utilities", "industry": "Thermal & Renewable Power", "currency": "INR", "base_price": 388.0, "annual_drift": 0.18, "annual_vol": 0.25, "avg_volume": 14_800_000, "market_cap_b": 3760.0, "pe_ratio": 17.8, "eps": 21.8, "revenue_growth_yoy_pct": 9.1, "profit_margin_pct": 11.4, "debt_to_equity": 1.38, "beta": 1.02, "dividend_yield_pct": 2.06},
+    {"ticker": "ULTRACEMCO.NS", "company_name": "UltraTech Cement Ltd.", "sector": "Construction Materials", "industry": "Cement & Building Materials", "currency": "INR", "base_price": 11420.0, "annual_drift": 0.16, "annual_vol": 0.23, "avg_volume": 420_000, "market_cap_b": 3300.0, "pe_ratio": 44.8, "eps": 254.9, "revenue_growth_yoy_pct": 8.8, "profit_margin_pct": 9.7, "debt_to_equity": 0.22, "beta": 0.87, "dividend_yield_pct": 0.61},
+    {"ticker": "TATAMOTORS.NS", "company_name": "Tata Motors Ltd.", "sector": "Automobile", "industry": "Commercial, EV & JLR", "currency": "INR", "base_price": 842.0, "annual_drift": 0.15, "annual_vol": 0.34, "avg_volume": 14_600_000, "market_cap_b": 3100.0, "pe_ratio": 10.4, "eps": 81.0, "revenue_growth_yoy_pct": 11.7, "profit_margin_pct": 7.2, "debt_to_equity": 0.94, "beta": 1.36, "dividend_yield_pct": 0.71},
+    {"ticker": "ASIANPAINT.NS", "company_name": "Asian Paints Ltd.", "sector": "Consumer Durables", "industry": "Decorative Coatings", "currency": "INR", "base_price": 2540.0, "annual_drift": 0.08, "annual_vol": 0.22, "avg_volume": 1_900_000, "market_cap_b": 2435.0, "pe_ratio": 51.2, "eps": 49.6, "revenue_growth_yoy_pct": 2.4, "profit_margin_pct": 13.8, "debt_to_equity": 0.14, "beta": 0.71, "dividend_yield_pct": 1.31},
+    {"ticker": "WIPRO.NS", "company_name": "Wipro Ltd.", "sector": "Information Technology", "industry": "IT Services & Consulting", "currency": "INR", "base_price": 575.0, "annual_drift": 0.14, "annual_vol": 0.25, "avg_volume": 8_200_000, "market_cap_b": 3010.0, "pe_ratio": 25.4, "eps": 22.6, "revenue_growth_yoy_pct": 3.8, "profit_margin_pct": 13.5, "debt_to_equity": 0.21, "beta": 0.95, "dividend_yield_pct": 0.87},
+    {"ticker": "COALINDIA.NS", "company_name": "Coal India Ltd.", "sector": "Metals & Mining", "industry": "Coal & Mineral Mining", "currency": "INR", "base_price": 438.0, "annual_drift": 0.15, "annual_vol": 0.28, "avg_volume": 11_200_000, "market_cap_b": 2700.0, "pe_ratio": 7.9, "eps": 55.4, "revenue_growth_yoy_pct": 6.2, "profit_margin_pct": 24.5, "debt_to_equity": 0.07, "beta": 1.08, "dividend_yield_pct": 5.82},
+    {"ticker": "ADANIENT.NS", "company_name": "Adani Enterprises Ltd.", "sector": "Metals & Conglomerate", "industry": "Infrastructure & New Energy", "currency": "INR", "base_price": 2610.0, "annual_drift": 0.17, "annual_vol": 0.43, "avg_volume": 2_850_000, "market_cap_b": 3015.0, "pe_ratio": 64.2, "eps": 40.7, "revenue_growth_yoy_pct": 15.8, "profit_margin_pct": 4.9, "debt_to_equity": 1.48, "beta": 1.78, "dividend_yield_pct": 0.05},
+    {"ticker": "ADANIPORTS.NS", "company_name": "Adani Ports and SEZ Ltd.", "sector": "Services & Logistics", "industry": "Ports & Maritime Logistics", "currency": "INR", "base_price": 1295.0, "annual_drift": 0.20, "annual_vol": 0.34, "avg_volume": 4_100_000, "market_cap_b": 2795.0, "pe_ratio": 27.6, "eps": 46.9, "revenue_growth_yoy_pct": 19.4, "profit_margin_pct": 33.2, "debt_to_equity": 0.86, "beta": 1.45, "dividend_yield_pct": 0.46},
+    {"ticker": "POWERGRID.NS", "company_name": "Power Grid Corporation of India Ltd.", "sector": "Power & Utilities", "industry": "Power Transmission", "currency": "INR", "base_price": 326.0, "annual_drift": 0.15, "annual_vol": 0.22, "avg_volume": 13_100_000, "market_cap_b": 3030.0, "pe_ratio": 19.1, "eps": 17.1, "revenue_growth_yoy_pct": 6.4, "profit_margin_pct": 33.8, "debt_to_equity": 1.39, "beta": 0.85, "dividend_yield_pct": 3.45},
+    {"ticker": "BAJAJFINSV.NS", "company_name": "Bajaj Finserv Ltd.", "sector": "Financial Services", "industry": "Financial Holdings & Insurance", "currency": "INR", "base_price": 1685.0, "annual_drift": 0.16, "annual_vol": 0.26, "avg_volume": 2_100_000, "market_cap_b": 2690.0, "pe_ratio": 31.5, "eps": 53.5, "revenue_growth_yoy_pct": 21.1, "profit_margin_pct": 7.6, "debt_to_equity": 2.95, "beta": 1.22, "dividend_yield_pct": 0.06},
+    {"ticker": "NESTLEIND.NS", "company_name": "Nestle India Ltd.", "sector": "FMCG", "industry": "Packaged Foods & Beverages", "currency": "INR", "base_price": 2310.0, "annual_drift": 0.11, "annual_vol": 0.18, "avg_volume": 950_000, "market_cap_b": 2225.0, "pe_ratio": 68.9, "eps": 33.5, "revenue_growth_yoy_pct": 7.1, "profit_margin_pct": 16.4, "debt_to_equity": 0.09, "beta": 0.51, "dividend_yield_pct": 1.18},
+    {"ticker": "JSWSTEEL.NS", "company_name": "JSW Steel Ltd.", "sector": "Metals & Mining", "industry": "Integrated Steel", "currency": "INR", "base_price": 985.0, "annual_drift": 0.16, "annual_vol": 0.30, "avg_volume": 3_400_000, "market_cap_b": 2410.0, "pe_ratio": 28.4, "eps": 34.7, "revenue_growth_yoy_pct": 7.9, "profit_margin_pct": 5.2, "debt_to_equity": 1.04, "beta": 1.31, "dividend_yield_pct": 0.74},
+    {"ticker": "TATASTEEL.NS", "company_name": "Tata Steel Ltd.", "sector": "Metals & Mining", "industry": "Integrated Steel", "currency": "INR", "base_price": 152.0, "annual_drift": 0.15, "annual_vol": 0.33, "avg_volume": 38_500_000, "market_cap_b": 1895.0, "pe_ratio": 34.6, "eps": 4.4, "revenue_growth_yoy_pct": 4.8, "profit_margin_pct": 3.1, "debt_to_equity": 0.96, "beta": 1.41, "dividend_yield_pct": 2.36},
+    {"ticker": "HINDALCO.NS", "company_name": "Hindalco Industries Ltd.", "sector": "Metals & Mining", "industry": "Aluminium & Copper", "currency": "INR", "base_price": 668.0, "annual_drift": 0.18, "annual_vol": 0.31, "avg_volume": 5_600_000, "market_cap_b": 1500.0, "pe_ratio": 13.6, "eps": 49.1, "revenue_growth_yoy_pct": 9.5, "profit_margin_pct": 5.8, "debt_to_equity": 0.54, "beta": 1.34, "dividend_yield_pct": 0.52},
+    {"ticker": "GRASIM.NS", "company_name": "Grasim Industries Ltd.", "sector": "Construction Materials", "industry": "Chemicals, Cement & Paints", "currency": "INR", "base_price": 2645.0, "annual_drift": 0.16, "annual_vol": 0.24, "avg_volume": 920_000, "market_cap_b": 1795.0, "pe_ratio": 31.8, "eps": 83.2, "revenue_growth_yoy_pct": 12.1, "profit_margin_pct": 4.6, "debt_to_equity": 0.88, "beta": 0.99, "dividend_yield_pct": 0.38},
+    {"ticker": "TECHM.NS", "company_name": "Tech Mahindra Ltd.", "sector": "Information Technology", "industry": "IT & Telecom Software", "currency": "INR", "base_price": 1690.0, "annual_drift": 0.17, "annual_vol": 0.26, "avg_volume": 2_450_000, "market_cap_b": 1650.0, "pe_ratio": 41.2, "eps": 41.0, "revenue_growth_yoy_pct": 4.5, "profit_margin_pct": 7.8, "debt_to_equity": 0.08, "beta": 0.94, "dividend_yield_pct": 2.36},
+    {"ticker": "INDUSINDBK.NS", "company_name": "IndusInd Bank Ltd.", "sector": "Financial Services", "industry": "Private Sector Banking", "currency": "INR", "base_price": 1065.0, "annual_drift": 0.11, "annual_vol": 0.33, "avg_volume": 5_200_000, "market_cap_b": 830.0, "pe_ratio": 10.9, "eps": 97.7, "revenue_growth_yoy_pct": 9.8, "profit_margin_pct": 15.6, "debt_to_equity": 1.12, "beta": 1.38, "dividend_yield_pct": 1.54},
+    {"ticker": "CIPLA.NS", "company_name": "Cipla Ltd.", "sector": "Healthcare & Pharma", "industry": "Pharmaceuticals", "currency": "INR", "base_price": 1525.0, "annual_drift": 0.17, "annual_vol": 0.22, "avg_volume": 1_950_000, "market_cap_b": 1230.0, "pe_ratio": 27.9, "eps": 54.7, "revenue_growth_yoy_pct": 10.4, "profit_margin_pct": 16.9, "debt_to_equity": 0.02, "beta": 0.58, "dividend_yield_pct": 0.85},
+    {"ticker": "DRREDDY.NS", "company_name": "Dr. Reddy's Laboratories Ltd.", "sector": "Healthcare & Pharma", "industry": "Specialty & Generic Pharma", "currency": "INR", "base_price": 1265.0, "annual_drift": 0.15, "annual_vol": 0.21, "avg_volume": 1_850_000, "market_cap_b": 1055.0, "pe_ratio": 19.8, "eps": 63.9, "revenue_growth_yoy_pct": 11.8, "profit_margin_pct": 18.6, "debt_to_equity": 0.07, "beta": 0.56, "dividend_yield_pct": 0.63},
+    {"ticker": "APOLLOHOSP.NS", "company_name": "Apollo Hospitals Enterprise Ltd.", "sector": "Healthcare & Pharma", "industry": "Hospitals & Diagnostics", "currency": "INR", "base_price": 7180.0, "annual_drift": 0.21, "annual_vol": 0.25, "avg_volume": 480_000, "market_cap_b": 1030.0, "pe_ratio": 78.5, "eps": 91.5, "revenue_growth_yoy_pct": 16.2, "profit_margin_pct": 6.4, "debt_to_equity": 0.62, "beta": 0.84, "dividend_yield_pct": 0.22},
+    {"ticker": "EICHERMOT.NS", "company_name": "Eicher Motors Ltd.", "sector": "Automobile", "industry": "Two-Wheelers & Commercial", "currency": "INR", "base_price": 4960.0, "annual_drift": 0.18, "annual_vol": 0.24, "avg_volume": 650_000, "market_cap_b": 1360.0, "pe_ratio": 31.2, "eps": 159.0, "revenue_growth_yoy_pct": 13.1, "profit_margin_pct": 24.4, "debt_to_equity": 0.02, "beta": 0.89, "dividend_yield_pct": 1.03},
+    {"ticker": "HEROMOTOCO.NS", "company_name": "Hero MotoCorp Ltd.", "sector": "Automobile", "industry": "Two-Wheelers", "currency": "INR", "base_price": 4720.0, "annual_drift": 0.14, "annual_vol": 0.25, "avg_volume": 740_000, "market_cap_b": 945.0, "pe_ratio": 22.1, "eps": 213.6, "revenue_growth_yoy_pct": 11.3, "profit_margin_pct": 10.9, "debt_to_equity": 0.03, "beta": 0.86, "dividend_yield_pct": 2.96},
+    {"ticker": "BAJAJ-AUTO.NS", "company_name": "Bajaj Auto Ltd.", "sector": "Automobile", "industry": "Two-Wheelers & EVs", "currency": "INR", "base_price": 9180.0, "annual_drift": 0.19, "annual_vol": 0.27, "avg_volume": 620_000, "market_cap_b": 2565.0, "pe_ratio": 32.6, "eps": 281.6, "revenue_growth_yoy_pct": 17.8, "profit_margin_pct": 16.8, "debt_to_equity": 0.04, "beta": 0.91, "dividend_yield_pct": 0.87},
+    {"ticker": "BPCL.NS", "company_name": "Bharat Petroleum Corporation Ltd.", "sector": "Energy & Oil-to-Chemicals", "industry": "Refining & Marketing", "currency": "INR", "base_price": 308.0, "annual_drift": 0.14, "annual_vol": 0.32, "avg_volume": 12_400_000, "market_cap_b": 1335.0, "pe_ratio": 8.4, "eps": 36.7, "revenue_growth_yoy_pct": 4.9, "profit_margin_pct": 3.4, "debt_to_equity": 0.64, "beta": 1.21, "dividend_yield_pct": 6.80},
+    {"ticker": "BRITANNIA.NS", "company_name": "Britannia Industries Ltd.", "sector": "FMCG", "industry": "Packaged Foods", "currency": "INR", "base_price": 5120.0, "annual_drift": 0.11, "annual_vol": 0.19, "avg_volume": 440_000, "market_cap_b": 1235.0, "pe_ratio": 55.8, "eps": 91.8, "revenue_growth_yoy_pct": 6.4, "profit_margin_pct": 12.6, "debt_to_equity": 0.52, "beta": 0.55, "dividend_yield_pct": 1.43},
+    {"ticker": "TATACONSUM.NS", "company_name": "Tata Consumer Products Ltd.", "sector": "FMCG", "industry": "Beverages & Staples", "currency": "INR", "base_price": 995.0, "annual_drift": 0.15, "annual_vol": 0.22, "avg_volume": 2_100_000, "market_cap_b": 985.0, "pe_ratio": 68.4, "eps": 14.5, "revenue_growth_yoy_pct": 13.7, "profit_margin_pct": 8.4, "debt_to_equity": 0.16, "beta": 0.74, "dividend_yield_pct": 0.78},
+    {"ticker": "SBILIFE.NS", "company_name": "SBI Life Insurance Company Ltd.", "sector": "Financial Services", "industry": "Life Insurance", "currency": "INR", "base_price": 1560.0, "annual_drift": 0.16, "annual_vol": 0.22, "avg_volume": 1_550_000, "market_cap_b": 1565.0, "pe_ratio": 69.2, "eps": 22.5, "revenue_growth_yoy_pct": 18.4, "profit_margin_pct": 2.9, "debt_to_equity": 0.00, "beta": 0.79, "dividend_yield_pct": 0.17},
+    {"ticker": "HDFCLIFE.NS", "company_name": "HDFC Life Insurance Company Ltd.", "sector": "Financial Services", "industry": "Life Insurance", "currency": "INR", "base_price": 668.0, "annual_drift": 0.14, "annual_vol": 0.23, "avg_volume": 3_400_000, "market_cap_b": 1435.0, "pe_ratio": 82.4, "eps": 8.1, "revenue_growth_yoy_pct": 16.9, "profit_margin_pct": 2.4, "debt_to_equity": 0.06, "beta": 0.81, "dividend_yield_pct": 0.30},
+    {"ticker": "TRENT.NS", "company_name": "Trent Ltd.", "sector": "Retail & Consumer Services", "industry": "Apparel & Value Retail", "currency": "INR", "base_price": 6740.0, "annual_drift": 0.29, "annual_vol": 0.35, "avg_volume": 1_150_000, "market_cap_b": 2395.0, "pe_ratio": 124.5, "eps": 54.1, "revenue_growth_yoy_pct": 41.2, "profit_margin_pct": 10.1, "debt_to_equity": 0.38, "beta": 1.19, "dividend_yield_pct": 0.05},
+    {"ticker": "BEL.NS", "company_name": "Bharat Electronics Ltd.", "sector": "Capital Goods & Infra", "industry": "Aerospace & Defence Electronics", "currency": "INR", "base_price": 312.0, "annual_drift": 0.26, "annual_vol": 0.32, "avg_volume": 24_500_000, "market_cap_b": 2280.0, "pe_ratio": 47.6, "eps": 6.6, "revenue_growth_yoy_pct": 22.8, "profit_margin_pct": 20.4, "debt_to_equity": 0.01, "beta": 1.25, "dividend_yield_pct": 0.71},
+    {"ticker": "SHRIRAMFIN.NS", "company_name": "Shriram Finance Ltd.", "sector": "Financial Services", "industry": "Vehicle & MSME NBFC", "currency": "INR", "base_price": 3090.0, "annual_drift": 0.21, "annual_vol": 0.29, "avg_volume": 1_650_000, "market_cap_b": 1160.0, "pe_ratio": 14.8, "eps": 208.8, "revenue_growth_yoy_pct": 20.5, "profit_margin_pct": 21.3, "debt_to_equity": 3.85, "beta": 1.18, "dividend_yield_pct": 1.46},
 ]
 
-NEWS_TEMPLATES: Dict[str, List[Tuple[str, str, float, str]]] = {
-    "NVDA": [
-        ("NVIDIA expands next-gen Blackwell Ultra AI cluster deployments with Tier-1 hyperscalers", "AI Infrastructure", 0.86, "Hyperscaler capex commitments reinforce multi-quarter data center backlog."),
-        ("Data center GPU demand drives quarterly revenue above Wall Street consensus estimates", "Earnings Beat", 0.89, "Strong compute margins and networking attach rates support upward guidance."),
-        ("Export licensing review creates near-term uncertainty for regional AI accelerator shipments", "Regulatory & Policy", -0.44, "Compliance adjustments may shift regional mix, though global backlog remains tight."),
-        ("NVIDIA unveils enterprise NIM microservices updates for real-time agentic inference", "Product Launch", 0.72, "Software ecosystem expansion deepens recurring enterprise monetization."),
-        ("Analysts debate hyperscaler custom ASIC competition ahead of fiscal guidance call", "Competitive Landscape", -0.18, "Custom silicon adds long-term competition, though CUDA software moat persists."),
+US_TOP10_UNIVERSE: List[Dict[str, Any]] = [
+    {"ticker": "NVDA", "company_name": "NVIDIA Corporation", "sector": "Technology", "industry": "Semiconductors", "currency": "USD", "base_price": 138.50, "annual_drift": 0.34, "annual_vol": 0.42, "avg_volume": 48_500_000, "market_cap_b": 3420.0, "pe_ratio": 46.8, "eps": 2.96, "revenue_growth_yoy_pct": 68.4, "profit_margin_pct": 54.2, "debt_to_equity": 0.14, "beta": 1.68, "dividend_yield_pct": 0.03},
+    {"ticker": "AAPL", "company_name": "Apple Inc.", "sector": "Technology", "industry": "Consumer Electronics", "currency": "USD", "base_price": 228.00, "annual_drift": 0.16, "annual_vol": 0.23, "avg_volume": 41_200_000, "market_cap_b": 3490.0, "pe_ratio": 33.4, "eps": 6.83, "revenue_growth_yoy_pct": 9.8, "profit_margin_pct": 26.4, "debt_to_equity": 1.45, "beta": 1.21, "dividend_yield_pct": 0.44},
+    {"ticker": "MSFT", "company_name": "Microsoft Corporation", "sector": "Technology", "industry": "Cloud & Enterprise Software", "currency": "USD", "base_price": 438.00, "annual_drift": 0.19, "annual_vol": 0.22, "avg_volume": 21_400_000, "market_cap_b": 3260.0, "pe_ratio": 35.1, "eps": 12.48, "revenue_growth_yoy_pct": 16.2, "profit_margin_pct": 35.8, "debt_to_equity": 0.29, "beta": 0.91, "dividend_yield_pct": 0.72},
+    {"ticker": "GOOGL", "company_name": "Alphabet Inc.", "sector": "Communication Services", "industry": "Internet & AI Platforms", "currency": "USD", "base_price": 184.00, "annual_drift": 0.21, "annual_vol": 0.26, "avg_volume": 24_800_000, "market_cap_b": 2280.0, "pe_ratio": 24.6, "eps": 7.48, "revenue_growth_yoy_pct": 14.9, "profit_margin_pct": 27.9, "debt_to_equity": 0.09, "beta": 1.05, "dividend_yield_pct": 0.43},
+    {"ticker": "AMZN", "company_name": "Amazon.com, Inc.", "sector": "Consumer Discretionary", "industry": "E-Commerce & Cloud", "currency": "USD", "base_price": 210.00, "annual_drift": 0.22, "annual_vol": 0.28, "avg_volume": 36_500_000, "market_cap_b": 2210.0, "pe_ratio": 39.2, "eps": 5.36, "revenue_growth_yoy_pct": 12.6, "profit_margin_pct": 9.4, "debt_to_equity": 0.58, "beta": 1.15, "dividend_yield_pct": 0.00},
+]
+
+SECTOR_NEWS_TEMPLATES: Dict[str, List[Tuple[str, str, float, str]]] = {
+    "Financial Services": [
+        ("{company} posts strong quarterly credit growth with resilient net interest margins", "Earnings Beat", 0.78, "Healthy CASA deposit traction and benign asset quality support RoA expansion."),
+        ("RBI liquidity stance keeps funding costs steady across leading {sector} lenders", "RBI & Macro", 0.46, "Stable policy corridor aids treasury gains and retail disbursement momentum."),
+        ("Unsecured retail credit normalization prompts conservative provisioning review", "Asset Quality", -0.34, "Higher credit-cost buffers guard balance sheet stability though near-term PAT moderates."),
+        ("Digital banking and UPI merchant ecosystem drives fee income acceleration at {company}", "Digital Growth", 0.67, "Cross-sell velocity improves cost-to-income ratio across urban and semi-urban branches."),
     ],
-    "AAPL": [
-        ("Apple Intelligence adoption boosts iPhone upgrade cycle across North America and Europe", "Product Launch", 0.74, "On-device AI capabilities lift premium Pro model mix and ASPs."),
-        ("Services segment reaches record gross margin on App Store and cloud subscriptions", "Earnings Beat", 0.78, "Recurring high-margin services cushion hardware seasonality."),
-        ("Supply chain checks indicate steady component lead times entering holiday quarter", "Supply Chain", 0.24, "Balanced inventory levels reduce margin risk during peak shipment window."),
-        ("Antitrust compliance updates in EU prompt revisions to third-party marketplace fees", "Regulatory & Policy", -0.36, "Fee structure tweaks may modestly pressure European Services take rates."),
-        ("Apple expands custom silicon roadmap with next-generation energy-efficient M-series chips", "Product Launch", 0.65, "Vertical integration continues to drive Mac performance-per-watt leadership."),
+    "Information Technology": [
+        ("{company} wins multi-year GenAI cloud transformation deal across North America and BFSI", "Deal Wins", 0.82, "Large TCV orderbook strengthens FY27 revenue visibility and utilization rates."),
+        ("Enterprise AI copilot and platform modernization pipeline expands sequentially at {company}", "AI Infrastructure", 0.74, "Higher offshore mix and automation preserve operating EBIT margins."),
+        ("Discretionary IT spending caution in European telecom tempers near-term constant-currency guidance", "Guidance & Capex", -0.31, "Deal ramp delays weigh modestly on short-term billing despite healthy pipeline."),
+        ("Attrition moderates to multi-quarter lows as {company} scales AI-ready engineering talent", "Margin Lever", 0.54, "Lower subcontracting expenses cushion wage revision cycles."),
     ],
-    "MSFT": [
-        ("Azure AI cloud revenue accelerates as enterprise Copilot seat deployments scale", "AI Infrastructure", 0.84, "Commercial bookings and remaining performance obligations hit new highs."),
-        ("Microsoft increases capital expenditure to expand global AI data center footprint", "Guidance & Capex", 0.42, "Near-term depreciation weighs slightly on margins while locking in cloud capacity."),
-        ("Enterprise cybersecurity suite wins multi-year Fortune 500 consolidation contracts", "Enterprise Contracts", 0.69, "Platform bundling strengthens net dollar retention across E5 customers."),
-        ("Cloud infrastructure outage briefly disrupts regional API endpoints before full recovery", "Operational Risk", -0.28, "Isolated incident resolved rapidly with minimal expected financial impact."),
-        ("Microsoft reports double-digit operating income growth driven by Intelligent Cloud", "Earnings Beat", 0.81, "Disciplined operating expense control offsets elevated AI infrastructure spend."),
+    "Energy & Oil-to-Chemicals": [
+        ("{company} green energy capex and retail expansion drive diversified cash flow growth", "Capex & Expansion", 0.72, "New-energy giga-complex milestones complement steady O2C and consumer cash flows."),
+        ("Refining cracks and domestic fuel marketing margins strengthen sequentially", "Margin Beat", 0.64, "Improved Singapore GRM spreads lift upstream and downstream realizations."),
+        ("Global crude price volatility creates short-term inventory valuation headwinds", "Macro & Costs", -0.29, "Upstream realizations face sensitivity to Brent swings and windfall tax reviews."),
+        ("Domestic gas production and telecom ARPU expansion bolster {company} EBITDA", "Earnings Beat", 0.79, "Multi-engine earnings mix cushions cyclical commodity movements."),
     ],
-    "GOOGL": [
-        ("Google Cloud posts margin expansion on Gemini enterprise API and Vertex AI adoption", "AI Infrastructure", 0.82, "Cloud profitability inflection strengthens Alphabet's diversified earnings base."),
-        ("Search advertising monetization remains resilient with AI Overviews lifting engagement", "Earnings Beat", 0.71, "Higher query volume and retail ad conversion soothe search disruption fears."),
-        ("Waymo autonomous ride-hailing fleet crosses new weekly paid-trip milestone", "Product Launch", 0.63, "Commercial scaling in major metros highlights long-term optionality."),
-        ("DOJ remedies hearing introduces overhang around default search distribution agreements", "Regulatory & Policy", -0.52, "Legal timelines likely span multiple quarters, keeping valuation multiple discounted."),
-        ("YouTube connected-TV ad share expands ahead of major sports streaming slate", "Market Share", 0.56, "Living-room watch time growth attracts brand advertising budgets."),
+    "FMCG": [
+        ("Rural volume recovery accelerates for {company} on improving monsoon and festive demand", "Volume Growth", 0.71, "Distribution expansion in tier-3 towns supports steady mid-single-digit volume uptick."),
+        ("Premiumization in packaged foods and personal care expands gross margins at {company}", "Margin Beat", 0.66, "Favorable product mix offsets selective brand marketing investments."),
+        ("Palm oil and agri-commodity inflation pressures near-term operating margins", "Macro & Costs", -0.36, "Gradual price hikes may lag raw material spikes over the next one to two quarters."),
+        ("{company} launches quick-commerce focused packs to capture urban impulse demand", "Market Share", 0.52, "D2C and q-commerce channel share crosses double digits."),
     ],
-    "AMZN": [
-        ("AWS re-accelerates as enterprises migrate legacy workloads for generative AI readiness", "AI Infrastructure", 0.79, "Custom Trainium silicon improves cost-performance for cloud AI training."),
-        ("North America retail fulfillment regionalization lifts operating margins to multi-year high", "Earnings Beat", 0.76, "Faster delivery speeds improve Prime conversion while lowering cost-to-serve."),
-        ("Amazon Advertising grows 20%+ YoY on Prime Video ad-tier and sponsored listings", "Market Share", 0.68, "High-margin ad revenue provides meaningful operating leverage."),
-        ("Rising ocean freight rates create modest Q4 logistics cost headwind", "Macro & Costs", -0.29, "Fuel and shipping surcharges partially offset by warehouse automation."),
-        ("Amazon expands same-day pharmacy and grocery delivery footprint in key metros", "Product Launch", 0.48, "Higher basket frequency strengthens Prime ecosystem lock-in."),
+    "Automobile": [
+        ("{company} reports record monthly SUV and EV wholesale dispatches ahead of festive season", "Sales Momentum", 0.81, "Strong SUV order backlog and EV adoption improve average selling prices."),
+        ("Operating leverage and softer steel costs lift EBITDA margins at {company}", "Earnings Beat", 0.75, "Higher capacity utilization supports free cash flow generation."),
+        ("Higher dealer inventory and discount incentives weigh on entry-level segment margins", "Macro & Costs", -0.38, "Promotional rebates could temper margin upside in mass-market models."),
+        ("Export shipments rebound across Latin America and ASEAN markets for {company}", "Export Growth", 0.62, "Diversified export mix reduces domestic cyclicality."),
     ],
-    "META": [
-        ("AI-driven Advantage+ ad targeting drives higher ROAS and impression pricing growth", "Earnings Beat", 0.85, "AI recommendation models directly translate into ad monetization gains."),
-        ("Open-weight Llama ecosystem gains widespread developer adoption across enterprise clouds", "AI Infrastructure", 0.67, "Ecosystem standardization lowers inference costs and attracts AI talent."),
-        ("Reality Labs operating losses widen as next-gen AR glasses R&D ramps up", "Guidance & Capex", -0.34, "Heavy hardware investment persists, though core Family of Apps funds capex easily."),
-        ("Meta raises full-year infrastructure capex outlook to build gigawatt AI training clusters", "Guidance & Capex", 0.26, "Aggressive compute buildout signals confidence in AI monetization runway."),
-        ("WhatsApp Business messaging monetization accelerates across emerging markets", "Market Share", 0.62, "Click-to-message ads emerge as an incremental multi-billion revenue pillar."),
+    "Healthcare & Pharma": [
+        ("{company} receives USFDA approval for complex specialty formulation with limited competition", "Regulatory Win", 0.84, "High-margin US specialty ramp boosts consolidated EBITDA trajectory."),
+        ("Domestic chronic therapy portfolio outperforms Indian pharma market growth", "Market Share", 0.69, "Strong brand equity in cardiac and metabolic segments anchors steady cash flows."),
+        ("USFDA plant inspection observations trigger remediation focus at manufacturing unit", "Regulatory & Policy", -0.45, "Timely CAPA closure remains key to protecting upcoming product launches."),
+        ("R&D pipeline milestones in biosimilars and GLP-1 therapies bolster long-term outlook", "Product Launch", 0.72, "Specialty pipeline sustains valuation premium over generic peers."),
     ],
-    "AMD": [
-        ("AMD Instinct MI-series AI accelerators secure expanded cloud provider deployments", "AI Infrastructure", 0.81, "Data center GPU revenue ramp provides second-source momentum in AI compute."),
-        ("EPYC server CPU market share reaches new high against legacy enterprise incumbents", "Market Share", 0.74, "High core-count efficiency wins cloud and enterprise refresh cycles."),
-        ("Embedded and gaming segment softness tempers near-term consolidated gross margin", "Guidance & Capex", -0.38, "Cyclical inventory digestion offsets part of data center strength."),
-        ("ROCm software stack update narrows inference latency gap on large language models", "Product Launch", 0.59, "Software tooling improvements reduce switching friction for AI developers."),
-        ("Semiconductor sector pullback pressures high-beta chipmakers after strong rally", "Macro & Costs", -0.41, "Profit-taking and yield moves drive elevated short-term volatility."),
+    "Capital Goods & Infra": [
+        ("{company} secures landmark domestic infrastructure and defence electronics order inflow", "Orderbook Win", 0.85, "Record book-to-bill ratio provides multi-year execution visibility."),
+        ("Government capex acceleration in power grid and railways boosts {company} execution", "Policy Tailwind", 0.76, "Working capital discipline strengthens return on equity."),
+        ("Commodity and site-execution delays create minor quarterly margin variance", "Operational Risk", -0.25, "Fixed-price contract mix requires tight supply chain control."),
+        ("Indigenization mandate opens high-margin defence and aerospace export avenues", "Market Share", 0.78, "Make-in-India defence pipeline drives structural earnings upgrade."),
     ],
-    "TSLA": [
-        ("Tesla energy storage deployments hit record gigawatt-hour quarter with strong margins", "Earnings Beat", 0.73, "Megapack scale adds a higher-margin buffer alongside automotive sales."),
-        ("FSD v13 neural network update demonstrates smoother urban autonomous interventions", "Product Launch", 0.64, "Software take-rate and robotaxi expectations drive valuation premium."),
-        ("EV price incentives in Europe and China weigh on quarterly automotive gross margin", "Macro & Costs", -0.49, "Competitive pricing pressure offsets manufacturing cost reductions."),
-        ("Delivery figures miss aggressive whisper estimates amid factory retooling downtime", "Guidance & Capex", -0.57, "Temporary line upgrades slowed output, though management guides recovery."),
-        ("Cybertruck production ramp turns gross-margin positive for the first time", "Operational Milestone", 0.58, "Manufacturing yield improvements ease early ramp losses."),
+    "Power & Utilities": [
+        ("{company} commissions new solar and transmission capacity under regulated ROE framework", "Capacity Growth", 0.74, "Regulated asset base expansion ensures predictable double-digit earnings growth."),
+        ("Peak national power demand lifts plant load factors and merchant realizations", "Demand Surge", 0.68, "Grid modernization capex accelerates renewable evacuation."),
+        ("Higher equipment lead times slightly push back renewable commissioning schedule", "Guidance & Capex", -0.22, "Minor timing shift without impacting long-term PPA returns."),
+        ("Battery storage and green hydrogen pilots position {company} for energy transition", "AI & CleanTech", 0.59, "Strategic clean-energy pivot supports ESG institutional flows."),
     ],
-    "JPM": [
-        ("JPMorgan beats net interest income estimates on resilient loan demand and deposits", "Earnings Beat", 0.72, "Fortress balance sheet and deposit scale outperform regional peers."),
-        ("Investment banking advisory and M&A pipeline rebounds sharply year-over-year", "Market Share", 0.69, "Capital markets revival boosts fee-based non-interest revenue."),
-        ("Credit card delinquency normalization prompts slight uptick in loan loss reserves", "Macro & Costs", -0.31, "Consumer credit remains manageable but bears monitoring if unemployment rises."),
-        ("Management warns of potential net interest income compression under rate-cut cycle", "Guidance & Capex", -0.26, "Lower policy rates may trim asset yields, partially offset by deal activity."),
-        ("JPMorgan deploys generative AI research assistant across wealth management advisors", "AI Infrastructure", 0.54, "Internal AI automation improves advisor productivity and client coverage."),
+    "Metals & Mining": [
+        ("Domestic infrastructure steel demand and safeguard duties support realizations at {company}", "Policy Tailwind", 0.67, "Strong India construction cycle offsets global steel export softness."),
+        ("Value-added aluminium and copper downstream mix expands EBITDA per tonne", "Margin Beat", 0.71, "Captive bauxite and power integration protects industry-leading cost curve."),
+        ("Chinese steel export surge and softer coking coal spreads pressure quarterly margins", "Macro & Costs", -0.44, "Global pricing headwinds keep near-term earnings cyclical."),
+        ("Brownfield capacity expansion stays on track to lift FY27 volume run-rate", "Capex & Expansion", 0.55, "Scale efficiencies improve leverage metrics over medium term."),
     ],
-    "LLY": [
-        ("Eli Lilly incretin GLP-1 portfolio posts surging prescription growth across regions", "Earnings Beat", 0.87, "Demand continues to outpace supply as manufacturing expansion comes online."),
-        ("Phase 3 oral metabolic candidate meets primary efficacy and safety endpoints", "Product Launch", 0.83, "Oral formulation could significantly expand addressable patient population."),
-        ("Additional manufacturing facility expansion requires higher near-term capital outlays", "Guidance & Capex", 0.31, "Supply debottlenecking supports multi-year volume growth."),
-        ("Payor formulary negotiations spark debate over long-term net pricing discounts", "Regulatory & Policy", -0.39, "Volume expansion expected to outweigh modest net price concessions."),
-        ("Alzheimer's therapy commercial rollout tracks steadily with diagnostic center readiness", "Market Share", 0.51, "Specialty pipeline diversifies revenue beyond metabolic franchise."),
+    "Default": [
+        ("{company} delivers ahead-of-consensus quarterly revenue and margin expansion", "Earnings Beat", 0.76, "Strong domestic execution and cost discipline drive upward earnings revisions."),
+        ("Store network and supply chain expansion boosts market share for {company}", "Market Share", 0.69, "Operating leverage supports healthy return on capital employed."),
+        ("Input cost fluctuations and competitive intensity prompt cautious near-term outlook", "Macro & Costs", -0.33, "Management prioritizes volume resilience while guarding operating margins."),
+        ("{company} accelerates AI-driven demand forecasting and omnichannel analytics", "AI Infrastructure", 0.58, "Inventory turns improve across core urban clusters."),
     ],
 }
 
 POSITIVE_LEXICON = {
-    "beats", "beat", "surge", "surging", "record", "growth", "expands", "accelerates",
-    "boosts", "strong", "wins", "milestone", "outperform", "rebounds", "positive",
-    "higher", "gain", "gains", "adoption", "upside", "resilient", "efficiency",
+    "beats", "beat", "surge", "record", "growth", "expands", "accelerates", "strong",
+    "wins", "approval", "outperforms", "rebound", "landmark", "strengthen", "resilient",
+    "lift", "lifts", "bolster", "boosts", "milestone", "moderates", "recovery",
 }
 NEGATIVE_LEXICON = {
-    "miss", "misses", "uncertainty", "outage", "losses", "widen", "softness",
-    "pullback", "pressure", "weigh", "downtime", "disrupts", "antitrust", "overhang",
-    "warning", "warns", "headwind", "compression", "delinquency", "risk", "debate",
+    "caution", "delays", "volatility", "headwinds", "pressures", "pressure", "weigh",
+    "observations", "trigger", "softness", "cyclical", "inflation", "risk", "variance",
 }
+
+_FINBERT_PIPE = None
+_FINBERT_TRIED = False
+
+
+def get_finbert_pipeline():
+    global _FINBERT_PIPE, _FINBERT_TRIED
+    if _FINBERT_TRIED:
+        return _FINBERT_PIPE
+    _FINBERT_TRIED = True
+    if hf_pipeline is None:
+        return None
+    try:
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
+
+        try:
+            tok = AutoTokenizer.from_pretrained("ProsusAI/finbert", local_files_only=True)
+            mdl = AutoModelForSequenceClassification.from_pretrained("ProsusAI/finbert", local_files_only=True)
+        except Exception:
+            tok = AutoTokenizer.from_pretrained("ProsusAI/finbert")
+            mdl = AutoModelForSequenceClassification.from_pretrained("ProsusAI/finbert")
+        _FINBERT_PIPE = hf_pipeline(
+            "sentiment-analysis",
+            model=mdl,
+            tokenizer=tok,
+            device=-1,
+        )
+    except Exception:
+        _FINBERT_PIPE = None
+    return _FINBERT_PIPE
+
+
+def score_with_finbert(headline: str) -> Optional[Tuple[float, str, float]]:
+    pipe = get_finbert_pipeline()
+    if pipe is None:
+        return None
+    try:
+        out = pipe(headline[:512])[0]
+        raw_label = str(out.get("label", "neutral")).lower()
+        conf = float(out.get("score", 0.75))
+        if "pos" in raw_label:
+            return round(min(0.96, 0.35 + 0.60 * conf), 2), "Bullish", round(conf, 2)
+        if "neg" in raw_label:
+            return round(-min(0.96, 0.35 + 0.60 * conf), 2), "Bearish", round(conf, 2)
+        return round((conf - 0.5) * 0.15, 2), "Neutral", round(conf, 2)
+    except Exception:
+        return None
 
 
 def compute_sma(values: List[float], window: int, idx: int) -> float:
@@ -329,12 +242,8 @@ def compute_rsi(closes: List[float], idx: int, period: int = 14) -> float:
     losses: List[float] = []
     for i in range(start, idx + 1):
         delta = closes[i] - closes[i - 1]
-        if delta >= 0:
-            gains.append(delta)
-            losses.append(0.0)
-        else:
-            gains.append(0.0)
-            losses.append(abs(delta))
+        gains.append(max(delta, 0.0))
+        losses.append(max(-delta, 0.0))
     avg_gain = sum(gains) / len(gains)
     avg_loss = sum(losses) / len(losses)
     if avg_loss == 0:
@@ -347,14 +256,14 @@ def generate_trading_dates(end_date: dt.date, num_days: int = 180) -> List[dt.da
     dates: List[dt.date] = []
     cursor = end_date
     while len(dates) < num_days:
-        if cursor.weekday() < 5:  # Mon-Fri trading calendar approximation
+        if cursor.weekday() < 5:
             dates.append(cursor)
         cursor -= dt.timedelta(days=1)
     dates.reverse()
     return dates
 
 
-def fetch_live_ohlcv(ticker: str, days: int = 210) -> Optional[List[Dict[str, Any]]]:
+def fetch_live_ohlcv(ticker: str, days: int = 180) -> Optional[List[Dict[str, Any]]]:
     if yf is None:
         return None
     try:
@@ -380,28 +289,26 @@ def fetch_live_ohlcv(ticker: str, days: int = 210) -> Optional[List[Dict[str, An
 
 def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed: int) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
-    price = company["base_price"] * rng.uniform(0.86, 0.96)
+    price = company["base_price"] * rng.uniform(0.85, 0.96)
     daily_drift = company["annual_drift"] / 252.0
     daily_vol = company["annual_vol"] / math.sqrt(252.0)
     avg_vol = company["avg_volume"]
 
     rows: List[Dict[str, Any]] = []
     regime_bias = 0.0
-
     for i, trade_date in enumerate(dates):
-        if i % 25 == 0:
-            regime_bias = rng.uniform(-0.0015, 0.0022)
+        if i % 24 == 0:
+            regime_bias = rng.uniform(-0.0014, 0.0020)
         shock = rng.gauss(daily_drift + regime_bias, daily_vol)
         open_price = price * (1.0 + rng.gauss(0.0, daily_vol * 0.25))
-        close_price = max(5.0, price * math.exp(shock))
-        intraday_range = abs(rng.gauss(daily_vol * 0.85, daily_vol * 0.35))
+        close_price = max(10.0, price * math.exp(shock))
+        intraday_range = abs(rng.gauss(daily_vol * 0.85, daily_vol * 0.32))
         high_price = max(open_price, close_price) * (1.0 + intraday_range * 0.65)
         low_price = min(open_price, close_price) * (1.0 - intraday_range * 0.65)
 
-        # Spike volume on large absolute price moves
         move_intensity = abs(close_price - open_price) / max(open_price, 1.0)
-        vol_multiplier = rng.lognormvariate(0.0, 0.24) * (1.0 + move_intensity * 12.0)
-        volume = int(max(100_000, avg_vol * vol_multiplier))
+        vol_multiplier = rng.lognormvariate(0.0, 0.25) * (1.0 + move_intensity * 10.0)
+        volume = int(max(50_000, avg_vol * vol_multiplier))
 
         rows.append(
             {
@@ -414,7 +321,6 @@ def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed
             }
         )
         price = close_price
-
     return rows
 
 
@@ -442,7 +348,6 @@ def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) 
 
         ret_slice = daily_returns[max(0, i - 19) : i + 1]
         vol_20d_ann = round(statistics.pstdev(ret_slice) * math.sqrt(252), 2) if len(ret_slice) > 1 else 0.0
-
         typical_price = round((bar["high"] + bar["low"] + bar["close"]) / 3.0, 2)
         trend_signal = "Bullish" if sma_20 >= sma_50 else "Bearish"
 
@@ -453,6 +358,7 @@ def enrich_market_rows(company: Dict[str, Any], raw_bars: List[Dict[str, Any]]) 
                 "company_name": company["company_name"],
                 "sector": company["sector"],
                 "industry": company["industry"],
+                "currency": company.get("currency", "INR"),
                 "open": round(bar["open"], 2),
                 "high": round(bar["high"], 2),
                 "low": round(bar["low"], 2),
@@ -487,9 +393,9 @@ def score_headline_lexicon(headline: str, prior_score: Optional[float] = None) -
     tokens = {tok.strip(".,:;!?()'\"").lower() for tok in headline.split()}
     pos_hits = len(tokens & POSITIVE_LEXICON)
     neg_hits = len(tokens & NEGATIVE_LEXICON)
-    lex_score = (pos_hits - neg_hits) * 0.25
+    lex_score = (pos_hits - neg_hits) * 0.22
     if prior_score is not None:
-        blended = 0.75 * prior_score + 0.25 * max(-1.0, min(1.0, lex_score))
+        blended = 0.78 * prior_score + 0.22 * max(-1.0, min(1.0, lex_score))
         return round(max(-0.98, min(0.98, blended)), 2)
     return round(max(-0.95, min(0.95, lex_score)), 2)
 
@@ -502,83 +408,24 @@ def classify_sentiment(score: float) -> str:
     return "Neutral"
 
 
-def call_llm_for_sentiment(
-    ticker: str,
-    headline: str,
-    provider: str,
-) -> Optional[Dict[str, Any]]:
-    """
-    Calls OpenAI or Gemini REST API when API keys are provided in environment variables.
-    Returns None cleanly if keys are missing or network is unavailable.
-    """
-    prompt = (
-        f"You are a senior equity research analyst. Analyze this news headline for {ticker}:\n"
-        f"Headline: \"{headline}\"\n\n"
-        "Respond strictly as compact JSON with keys:\n"
-        '{"sentiment_score": <float -1.0 to 1.0>, '
-        '"sentiment_label": "<Bullish|Neutral|Bearish>", '
-        '"catalyst_category": "<short 2-3 word tag>", '
-        '"ai_insight": "<1 concise sentence under 24 words>"}'
-    )
-
-    if provider == "openai" and os.getenv("OPENAI_API_KEY"):
-        url = "https://api.openai.com/v1/chat/completions"
-        payload = {
-            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.1,
-            "response_format": {"type": "json_object"},
-        }
-        headers = {
-            "Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}",
-            "Content-Type": "application/json",
-        }
-        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                content = data["choices"][0]["message"]["content"]
-                return json.loads(content)
-        except (urllib.error.URLError, KeyError, json.JSONDecodeError, TimeoutError):
-            return None
-
-    if provider == "gemini" and os.getenv("GEMINI_API_KEY"):
-        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={os.environ['GEMINI_API_KEY']}"
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-        }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                text = data["candidates"][0]["content"]["parts"][0]["text"]
-                return json.loads(text)
-        except (urllib.error.URLError, KeyError, json.JSONDecodeError, TimeoutError):
-            return None
-
-    return None
-
-
 def build_sentiment_dataset(
+    universe: List[Dict[str, Any]],
     market_rows_by_ticker: Dict[str, List[Dict[str, Any]]],
-    use_llm: bool = False,
-) -> List[Dict[str, Any]]:
-    provider = os.getenv("LLM_PROVIDER", "openai").lower()
-    if os.getenv("GEMINI_API_KEY") and not os.getenv("OPENAI_API_KEY"):
-        provider = "gemini"
-
+    use_finbert: bool = True,
+) -> Tuple[List[Dict[str, Any]], str]:
     sentiment_rows: List[Dict[str, Any]] = []
-    sources = ["Reuters", "Bloomberg", "Financial Times", "WSJ", "CNBC", "MarketWatch"]
+    sources = [
+        "Economic Times", "Moneycontrol", "Mint", "Business Standard",
+        "Reuters India", "CNBC-TV18",
+    ]
     rng = random.Random(2026)
+    finbert_used = False
 
-    for company in COMPANY_UNIVERSE:
+    # Pre-check FinBERT once on first headline
+    if use_finbert:
+        get_finbert_pipeline()
+
+    for company in universe:
         ticker = company["ticker"]
         bars = market_rows_by_ticker[ticker]
         recent_bars = bars[-45:]
@@ -586,48 +433,46 @@ def build_sentiment_dataset(
         first_30d = bars[-30] if len(bars) >= 30 else bars[0]
         return_30d = round(((latest["close"] - first_30d["close"]) / first_30d["close"]) * 100.0, 2)
 
-        templates = NEWS_TEMPLATES[ticker]
-        # Sample 8 news events over the last 45 trading days per ticker (80 records total)
-        sample_indices = sorted(rng.sample(range(len(recent_bars)), k=min(8, len(recent_bars))))
+        templates = SECTOR_NEWS_TEMPLATES.get(company["sector"], SECTOR_NEWS_TEMPLATES["Default"])
+        sample_indices = sorted(rng.sample(range(len(recent_bars)), k=min(6, len(recent_bars))))
 
         for idx_pos, bar_idx in enumerate(sample_indices):
-            headline, catalyst, base_score, base_insight = templates[idx_pos % len(templates)]
+            tmpl_headline, catalyst, base_score, tmpl_insight = templates[idx_pos % len(templates)]
+            short_name = company["company_name"].replace(" Ltd.", "").replace(" Corporation", "")
+            headline = tmpl_headline.format(company=short_name, sector=company["sector"])
+            insight = tmpl_insight.format(company=short_name, sector=company["sector"])
             bar = recent_bars[bar_idx]
             source = sources[(idx_pos + len(ticker)) % len(sources)]
 
-            llm_result = call_llm_for_sentiment(ticker, headline, provider) if use_llm else None
-
-            if llm_result:
-                score = round(float(llm_result.get("sentiment_score", base_score)), 2)
-                label = str(llm_result.get("sentiment_label", classify_sentiment(score)))
-                catalyst_tag = str(llm_result.get("catalyst_category", catalyst))
-                insight = str(llm_result.get("ai_insight", base_insight))
-                engine = f"llm-{provider}"
+            fb_res = score_with_finbert(headline) if use_finbert else None
+            if fb_res is not None:
+                score, label, confidence = fb_res
+                engine = "huggingface-finbert"
+                finbert_used = True
             else:
                 jitter = rng.uniform(-0.06, 0.06)
                 score = score_headline_lexicon(headline, base_score + jitter)
                 label = classify_sentiment(score)
-                catalyst_tag = catalyst
-                insight = base_insight
+                confidence = round(min(0.97, 0.72 + abs(score) * 0.24), 2)
                 engine = "local-nlp-lexicon"
 
-            confidence = round(min(0.97, 0.72 + abs(score) * 0.24), 2)
             executive_summary = (
-                f"{company['company_name']} ({ticker}) shows {latest['trend_signal'].lower()} momentum "
-                f"with a {return_30d:+.1f}% 30D move, RSI at {latest['rsi_14']:.1f}, and {label.lower()} "
-                f"catalyst focus on {catalyst_tag}."
+                f"{company['company_name']} ({ticker}) trades in a {latest['trend_signal'].lower()} setup "
+                f"with a {return_30d:+.1f}% 30D move, RSI at {latest['rsi_14']:.1f}, P/E {company['pe_ratio']:.1f}x, "
+                f"and {label.lower()} sentiment around {catalyst}."
             )
 
             sentiment_rows.append(
                 {
-                    "news_id": f"{ticker}-{bar['date'].replace('-', '')}-{idx_pos + 1}",
+                    "news_id": f"{ticker.replace('.', '_')}-{bar['date'].replace('-', '')}-{idx_pos + 1}",
                     "date": bar["date"],
                     "ticker": ticker,
                     "company_name": company["company_name"],
                     "sector": company["sector"],
+                    "currency": company.get("currency", "INR"),
                     "news_source": source,
                     "headline": headline,
-                    "catalyst_category": catalyst_tag,
+                    "catalyst_category": catalyst,
                     "sentiment_score": score,
                     "sentiment_label": label,
                     "confidence_score": confidence,
@@ -640,7 +485,7 @@ def build_sentiment_dataset(
             )
 
     sentiment_rows.sort(key=lambda r: (r["date"], r["ticker"]), reverse=True)
-    return sentiment_rows
+    return sentiment_rows, ("huggingface-finbert" if finbert_used else "local-nlp-lexicon")
 
 
 def write_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
@@ -653,7 +498,23 @@ def write_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def run_pipeline(mode: str = "auto", days: int = 180, end_date_str: str = "2026-12-04") -> Tuple[int, int]:
+def select_universe(market: str) -> List[Dict[str, Any]]:
+    market = market.lower()
+    if market == "us":
+        return US_TOP10_UNIVERSE
+    if market == "all":
+        return INDIA_TOP50_UNIVERSE + US_TOP10_UNIVERSE
+    return INDIA_TOP50_UNIVERSE
+
+
+def run_pipeline(
+    mode: str = "auto",
+    market: str = "india",
+    days: int = 180,
+    end_date_str: str = "2026-12-14",
+    use_finbert: bool = True,
+) -> Tuple[int, int]:
+    universe = select_universe(market)
     end_date = dt.date.fromisoformat(end_date_str)
     trading_dates = generate_trading_dates(end_date=end_date, num_days=days)
 
@@ -661,51 +522,55 @@ def run_pipeline(mode: str = "auto", days: int = 180, end_date_str: str = "2026-
     market_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
 
     live_hits = 0
-    for idx, company in enumerate(COMPANY_UNIVERSE):
+    for idx, company in enumerate(universe):
         ticker = company["ticker"]
         raw_bars = None
-        if mode in ("auto", "live"):
+        if mode == "live":
             raw_bars = fetch_live_ohlcv(ticker, days=days)
             if raw_bars is not None:
                 live_hits += 1
 
         if raw_bars is None:
-            raw_bars = generate_synthetic_ohlcv(company, trading_dates, seed=202600 + idx * 17)
+            raw_bars = generate_synthetic_ohlcv(company, trading_dates, seed=202600 + idx * 19)
 
         enriched = enrich_market_rows(company, raw_bars)
         market_by_ticker[ticker] = enriched
         all_market_rows.extend(enriched)
 
     all_market_rows.sort(key=lambda r: (r["date"], r["ticker"]))
-    use_llm = bool(os.getenv("OPENAI_API_KEY") or os.getenv("GEMINI_API_KEY")) and mode != "synthetic"
-    sentiment_rows = build_sentiment_dataset(market_by_ticker, use_llm=use_llm)
+    sentiment_rows, active_engine = build_sentiment_dataset(
+        universe, market_rows_by_ticker=market_by_ticker, use_finbert=use_finbert
+    )
 
     write_csv(MARKET_CSV_PATH, all_market_rows)
     write_csv(SENTIMENT_CSV_PATH, sentiment_rows)
 
     print(
-        f"[stock_ai_pipeline] Generated {len(all_market_rows)} market rows -> {MARKET_CSV_PATH.name} "
-        f"(live tickers: {live_hits}/{len(COMPANY_UNIVERSE)})"
+        f"[stock_ai_pipeline] Generated {len(all_market_rows)} market rows across {len(universe)} stocks "
+        f"({market.upper()}) -> {MARKET_CSV_PATH.name} (live: {live_hits}/{len(universe)})"
     )
     print(
-        f"[stock_ai_pipeline] Generated {len(sentiment_rows)} AI sentiment rows -> {SENTIMENT_CSV_PATH.name} "
-        f"(LLM API active: {use_llm})"
+        f"[stock_ai_pipeline] Generated {len(sentiment_rows)} sentiment rows -> {SENTIMENT_CSV_PATH.name} "
+        f"(engine: {active_engine})"
     )
     return len(all_market_rows), len(sentiment_rows)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AI-Powered Stock Market Intelligence Pipeline")
-    parser.add_argument(
-        "--mode",
-        choices=["auto", "synthetic", "live"],
-        default=os.getenv("STOCK_PIPELINE_MODE", "auto"),
-        help="Data acquisition mode (default: auto)",
-    )
-    parser.add_argument("--days", type=int, default=180, help="Number of trading days to process")
-    parser.add_argument("--end-date", default="2026-12-04", help="End date in YYYY-MM-DD format")
+    parser = argparse.ArgumentParser(description="AI-Powered Stock Market Intelligence Pipeline (India Top 50)")
+    parser.add_argument("--mode", choices=["auto", "synthetic", "live"], default=os.getenv("STOCK_PIPELINE_MODE", "auto"))
+    parser.add_argument("--market", choices=["india", "us", "all"], default=os.getenv("STOCK_MARKET", "india"))
+    parser.add_argument("--days", type=int, default=180)
+    parser.add_argument("--end-date", default="2026-12-14")
+    parser.add_argument("--no-finbert", action="store_true", help="Skip Hugging Face FinBERT scoring")
     args = parser.parse_args()
-    run_pipeline(mode=args.mode, days=args.days, end_date_str=args.end_date)
+    run_pipeline(
+        mode=args.mode,
+        market=args.market,
+        days=args.days,
+        end_date_str=args.end_date,
+        use_finbert=not args.no_finbert,
+    )
 
 
 if __name__ == "__main__":

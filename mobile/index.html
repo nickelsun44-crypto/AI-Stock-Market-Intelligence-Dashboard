@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="StockAI" />
-  <meta name="description" content="AI-Powered Stock Market Intelligence Mobile App with technical charts, financials, and LLM news sentiment." />
-  <title>StockAI Intelligence</title>
+  <meta name="description" content="India Top 50 (NIFTY 50) AI-Powered Stock Market Intelligence Mobile App with Hugging Face LLM Assistant." />
+  <title>StockAI India Top 50</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -21,8 +21,8 @@
       <div class="brand">
         <img src="/icons/icon-192.png" alt="StockAI" class="brand-icon" />
         <div>
-          <div class="brand-title">StockAI <span class="badge-live" id="statusDot">LIVE</span></div>
-          <div class="brand-sub" id="lastLoadedText">Loading intelligence...</div>
+          <div class="brand-title">StockAI India 50 <span class="badge-live" id="statusDot">NIFTY 50</span></div>
+          <div class="brand-sub" id="lastLoadedText">Loading Indian market intelligence...</div>
         </div>
       </div>
       <div class="top-actions">
@@ -47,7 +47,7 @@
               <div class="hero-company" id="heroCompany">Loading company...</div>
             </div>
             <div class="hero-price-col">
-              <div class="hero-price" id="heroPrice">$0.00</div>
+              <div class="hero-price" id="heroPrice">₹0.00</div>
               <div class="hero-change" id="heroChange">--</div>
             </div>
           </div>
@@ -112,10 +112,41 @@
             <span class="ai-catalyst-label">Latest Catalyst Takeaway</span>
             <p class="ai-catalyst-text" id="aiLatestInsight">--</p>
           </div>
+          <button class="ask-cta-btn" id="askFocusBtn" type="button">Ask Hugging Face AI about this stock →</button>
         </article>
       </section>
 
-      <!-- TAB 2: AI PULSE (SENTIMENT) -->
+      <!-- TAB 2: HUGGING FACE AI ASSISTANT -->
+      <section id="tab-assistant" class="tab-panel">
+        <div class="section-head">
+          <h2>🤖 Hugging Face AI Assistant</h2>
+          <span class="engine-pill" id="hfModelBadge">Qwen2.5 + NIFTY 50</span>
+        </div>
+
+        <div class="quick-prompts" id="quickPrompts">
+          <button class="chip" data-q="Give me the top 5 bullish NIFTY 50 stocks right now based on trend and AI sentiment." type="button">Top 5 Bullish NIFTY 50</button>
+          <button class="chip" data-q="Analyze RELIANCE.NS and TCS.NS performance, RSI, valuation, and news." type="button">Reliance vs TCS</button>
+          <button class="chip" data-q="Which Indian Banking & Financial stocks look strongest right now?" type="button">Best Indian Banks</button>
+          <button class="chip" data-q="Find undervalued or low P/E high-growth stocks in India Top 50." type="button">Value Picks (Low P/E)</button>
+          <button class="chip" data-q="Analyze the current focus stock with technicals, fundamentals, and sentiment." type="button">Analyze Focus Stock</button>
+        </div>
+
+        <div class="chat-feed" id="chatFeed">
+          <div class="chat-msg assistant">
+            <div class="chat-meta">StockAI Assistant · Grounded in India Top 50 Data</div>
+            <div class="chat-bubble">
+              Vanakkam! Ask me about any of the <strong>Top 50 Indian companies (NIFTY 50)</strong> — such as Reliance, TCS, HDFC Bank, Infosys, SBI, Tata Motors, Bajaj Finance, BEL, or Trent. I analyze live OHLCV technicals (SMA 20/50, RSI-14), valuation (P/E, revenue growth, margins), and FinBERT news sentiment!
+            </div>
+          </div>
+        </div>
+
+        <form class="chat-input-bar" id="chatForm">
+          <input type="text" id="chatInput" class="search-input chat-field" placeholder="Ask about any NIFTY 50 stock (e.g. TCS, HDFC, IT sector)..." autocomplete="off" />
+          <button type="submit" class="send-btn" id="chatSendBtn">Ask</button>
+        </form>
+      </section>
+
+      <!-- TAB 3: AI PULSE (SENTIMENT) -->
       <section id="tab-sentiment" class="tab-panel">
         <div class="section-head">
           <h2>AI News Sentiment</h2>
@@ -167,10 +198,10 @@
         <div id="newsFeedList" class="news-list"></div>
       </section>
 
-      <!-- TAB 3: FINANCIALS -->
+      <!-- TAB 4: TOP 50 FINANCIALS -->
       <section id="tab-financials" class="tab-panel">
         <div class="section-head">
-          <h2>Financials &amp; Screener</h2>
+          <h2>India Top 50 Screener</h2>
           <select id="finSortSelect" class="sort-select" aria-label="Sort companies">
             <option value="market_cap_b">Sort: Market Cap</option>
             <option value="revenue_growth_yoy_pct">Sort: Rev Growth</option>
@@ -181,43 +212,39 @@
         </div>
 
         <div class="chip-row scrollable-chips" id="sectorChips"></div>
-
         <div class="sector-scroll" id="sectorCards"></div>
-
         <div id="companyScreenerList" class="screener-list"></div>
       </section>
 
-      <!-- TAB 4: WATCHLIST & MOBILE / BI INFO -->
+      <!-- TAB 5: LEADERBOARD & BI -->
       <section id="tab-bi" class="tab-panel">
         <div class="section-head">
           <h2>Leaderboard &amp; BI Stack</h2>
         </div>
 
         <article class="card-block">
-          <div class="block-title">6-Month Performance Leaderboard</div>
+          <div class="block-title">Top 15 Performers (6-Month Return)</div>
           <div id="leaderboardList" class="leaderboard-list"></div>
         </article>
 
         <article class="card-block">
           <div class="block-title">📱 Install as a Mobile App (PWA)</div>
           <ul class="guide-list">
-            <li><strong>Android (Chrome):</strong> Open this URL over Wi-Fi or cloud HTTPS → tap <em>Install</em> above or menu <strong>⋮ → Add to Home screen</strong>.</li>
-            <li><strong>iPhone (Safari):</strong> Tap the <strong>Share</strong> icon → <strong>Add to Home Screen</strong> for full-screen standalone app mode.</li>
-            <li><strong>Same Wi-Fi Tip:</strong> Run <code>python mobile_app.py</code> on your PC and open the printed <em>Phone URL</em> on your mobile browser.</li>
+            <li><strong>Android (Chrome):</strong> Open over HTTPS (Render) or local Wi-Fi → tap <em>Install</em> or <strong>⋮ → Add to Home screen</strong>.</li>
+            <li><strong>iPhone (Safari):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen</strong> for full-screen standalone mode.</li>
           </ul>
         </article>
 
         <article class="card-block">
-          <div class="block-title">⚡ Power BI, DAX &amp; SQL Architecture</div>
+          <div class="block-title">🤗 Hugging Face &amp; Power BI Stack</div>
           <p class="muted small-copy">
-            This mobile app consumes the same datasets powering the Power BI Star Schema
-            (<code>Dim_Company</code>, <code>Dim_Date</code>, <code>Fact_Market_Prices</code>, <code>Fact_AI_Sentiment</code>).
+            Uses <code>Qwen/Qwen2.5-0.5B-Instruct</code> for grounded Q&amp;A, <code>ProsusAI/finbert</code> for financial news scoring, and feeds the Power BI Star Schema.
           </p>
           <div class="stack-pills">
+            <span class="pill">hf_assistant.py</span>
             <span class="pill">stock_ai_pipeline.py</span>
             <span class="pill">stock_dax_measures.dax</span>
             <span class="pill">stock_analytics_queries.sql</span>
-            <span class="pill">powerbi_setup_guide.md</span>
           </div>
         </article>
       </section>
@@ -229,17 +256,21 @@
         <span class="nav-ico">📈</span>
         <span class="nav-lbl">Markets</span>
       </button>
+      <button class="nav-btn" data-tab="assistant" type="button">
+        <span class="nav-ico">🤖</span>
+        <span class="nav-lbl">AI Ask</span>
+      </button>
       <button class="nav-btn" data-tab="sentiment" type="button">
         <span class="nav-ico">🧠</span>
         <span class="nav-lbl">AI Pulse</span>
       </button>
       <button class="nav-btn" data-tab="financials" type="button">
         <span class="nav-ico">🏢</span>
-        <span class="nav-lbl">Financials</span>
+        <span class="nav-lbl">Top 50</span>
       </button>
       <button class="nav-btn" data-tab="bi" type="button">
         <span class="nav-ico">⚡</span>
-        <span class="nav-lbl">BI &amp; App</span>
+        <span class="nav-lbl">BI Stack</span>
       </button>
     </nav>
   </div>

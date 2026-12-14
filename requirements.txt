@@ -4,3 +4,4 @@ pandas>=2.2.0
 numpy>=1.26.0
 requests>=2.32.0
 yfinance>=0.2.50
+huggingface-hub>=0.25.0

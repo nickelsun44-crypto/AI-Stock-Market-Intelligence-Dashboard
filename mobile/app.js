@@ -1,6 +1,6 @@
 const state = {
   overview: null,
-  activeTicker: "NVDA",
+  activeTicker: "RELIANCE.NS",
   days: 65,
   chartType: "line",
   stockDetail: null,
@@ -10,8 +10,13 @@ const state = {
   finSector: "All",
   finSort: "market_cap_b",
   deferredPrompt: null,
-  scrubIndex: null
+  scrubIndex: null,
+  currencySymbol: "₹"
 };
+
+function curSym(currency) {
+  return (currency || "INR").toUpperCase() === "INR" ? "₹" : "$";
+}
 
 function showToast(message) {
   const el = document.getElementById("toast");
@@ -28,10 +33,23 @@ function fmtSigned(val, suffix = "%") {
 }
 
 function fmtVol(v) {
-  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e7) return `${(v / 1e7).toFixed(2)}Cr`;
+  if (v >= 1e5) return `${(v / 1e5).toFixed(2)}L`;
   if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
   return String(v);
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function formatChatMarkdown(text) {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\n/g, "<br/>");
 }
 
 async function apiGet(url) {
@@ -66,9 +84,11 @@ function renderTickerStrip() {
     btn.type = "button";
     btn.className = `ticker-pill ${stock.ticker === state.activeTicker ? "active" : ""}`;
     const cls = stock.daily_return_pct >= 0 ? "pos" : "neg";
+    const sym = curSym(stock.currency);
+    const shortTick = stock.ticker.replace(".NS", "");
     btn.innerHTML = `
-      <div class="tp-sym">${stock.ticker}</div>
-      <div class="tp-price">$${stock.close.toFixed(2)}</div>
+      <div class="tp-sym">${shortTick}</div>
+      <div class="tp-price">${sym}${stock.close.toFixed(2)}</div>
       <div class="tp-chg ${cls}">${fmtSigned(stock.daily_return_pct)}</div>
     `;
     btn.addEventListener("click", () => {
@@ -84,12 +104,14 @@ async function loadStockDetail(ticker) {
   const data = await apiGet(`/api/stocks/${encodeURIComponent(ticker)}?days=${state.days}`);
   state.stockDetail = data;
   state.scrubIndex = null;
+  const sym = curSym(data.currency);
+  state.currencySymbol = sym;
 
   const latest = data.latest;
   document.getElementById("heroTicker").textContent = data.ticker;
   document.getElementById("heroSector").textContent = data.sector;
   document.getElementById("heroCompany").textContent = data.company_name;
-  document.getElementById("heroPrice").textContent = `$${latest.close.toFixed(2)}`;
+  document.getElementById("heroPrice").textContent = `${sym}${latest.close.toFixed(2)}`;
 
   const chgEl = document.getElementById("heroChange");
   const isUp = latest.daily_return_pct >= 0;
@@ -111,7 +133,7 @@ async function loadStockDetail(ticker) {
   document.getElementById("kpiSentSub").textContent = `${data.bullish_pct.toFixed(0)}% Bullish (${data.news.length} news)`;
 
   document.getElementById("kpiVal").textContent = `${latest.pe_ratio.toFixed(1)}x P/E`;
-  document.getElementById("kpiValSub").textContent = `$${latest.market_cap_b.toFixed(0)}B · Rev ${fmtSigned(latest.revenue_growth_yoy_pct)}`;
+  document.getElementById("kpiValSub").textContent = `${sym}${latest.market_cap_b.toFixed(0)}B · Rev ${fmtSigned(latest.revenue_growth_yoy_pct)}`;
 
   document.getElementById("aiEngineBadge").textContent = data.analysis_engine;
   document.getElementById("aiExecSummary").textContent = data.executive_summary || "No executive summary available.";
@@ -135,9 +157,10 @@ function drawChart() {
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
 
+  const sym = state.currencySymbol || "₹";
   const w = rect.width;
   const h = rect.height;
-  const pad = { top: 10, right: 8, bottom: 20, left: 46 };
+  const pad = { top: 10, right: 8, bottom: 20, left: 52 };
   const plotW = w - pad.left - pad.right;
   const priceH = (h - pad.top - pad.bottom) * 0.76;
   const volTop = pad.top + priceH + 8;
@@ -156,7 +179,6 @@ function drawChart() {
 
   ctx.clearRect(0, 0, w, h);
 
-  // Grid & Y labels
   ctx.strokeStyle = "#1E293B";
   ctx.lineWidth = 1;
   ctx.fillStyle = "#94A3B8";
@@ -169,10 +191,9 @@ function drawChart() {
     ctx.moveTo(pad.left, y);
     ctx.lineTo(w - pad.right, y);
     ctx.stroke();
-    ctx.fillText(`$${val.toFixed(0)}`, pad.left - 6, y + 3);
+    ctx.fillText(`${sym}${val.toFixed(0)}`, pad.left - 6, y + 3);
   }
 
-  // Volume bars
   const barW = Math.max(2, (plotW / series.length) * 0.65);
   series.forEach((d, i) => {
     const x = xAt(i) - barW / 2;
@@ -181,7 +202,6 @@ function drawChart() {
     ctx.fillRect(x, volTop + volH - bh, barW, bh);
   });
 
-  // Price series
   if (state.chartType === "candle") {
     const cw = Math.max(2.5, (plotW / series.length) * 0.6);
     series.forEach((d, i) => {
@@ -224,7 +244,6 @@ function drawChart() {
     ctx.fill();
   }
 
-  // SMA 20 & SMA 50 overlays
   const drawOverlay = (key, color, dashed = false) => {
     ctx.save();
     if (dashed) ctx.setLineDash([4, 3]);
@@ -243,7 +262,6 @@ function drawChart() {
   drawOverlay("sma_20", "#38BDF8", false);
   drawOverlay("sma_50", "#FBBF24", true);
 
-  // X-axis first/last date labels
   ctx.fillStyle = "#64748B";
   ctx.font = "10px system-ui, sans-serif";
   ctx.textAlign = "left";
@@ -251,7 +269,6 @@ function drawChart() {
   ctx.textAlign = "right";
   ctx.fillText(series[series.length - 1].date, w - pad.right, h - 4);
 
-  // Scrub crosshair
   if (state.scrubIndex !== null && series[state.scrubIndex]) {
     const idx = state.scrubIndex;
     const item = series[idx];
@@ -273,7 +290,7 @@ function drawChart() {
     ctx.fill();
 
     document.getElementById("scrubReadout").textContent =
-      `${item.date} · Close $${item.close.toFixed(2)} (${fmtSigned(item.daily_return_pct)}) · RSI ${item.rsi_14.toFixed(1)} · Vol ${fmtVol(item.volume)}`;
+      `${item.date} · Close ${sym}${item.close.toFixed(2)} (${fmtSigned(item.daily_return_pct)}) · RSI ${item.rsi_14.toFixed(1)} · Vol ${fmtVol(item.volume)}`;
   }
 }
 
@@ -283,7 +300,7 @@ function attachChartScrubbing() {
     const detail = state.stockDetail;
     if (!detail || !detail.series.length) return;
     const rect = canvas.getBoundingClientRect();
-    const padLeft = 46;
+    const padLeft = 52;
     const padRight = 8;
     const plotW = Math.max(1, rect.width - padLeft - padRight);
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left - padLeft) / plotW));
@@ -295,9 +312,45 @@ function attachChartScrubbing() {
   canvas.addEventListener("pointermove", (e) => {
     if (e.buttons > 0 || e.pointerType === "touch") updateFromClientX(e.clientX);
   });
-  canvas.addEventListener("pointerup", () => {
-    // Keep last inspected point visible briefly; tap elsewhere resets on ticker switch
-  });
+}
+
+async function askAssistant(question) {
+  const clean = question.trim();
+  if (!clean) return;
+
+  const feed = document.getElementById("chatFeed");
+  const userMsg = document.createElement("div");
+  userMsg.className = "chat-msg user";
+  userMsg.innerHTML = `<div class="chat-meta">You</div><div class="chat-bubble">${escapeHtml(clean)}</div>`;
+  feed.appendChild(userMsg);
+
+  const thinking = document.createElement("div");
+  thinking.className = "chat-msg assistant";
+  thinking.innerHTML = `<div class="chat-meta">StockAI Hugging Face LLM</div><div class="chat-bubble muted">Analyzing India Top 50 market data...</div>`;
+  feed.appendChild(thinking);
+  thinking.scrollIntoView({ behavior: "smooth", block: "end" });
+
+  const sendBtn = document.getElementById("chatSendBtn");
+  sendBtn.disabled = true;
+
+  try {
+    const res = await fetch("/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: clean, focus_ticker: state.activeTicker })
+    });
+    const data = await res.json();
+    const refs = (data.referenced_tickers || []).join(", ");
+    thinking.innerHTML = `
+      <div class="chat-meta">${escapeHtml(data.engine || "Hugging Face AI")} · Grounded: ${escapeHtml(refs)}</div>
+      <div class="chat-bubble">${formatChatMarkdown(data.answer || "No response.")}<div class="chat-disclaimer">${escapeHtml(data.disclaimer || "")}</div></div>
+    `;
+  } catch {
+    thinking.innerHTML = `<div class="chat-meta">StockAI</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
+  } finally {
+    sendBtn.disabled = false;
+    thinking.scrollIntoView({ behavior: "smooth", block: "end" });
+  }
 }
 
 async function loadSentiment() {
@@ -388,7 +441,7 @@ async function loadFinancials() {
     div.className = "sector-mini";
     div.innerHTML = `
       <div style="font-weight:700;font-size:0.82rem;">${s.sector}</div>
-      <div class="muted" style="font-size:0.72rem;margin-top:3px;">MCap $${s.total_market_cap_b.toFixed(0)}B · ${s.count} stocks</div>
+      <div class="muted" style="font-size:0.72rem;margin-top:3px;">MCap ₹${s.total_market_cap_b.toFixed(0)}B · ${s.count} stocks</div>
       <div style="font-size:0.76rem;margin-top:5px;">P/E ${s.avg_pe.toFixed(1)}x · Margin <span class="pos">${s.avg_margin_pct.toFixed(1)}%</span></div>
     `;
     secCards.appendChild(div);
@@ -401,19 +454,20 @@ async function loadFinancials() {
     const card = document.createElement("article");
     card.className = "screener-card";
     const retCls = c.period_return_pct >= 0 ? "pos" : "neg";
+    const sym = curSym(c.currency);
     card.innerHTML = `
       <div class="sc-top">
         <div>
-          <strong style="font-size:1rem;">${c.ticker}</strong>
-          <span class="muted" style="font-size:0.78rem;margin-left:6px;">${c.company_name}</span>
+          <strong style="font-size:0.95rem;">${c.ticker}</strong>
+          <span class="muted" style="font-size:0.76rem;margin-left:5px;">${c.company_name}</span>
         </div>
         <div style="text-align:right;">
-          <strong>$${c.close.toFixed(2)}</strong>
+          <strong>${sym}${c.close.toFixed(2)}</strong>
           <span class="${retCls}" style="font-size:0.76rem;margin-left:5px;">${fmtSigned(c.period_return_pct)}</span>
         </div>
       </div>
       <div class="sc-metrics">
-        <div><div class="sc-m-lbl">MCap</div><strong>$${c.market_cap_b.toFixed(0)}B</strong></div>
+        <div><div class="sc-m-lbl">MCap</div><strong>${sym}${c.market_cap_b.toFixed(0)}B</strong></div>
         <div><div class="sc-m-lbl">P/E</div><strong>${c.pe_ratio.toFixed(1)}x</strong></div>
         <div><div class="sc-m-lbl">Rev YoY</div><strong class="pos">${c.revenue_growth_yoy_pct.toFixed(1)}%</strong></div>
         <div><div class="sc-m-lbl">AI Sent</div><strong>${c.avg_sentiment >= 0 ? "+" : ""}${c.avg_sentiment.toFixed(2)}</strong></div>
@@ -433,7 +487,7 @@ function renderLeaderboard() {
   if (!state.overview) return;
   const list = document.getElementById("leaderboardList");
   list.innerHTML = "";
-  const sorted = [...state.overview.stocks].sort((a, b) => b.period_return_pct - a.period_return_pct);
+  const sorted = [...state.overview.stocks].sort((a, b) => b.period_return_pct - a.period_return_pct).slice(0, 15);
   const maxAbs = Math.max(...sorted.map((s) => Math.abs(s.period_return_pct)), 1);
 
   for (const s of sorted) {
@@ -456,10 +510,13 @@ function renderLeaderboard() {
 async function bootstrap() {
   try {
     state.overview = await apiGet("/api/overview");
-    document.getElementById("lastLoadedText").textContent = `${state.overview.count} Equities · Updated ${state.overview.last_loaded.slice(11, 16)}`;
+    if (state.overview.stocks.length && !state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
+      state.activeTicker = state.overview.stocks[0].ticker;
+    }
+    document.getElementById("lastLoadedText").textContent = `${state.overview.count} Top Indian Equities · ${state.overview.last_loaded.slice(11, 16)}`;
     renderTickerStrip();
     await loadStockDetail(state.activeTicker);
-  } catch (err) {
+  } catch {
     showToast("Failed to load market API");
   }
 }
@@ -487,6 +544,23 @@ function bindEvents() {
     });
   });
 
+  document.getElementById("askFocusBtn").addEventListener("click", () => {
+    switchTab("assistant");
+    askAssistant(`Analyze ${state.activeTicker} with technicals, fundamentals, and latest AI sentiment.`);
+  });
+
+  document.getElementById("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("chatInput");
+    const q = inp.value;
+    inp.value = "";
+    askAssistant(q);
+  });
+
+  document.querySelectorAll("#quickPrompts .chip").forEach((chip) => {
+    chip.addEventListener("click", () => askAssistant(chip.dataset.q));
+  });
+
   document.querySelectorAll("#sentLabelChips .chip[data-label]").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.querySelectorAll("#sentLabelChips .chip[data-label]").forEach((c) => c.classList.remove("active"));
@@ -499,7 +573,7 @@ function bindEvents() {
   document.getElementById("sentTickerToggle").addEventListener("click", (e) => {
     state.sentScopeFocusOnly = !state.sentScopeFocusOnly;
     e.target.classList.toggle("active", state.sentScopeFocusOnly);
-    e.target.textContent = state.sentScopeFocusOnly ? `Focus: ${state.activeTicker}` : "Focus: All";
+    e.target.textContent = state.sentScopeFocusOnly ? `Focus: ${state.activeTicker.replace(".NS", "")}` : "Focus: All";
     loadSentiment();
   });
 
@@ -521,7 +595,7 @@ function bindEvents() {
     try {
       await fetch("/api/refresh", { method: "POST" });
       await bootstrap();
-      showToast("Pipeline data refreshed");
+      showToast("India Top 50 data refreshed");
     } catch {
       showToast("Refresh failed");
     } finally {

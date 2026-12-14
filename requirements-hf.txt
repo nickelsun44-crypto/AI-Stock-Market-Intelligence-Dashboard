@@ -1,0 +1,7 @@
+# Optional heavy local ML dependencies for running Hugging Face LLMs on CPU/GPU
+# Install with: pip install --index-url https://download.pytorch.org/whl/cpu torch
+#               pip install -r requirements-hf.txt
+huggingface-hub>=0.25.0
+transformers>=4.45.0
+accelerate>=0.34.0
+safetensors>=0.4.5
