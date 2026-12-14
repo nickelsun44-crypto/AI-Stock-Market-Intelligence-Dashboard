@@ -1,6 +1,7 @@
-# Optional heavy local ML dependencies for running Hugging Face LLMs on CPU/GPU
-# Install with: pip install --index-url https://download.pytorch.org/whl/cpu torch
-#               pip install -r requirements-hf.txt
+# Optional local ML dependencies for running Hugging Face LLMs on CPU/GPU
+# Install CPU llama-cpp-python wheel for Qwen2.5-3B-Instruct GGUF:
+#   pip install --only-binary=:all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+#   pip install -r requirements-hf.txt
 huggingface-hub>=0.25.0
 transformers>=4.45.0
 accelerate>=0.34.0

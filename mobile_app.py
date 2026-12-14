@@ -496,6 +496,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/assistant":
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
+            history = body.get("history")
             if not question:
                 self._send_json({"error": "Please enter a question."}, status=HTTPStatus.BAD_REQUEST)
                 return
@@ -506,6 +507,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 overview_stocks=overview,
                 sentiment_rows=sent_rows,
                 focus_ticker=str(focus_ticker) if focus_ticker else None,
+                history=history if isinstance(history, list) else None,
             )
             self._send_json(reply)
             return
@@ -590,7 +592,7 @@ def get_lan_ip() -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Mobile-First PWA Server for StockAI India Top 50")
+    parser = argparse.ArgumentParser(description="Stock AI Analysis — Mobile-First PWA Server")
     parser.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"), help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")), help="Port (default: 8000)")
     args = parser.parse_args()
@@ -598,7 +600,7 @@ def main() -> None:
     server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
     lan_ip = get_lan_ip()
     print("=" * 68)
-    print("  StockAI India Top 50 + HF AI + Portfolio/Backtest - PWA Running")
+    print("  Stock AI Analysis (India 50 · US 100 · Metals · Qwen2.5-3B) Running")
     print(f"  Local URL : http://127.0.0.1:{args.port}")
     print(f"  Phone URL : http://{lan_ip}:{args.port}  (same Wi-Fi)")
     print("=" * 68)

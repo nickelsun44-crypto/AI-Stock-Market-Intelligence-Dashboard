@@ -1,7 +1,7 @@
 {
-  "name": "StockAI Intelligence",
-  "short_name": "StockAI",
-  "description": "AI-Powered Stock Market Intelligence Dashboard with technical charts, company financials, and LLM news sentiment.",
+  "name": "Stock AI Analysis",
+  "short_name": "Stock AI",
+  "description": "Stock AI Analysis — India Top 50, US Top 100, Gold/Silver/Copper Intelligence with Hugging Face Qwen2.5-3B AI Assistant.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

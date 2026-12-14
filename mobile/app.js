@@ -20,7 +20,9 @@ const state = {
   watchlistSet: new Set(),
   autoSpeak: false,
   recognition: null,
-  listening: false
+  listening: false,
+  micLang: "en-IN",
+  chatHistory: []
 };
 
 function curSym(currency) {
@@ -65,7 +67,7 @@ function formatChatMarkdown(text) {
     .replace(/\n/g, "<br/>");
 }
 
-function speakText(text) {
+function speakText(text, langHint) {
   if (!("speechSynthesis" in window)) {
     showToast("Speech playback not supported on this browser");
     return;
@@ -73,7 +75,8 @@ function speakText(text) {
   window.speechSynthesis.cancel();
   const clean = String(text).replace(/\*\*/g, "").replace(/[₹]/g, "Rupees ");
   const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = "en-IN";
+  const hasTamil = /[\u0B80-\u0BFF]/.test(clean);
+  utter.lang = hasTamil || langHint === "tamil" ? "ta-IN" : "en-IN";
   utter.rate = 1.02;
   window.speechSynthesis.speak(utter);
 }
@@ -480,7 +483,7 @@ async function askAssistant(question) {
 
   const thinking = document.createElement("div");
   thinking.className = "chat-msg assistant";
-  thinking.innerHTML = `<div class="chat-meta">StockAI Hugging Face LLM</div><div class="chat-bubble muted">Analyzing India Top 50 market data...</div>`;
+  thinking.innerHTML = `<div class="chat-meta">Stock AI Analysis · Hugging Face LLM</div><div class="chat-bubble muted">Thinking with Hugging Face LLM...</div>`;
   feed.appendChild(thinking);
   thinking.scrollIntoView({ behavior: "smooth", block: "end" });
 
@@ -491,19 +494,30 @@ async function askAssistant(question) {
     const res = await fetch("/api/assistant", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: clean, focus_ticker: state.activeTicker })
+      body: JSON.stringify({
+        question: clean,
+        focus_ticker: state.activeTicker,
+        history: state.chatHistory.slice(-4)
+      })
     });
     const data = await res.json();
     const refs = (data.referenced_tickers || []).join(", ");
     const answerText = data.answer || "No response.";
+    state.chatHistory.push({ role: "user", content: clean });
+    state.chatHistory.push({ role: "assistant", content: answerText });
+    if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
+
+    const metaParts = [data.engine || "Hugging Face AI", data.language_detected || "auto"];
+    if (refs) metaParts.push(`Assets: ${refs}`);
+    const discHtml = data.disclaimer ? `<div class="chat-disclaimer">${escapeHtml(data.disclaimer)}</div>` : "";
     thinking.innerHTML = `
-      <div class="chat-meta">${escapeHtml(data.engine || "Hugging Face AI")} · Grounded: ${escapeHtml(refs)}</div>
-      <div class="chat-bubble">${formatChatMarkdown(answerText)}<div class="chat-disclaimer">${escapeHtml(data.disclaimer || "")}</div><button type="button" class="speak-btn">🔊 Listen</button></div>
+      <div class="chat-meta">${escapeHtml(metaParts.join(" · "))}</div>
+      <div class="chat-bubble">${formatChatMarkdown(answerText)}${discHtml}<button type="button" class="speak-btn">🔊 Listen</button></div>
     `;
-    thinking.querySelector(".speak-btn").addEventListener("click", () => speakText(answerText));
-    if (state.autoSpeak) speakText(answerText);
+    thinking.querySelector(".speak-btn").addEventListener("click", () => speakText(answerText, data.language_detected));
+    if (state.autoSpeak) speakText(answerText, data.language_detected);
   } catch {
-    thinking.innerHTML = `<div class="chat-meta">StockAI</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
+    thinking.innerHTML = `<div class="chat-meta">Stock AI Analysis</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
   } finally {
     sendBtn.disabled = false;
     thinking.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -543,6 +557,7 @@ function setupVoiceInput() {
       rec.stop();
       return;
     }
+    rec.lang = state.micLang;
     state.listening = true;
     micBtn.classList.add("listening");
     rec.start();
@@ -945,10 +960,15 @@ function bindEvents() {
     askAssistant(`Analyze ${state.activeTicker} with technicals, MACD, fundamentals, and latest AI sentiment.`);
   });
 
+  document.getElementById("micLangToggle").addEventListener("click", (e) => {
+    state.micLang = state.micLang === "en-IN" ? "ta-IN" : "en-IN";
+    e.target.textContent = state.micLang === "ta-IN" ? "🎙 தமிழ்" : "🎙 EN/Tanglish";
+  });
+
   document.getElementById("autoSpeakToggle").addEventListener("click", (e) => {
     state.autoSpeak = !state.autoSpeak;
     e.target.classList.toggle("active", state.autoSpeak);
-    e.target.textContent = state.autoSpeak ? "🔊 Voice: On" : "🔊 Voice: Off";
+    e.target.textContent = state.autoSpeak ? "🔊 On" : "🔊 Off";
     if (!state.autoSpeak && "speechSynthesis" in window) window.speechSynthesis.cancel();
   });
 

@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#0B1120" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="StockAI" />
-  <meta name="description" content="India Top 50 (NIFTY 50) AI Stock Market Intelligence Mobile App with Portfolio Tracker, Voice Hugging Face Assistant, and Backtester." />
-  <title>StockAI India Top 50</title>
+  <meta name="apple-mobile-web-app-title" content="Stock AI Analysis" />
+  <meta name="description" content="Stock AI Analysis — Multi-Market Stock Intelligence (India 50, US 100, Gold, Silver, Copper) with Hugging Face Qwen2.5-3B AI Assistant in English, Tamil & Tanglish." />
+  <title>Stock AI Analysis</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -21,7 +21,7 @@
       <div class="brand">
         <img src="/icons/icon-192.png" alt="StockAI" class="brand-icon" />
         <div>
-          <div class="brand-title">StockAI Global <span class="badge-live" id="statusDot">162 ASSETS</span></div>
+          <div class="brand-title">Stock AI Analysis <span class="badge-live" id="statusDot">162 ASSETS</span></div>
           <div class="brand-sub" id="lastLoadedText">India 50 · US 100 · Gold/Silver/Copper</div>
         </div>
       </div>
@@ -147,30 +147,34 @@
       <!-- TAB 2: VOICE + HUGGING FACE AI ASSISTANT -->
       <section id="tab-assistant" class="tab-panel">
         <div class="section-head">
-          <h2>🤖 Hugging Face Voice AI</h2>
-          <button class="chip" id="autoSpeakToggle" type="button">🔊 Voice: Off</button>
+          <h2>🤖 Stock AI Assistant</h2>
+          <div style="display:flex;gap:6px;">
+            <button class="chip" id="micLangToggle" type="button">🎙 EN/Tanglish</button>
+            <button class="chip" id="autoSpeakToggle" type="button">🔊 Off</button>
+          </div>
         </div>
 
         <div class="quick-prompts" id="quickPrompts">
+          <button class="chip" data-q="RELIANCE.NS epdi iruku? Technicals, MACD & sentiment sollu." type="button">RELIANCE epdi iruku?</button>
+          <button class="chip" data-q="தங்கம் (Gold) மற்றும் வெள்ளி (Silver) விலை நிலவரம் எப்படி உள்ளது?" type="button">தமிழ்: Gold &amp; Silver</button>
           <button class="chip" data-q="How are Gold, Silver, and Copper performing right now?" type="button">🪙 Gold · Silver · Copper</button>
-          <button class="chip" data-q="Give me the top 5 bullish US Top 100 stocks right now." type="button">🇺🇸 Top 5 US Stocks</button>
-          <button class="chip" data-q="Give me the top 5 bullish NIFTY 50 stocks right now based on trend and AI sentiment." type="button">🇮🇳 Top 5 NIFTY 50</button>
-          <button class="chip" data-q="RELIANCE.NS epdi iruku? Analyze technicals, MACD, and sentiment." type="button">RELIANCE.NS epdi iruku?</button>
-          <button class="chip" data-q="Find oversold RSI or volume breakout stocks across markets." type="button">Oversold / Volume Spikes</button>
+          <button class="chip" data-q="Compare NVDA vs AAPL and give me top 5 US Top 100 stocks." type="button">🇺🇸 Top 5 US Stocks</button>
+          <button class="chip" data-q="Explain how RSI, MACD, and Bollinger Bands work together with an example." type="button">📚 Learn Technicals</button>
+          <button class="chip" data-q="Write a clean Python function to calculate CAGR and Sharpe Ratio." type="button">💻 General / Coding</button>
         </div>
 
         <div class="chat-feed" id="chatFeed">
           <div class="chat-msg assistant">
-            <div class="chat-meta">StockAI Voice Assistant · Qwen2.5 + India Top 50</div>
+            <div class="chat-meta">Stock AI Analysis · Qwen2.5-3B (English · தமிழ் · Tanglish)</div>
             <div class="chat-bubble">
-              Vanakkam! Tap the <strong>🎤 Mic</strong> or type in English / Tanglish about any of the <strong>Top 50 Indian companies (NIFTY 50)</strong>. I analyze SMA 20/50, MACD, Bollinger Bands, RSI-14, financials, and FinBERT news!
+              Vanakkam! Ask me <strong>anything</strong> — any stock in India Top 50, US Top 100, Gold/Silver/Copper, coding, math, or general questions — in <strong>English, தமிழ், or Tanglish</strong>!
             </div>
           </div>
         </div>
 
         <form class="chat-input-bar" id="chatForm">
           <button type="button" class="mic-btn" id="micBtn" title="Speak your question">🎤</button>
-          <input type="text" id="chatInput" class="search-input chat-field" placeholder="Ask or tap mic (e.g. TCS epdi iruku?)..." autocomplete="off" />
+          <input type="text" id="chatInput" class="search-input chat-field" placeholder="Ask anything in English, தமிழ், or Tanglish..." autocomplete="off" />
           <button type="submit" class="send-btn" id="chatSendBtn">Ask</button>
         </form>
       </section>

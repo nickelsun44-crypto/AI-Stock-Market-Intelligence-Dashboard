@@ -29,7 +29,7 @@ def get_hf_assistant() -> HuggingFaceStockAssistant:
 BASE_DIR = Path(__file__).resolve().parent
 
 st.set_page_config(
-    page_title="AI-Powered Stock Market Intelligence Dashboard",
+    page_title="Stock AI Analysis",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -314,7 +314,7 @@ def main() -> None:
 
     # Header
     st.markdown(
-        f"### 📈 AI-Powered Stock Market Intelligence Dashboard  "
+        f"### 📈 Stock AI Analysis  "
         f"<span style='font-size:0.95rem;color:#94A3B8;'>| {latest_row['company_name']} ({focus_ticker}) · {latest_row['sector']}</span>",
         unsafe_allow_html=True,
     )
@@ -570,15 +570,15 @@ def main() -> None:
     # TAB AI: HUGGING FACE AI STOCK ASSISTANT
     # -------------------------------------------------------------------------
     with tab_ai:
-        st.subheader("🤖 Hugging Face AI Stock Assistant (India Top 50 NIFTY)")
+        st.subheader("🤖 Stock AI Assistant (English · தமிழ் · Tanglish)")
         assistant = get_hf_assistant()
         st.caption(
-            f"Model: `{assistant.model_id}` | Sentiment: `{assistant.status()['sentiment_model']}` | "
-            "Grounded in all 50 NIFTY companies' technicals, financials, and news."
+            f"Large LLM: `{assistant.status()['primary_llm']}` | Sentiment: `{assistant.status()['sentiment_model']}` | "
+            "Answers both general/coding questions and grounded India 50, US 100 & Gold/Silver/Copper queries."
         )
         user_q = st.text_input(
-            "Ask about any Indian Top 50 stock or sector",
-            placeholder="e.g., Compare TCS.NS and INFY.NS, or list top 5 bullish NIFTY 50 stocks",
+            "Ask anything in English, தமிழ், or Tanglish",
+            placeholder="e.g., RELIANCE.NS epdi iruku?, Gold vs Silver outlook, or Write Python CAGR function",
         )
         if st.button("Ask Hugging Face AI", type="primary") and user_q.strip():
             latest_snap = market_df.sort_values("date").groupby("ticker", as_index=False).last()
@@ -591,16 +591,18 @@ def main() -> None:
             )
             overview_records = merged.merge(sent_agg, on="ticker", how="left").fillna(0.0).to_dict("records")
             sent_records = sentiment_df.assign(date=sentiment_df["date"].dt.strftime("%Y-%m-%d")).to_dict("records")
-            with st.spinner("Generating grounded analysis..."):
+            with st.spinner("Generating response..."):
                 reply = assistant.ask(
                     question=user_q.strip(),
                     overview_stocks=overview_records,
                     sentiment_rows=sent_records,
                     focus_ticker=focus_ticker,
                 )
-            st.markdown(f"**Engine:** `{reply['engine']}` | **Grounded Tickers:** `{', '.join(reply['referenced_tickers'])}`")
+            refs = ", ".join(reply["referenced_tickers"]) or "General Knowledge"
+            st.markdown(f"**Engine:** `{reply['engine']}` | **Lang:** `{reply['language_detected']}` | **Context:** `{refs}`")
             st.info(reply["answer"])
-            st.caption(reply["disclaimer"])
+            if reply["disclaimer"]:
+                st.caption(reply["disclaimer"])
 
     # -------------------------------------------------------------------------
     # TAB 4: POWER BI, DAX & SQL BLUEPRINT
