@@ -8,6 +8,9 @@ technical alert scanner and historical strategy backtest engine.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
+import secrets
 import sqlite3
 import threading
 from pathlib import Path
@@ -53,6 +56,38 @@ class UserPortfolioStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    login_id TEXT UNIQUE NOT NULL,
+                    email TEXT NOT NULL,
+                    full_name TEXT NOT NULL,
+                    provider TEXT DEFAULT 'local',
+                    password_hash TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id)
+                )
+                """
+            )
+            count_u = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if count_u == 0:
+                now = dt.datetime.now().isoformat(timespec="seconds")
+                demo_hash = self._hash_password("stock123")
+                conn.execute(
+                    "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    ("demo@aistock.in", "demo@aistock.in", "Trader Demo", "local", demo_hash, now),
+                )
             count_w = conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0]
             if count_w == 0:
                 now = dt.datetime.now().isoformat(timespec="seconds")
@@ -64,6 +99,119 @@ class UserPortfolioStore:
                         ("HDFCBANK.NS", 1800.0, "above", now),
                     ],
                 )
+            conn.commit()
+
+    @staticmethod
+    def _hash_password(password: str, salt: Optional[str] = None) -> str:
+        salt_hex = salt or secrets.token_hex(16)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 120_000).hex()
+        return f"{salt_hex}${dk}"
+
+    @classmethod
+    def _verify_password(cls, password: str, stored_hash: str) -> bool:
+        if "$" not in stored_hash:
+            return False
+        salt_hex, expected_dk = stored_hash.split("$", 1)
+        candidate = cls._hash_password(password, salt_hex).split("$", 1)[1]
+        return hmac.compare_digest(candidate, expected_dk)
+
+    def _create_session(self, conn: sqlite3.Connection, user_row: sqlite3.Row) -> Dict[str, Any]:
+        token = secrets.token_urlsafe(32)
+        now = dt.datetime.now()
+        expires = (now + dt.timedelta(days=14)).isoformat(timespec="seconds")
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, user_row["id"], now.isoformat(timespec="seconds"), expires),
+        )
+        conn.commit()
+        return {
+            "token": token,
+            "user": {
+                "id": user_row["id"],
+                "login_id": user_row["login_id"],
+                "email": user_row["email"],
+                "full_name": user_row["full_name"],
+                "provider": user_row["provider"],
+            },
+        }
+
+    def register_user(self, login_id: str, password: str, full_name: str = "") -> Dict[str, Any]:
+        clean_id = login_id.strip().lower()
+        if not clean_id or len(password) < 4:
+            return {"error": "Enter a valid Login ID / Email and password (min 4 chars)."}
+        display_name = full_name.strip() or clean_id.split("@")[0].title()
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        pw_hash = self._hash_password(password)
+        with self._lock, self._connect() as conn:
+            existing = conn.execute("SELECT id FROM users WHERE login_id = ?", (clean_id,)).fetchone()
+            if existing is not None:
+                return {"error": "Account already exists. Please Sign In."}
+            cur = conn.execute(
+                "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, 'local', ?, ?)",
+                (clean_id, clean_id, display_name, pw_hash, now),
+            )
+            user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return self._create_session(conn, user_row)
+
+    def authenticate_user(self, login_id: str, password: str) -> Dict[str, Any]:
+        clean_id = login_id.strip().lower()
+        with self._lock, self._connect() as conn:
+            user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_id,)).fetchone()
+            if user_row is None or not user_row["password_hash"]:
+                return {"error": "Invalid Login ID or Password."}
+            if not self._verify_password(password, user_row["password_hash"]):
+                return {"error": "Invalid Login ID or Password."}
+            return self._create_session(conn, user_row)
+
+    def social_login(self, provider: str, email: str, full_name: str = "") -> Dict[str, Any]:
+        clean_provider = provider.strip().lower()
+        clean_email = email.strip().lower()
+        if clean_provider not in ("google", "facebook") or "@" not in clean_email:
+            return {"error": "Please enter a valid email for social sign-in."}
+        display_name = full_name.strip() or clean_email.split("@")[0].replace(".", " ").title()
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_email,)).fetchone()
+            if user_row is None:
+                cur = conn.execute(
+                    "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, ?, '', ?)",
+                    (clean_email, clean_email, display_name, clean_provider, now),
+                )
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return self._create_session(conn, user_row)
+
+    def get_session_user(self, token: str) -> Optional[Dict[str, Any]]:
+        if not token:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.id, u.login_id, u.email, u.full_name, u.provider, s.expires_at
+                FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ?
+                """,
+                (token,),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["expires_at"] < dt.datetime.now().isoformat(timespec="seconds"):
+                conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                conn.commit()
+                return None
+            return {
+                "id": row["id"],
+                "login_id": row["login_id"],
+                "email": row["email"],
+                "full_name": row["full_name"],
+                "provider": row["provider"],
+            }
+
+    def logout_session(self, token: str) -> None:
+        if not token:
+            return
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
             conn.commit()
 
     def list_watchlist(self, latest_by_ticker: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:

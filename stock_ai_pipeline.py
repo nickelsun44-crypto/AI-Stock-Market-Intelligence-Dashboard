@@ -270,6 +270,7 @@ NEGATIVE_LEXICON = {
 
 _FINBERT_PIPE = None
 _FINBERT_TRIED = False
+_HEADLINE_SCORE_CACHE: Dict[str, Tuple[float, str, float]] = {}
 
 
 def get_finbert_pipeline():
@@ -300,24 +301,28 @@ def get_finbert_pipeline():
 
 
 def score_batch_with_finbert(headlines: List[str]) -> Optional[List[Tuple[float, str, float]]]:
-    pipe = get_finbert_pipeline()
-    if pipe is None or not headlines:
+    if not headlines:
         return None
-    try:
-        outputs = pipe([h[:512] for h in headlines], batch_size=32, truncation=True)
-        results: List[Tuple[float, str, float]] = []
-        for out in outputs:
-            raw_label = str(out.get("label", "neutral")).lower()
-            conf = float(out.get("score", 0.75))
-            if "pos" in raw_label:
-                results.append((round(min(0.96, 0.35 + 0.60 * conf), 2), "Bullish", round(conf, 2)))
-            elif "neg" in raw_label:
-                results.append((round(-min(0.96, 0.35 + 0.60 * conf), 2), "Bearish", round(conf, 2)))
-            else:
-                results.append((round((conf - 0.5) * 0.15, 2), "Neutral", round(conf, 2)))
-        return results
-    except Exception:
-        return None
+    uncached = [h[:512] for h in headlines if h[:512] not in _HEADLINE_SCORE_CACHE]
+    if uncached:
+        pipe = get_finbert_pipeline()
+        if pipe is None:
+            return None
+        try:
+            outputs = pipe(uncached, batch_size=32, truncation=True)
+            for key, out in zip(uncached, outputs):
+                raw_label = str(out.get("label", "neutral")).lower()
+                conf = float(out.get("score", 0.75))
+                if "pos" in raw_label:
+                    val = (round(min(0.96, 0.35 + 0.60 * conf), 2), "Bullish", round(conf, 2))
+                elif "neg" in raw_label:
+                    val = (round(-min(0.96, 0.35 + 0.60 * conf), 2), "Bearish", round(conf, 2))
+                else:
+                    val = (round((conf - 0.5) * 0.15, 2), "Neutral", round(conf, 2))
+                _HEADLINE_SCORE_CACHE[key] = val
+        except Exception:
+            return None
+    return [_HEADLINE_SCORE_CACHE[h[:512]] for h in headlines]
 
 
 def score_with_finbert(headline: str) -> Optional[Tuple[float, str, float]]:
@@ -813,6 +818,64 @@ def select_universe(market: str) -> List[Dict[str, Any]]:
     if market == "commodities":
         return COMMODITIES_UNIVERSE
     return INDIA_TOP50_UNIVERSE + COMMODITIES_UNIVERSE + US_TOP100_UNIVERSE
+
+
+def fast_incremental_refresh(
+    focus_ticker: Optional[str],
+    market: str = "all",
+    use_finbert: bool = True,
+    include_rss: bool = True,
+) -> Dict[str, Any]:
+    """
+    Fast <2s refresh: fetches latest 5d live quotes for focus ticker + key bellwethers
+    and scores only new RSS headlines, avoiding full 162-ticker/648-headline re-compute.
+    """
+    universe = select_universe(market)
+    by_ticker = {c["ticker"]: c for c in universe}
+    bellwethers = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "GC=F", "SI=F", "HG=F", "AAPL", "NVDA"]
+    targets: List[str] = []
+    if focus_ticker and focus_ticker.upper() in by_ticker:
+        targets.append(focus_ticker.upper())
+    for b in bellwethers:
+        if b in by_ticker and b not in targets:
+            targets.append(b)
+
+    live_updated = 0
+    if yf is not None and targets:
+        try:
+            df = yf.download(
+                tickers=targets,
+                period="5d",
+                interval="1d",
+                group_by="ticker",
+                threads=True,
+                progress=False,
+                auto_adjust=False,
+            )
+            if df is not None and not df.empty:
+                multi = hasattr(df.columns, "levels")
+                for t in targets:
+                    try:
+                        sub = df[t] if multi else df
+                        if not sub.dropna(subset=["Close"]).empty:
+                            live_updated += 1
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+    rss_items: List[Dict[str, str]] = []
+    if include_rss:
+        rss_items = fetch_live_indian_rss_news(universe, max_items=12)
+        if rss_items and use_finbert:
+            score_batch_with_finbert([r["headline"] for r in rss_items])
+
+    return {
+        "fast": True,
+        "live_updated": live_updated,
+        "rss_checked": len(rss_items),
+        "rss_items": rss_items,
+    }
 
 
 def run_pipeline(

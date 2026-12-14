@@ -23,14 +23,15 @@ import os
 import socket
 import threading
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, unquote, urlparse
 
 from hf_assistant import HuggingFaceStockAssistant
 from portfolio_store import UserPortfolioStore, run_strategy_backtest, scan_smart_alerts
-from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, run_pipeline
+from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, fast_incremental_refresh, run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 MOBILE_DIR = BASE_DIR / "mobile"
@@ -366,11 +367,25 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         print(f"[mobile_app] {self.address_string()} - {format % args}")
 
-    def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+    def _get_session_token(self) -> str:
+        auth = self.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            return auth.split(" ", 1)[1].strip()
+        raw_cookie = self.headers.get("Cookie", "")
+        if raw_cookie:
+            c = SimpleCookie()
+            c.load(raw_cookie)
+            if "aistock_session" in c:
+                return c["aistock_session"].value
+        return ""
+
+    def _send_json(self, payload: Any, status: int = HTTPStatus.OK, set_cookie: Optional[str] = None) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if set_cookie is not None:
+            self.send_header("Set-Cookie", set_cookie)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -415,6 +430,21 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+
+        if path == "/api/auth/me":
+            token = self._get_session_token()
+            user = PORTFOLIO_STORE.get_session_user(token)
+            self._send_json(
+                {
+                    "authenticated": user is not None,
+                    "user": user,
+                    "oauth": {
+                        "google_configured": bool(os.getenv("GOOGLE_CLIENT_ID")),
+                        "facebook_configured": bool(os.getenv("FACEBOOK_APP_ID")),
+                    },
+                }
+            )
+            return
 
         if path == "/api/health":
             self._send_json({**DATA_STORE.health(), "assistant": AI_ASSISTANT.status()})
@@ -481,16 +511,76 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         body = self._read_json_body()
 
+        if parsed.path == "/api/auth/login":
+            login_id = str(body.get("login_id", "")).strip()
+            password = str(body.get("password", ""))
+            res = PORTFOLIO_STORE.authenticate_user(login_id, password)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.UNAUTHORIZED)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            return
+
+        if parsed.path == "/api/auth/register":
+            login_id = str(body.get("login_id", "")).strip()
+            password = str(body.get("password", ""))
+            full_name = str(body.get("full_name", "")).strip()
+            res = PORTFOLIO_STORE.register_user(login_id, password, full_name)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            return
+
+        if parsed.path == "/api/auth/social":
+            provider = str(body.get("provider", "")).strip().lower()
+            email = str(body.get("email", "")).strip()
+            full_name = str(body.get("full_name", "")).strip()
+            res = PORTFOLIO_STORE.social_login(provider, email, full_name)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            return
+
+        if parsed.path == "/api/auth/logout":
+            token = self._get_session_token()
+            PORTFOLIO_STORE.logout_session(token)
+            self._send_json({"authenticated": False}, set_cookie="aistock_session=; Path=/; HttpOnly; Max-Age=0")
+            return
+
         if parsed.path == "/api/refresh":
             mode = str(body.get("mode", "auto"))
-            include_rss = bool(body.get("include_rss", True))
-            run_pipeline(
-                mode=mode if mode in ("auto", "live", "synthetic") else "auto",
+            offline = bool(body.get("offline", False))
+            full = bool(body.get("full", False))
+            focus_ticker = body.get("focus_ticker")
+            include_rss = bool(body.get("include_rss", True)) and not offline
+
+            if offline:
+                DATA_STORE.reload()
+                self._send_json({"refreshed": True, "mode": "offline-cache", **DATA_STORE.health()})
+                return
+
+            if full:
+                run_pipeline(
+                    mode=mode if mode in ("auto", "live", "synthetic") else "auto",
+                    market=os.getenv("STOCK_MARKET", "all"),
+                    include_rss=include_rss,
+                )
+                DATA_STORE.reload()
+                self._send_json({"refreshed": True, "mode": mode, **DATA_STORE.health()})
+                return
+
+            # Fast <2s incremental refresh (prevents buffering)
+            fast_info = fast_incremental_refresh(
+                focus_ticker=str(focus_ticker) if focus_ticker else None,
                 market=os.getenv("STOCK_MARKET", "all"),
                 include_rss=include_rss,
             )
-            DATA_STORE.reload()
-            self._send_json({"refreshed": True, "mode": mode, **DATA_STORE.health()})
+            self._send_json({"refreshed": True, "mode": "fast-live", **fast_info, **DATA_STORE.health()})
             return
 
         if parsed.path == "/api/assistant":
