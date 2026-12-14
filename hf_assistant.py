@@ -251,7 +251,7 @@ class HuggingFaceStockAssistant:
                         "-m", gguf,
                         "--host", "127.0.0.1",
                         "--port", str(self._llama_server_port),
-                        "-c", "2048",
+                        "-c", "4096",
                         "-b", "512",
                         "-ub", "256",
                         "-fa", "on",
@@ -465,8 +465,8 @@ class HuggingFaceStockAssistant:
             )
         elif lang == "tanglish":
             lang_rule = (
-                "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
-                "You MUST reply in natural Tanglish (Tamil words in English letters + simple English words like trend, RSI, price, support), "
+                "IMPORTANT: The user wrote in Tanglish (Tamil written in English letters). "
+                "You MUST reply in natural conversational Tanglish (e.g. 'Ippo RELIANCE.NS Bullish trend la iruku, RSI 54.2 neutral zone la iruku. Support ₹1360 kitta iruku.'), "
                 "NOT pure English. Keep every ticker and number 100% accurate from the context. Do not repeat the question."
             )
         elif lang == "hindi":
@@ -496,11 +496,22 @@ class HuggingFaceStockAssistant:
 
         messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
         if history:
+            # Gemma-3 chat templates require strictly alternating user/assistant turns.
+            cleaned_hist: List[Dict[str, str]] = []
             for h in history[-4:]:
                 role = h.get("role")
                 content = str(h.get("content", "")).strip()
-                if role in ("user", "assistant") and content:
-                    messages.append({"role": role, "content": content[:600]})
+                if role not in ("user", "assistant") or not content:
+                    continue
+                if not cleaned_hist and role != "user":
+                    continue
+                if cleaned_hist and cleaned_hist[-1]["role"] == role:
+                    cleaned_hist[-1]["content"] += "\n" + content[:300]
+                else:
+                    cleaned_hist.append({"role": role, "content": content[:500]})
+            if cleaned_hist and cleaned_hist[-1]["role"] == "user":
+                cleaned_hist.pop()
+            messages.extend(cleaned_hist)
         messages.append({"role": "user", "content": user_content})
         return messages
 
@@ -560,6 +571,7 @@ class HuggingFaceStockAssistant:
                         data = json.loads(resp.read().decode("utf-8"))
                         text = data["choices"][0]["message"]["content"].strip()
                         if text:
+                            self._load_error = None
                             return text
                         break
                 except urllib.error.HTTPError as exc:

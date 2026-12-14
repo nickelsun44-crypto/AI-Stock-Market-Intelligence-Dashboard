@@ -436,8 +436,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         data = target.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime)
-        if target.name in ("sw.js", "index.html"):
-            self.send_header("Cache-Control", "no-cache")
+        if target.name in ("sw.js", "index.html", "styles.css", "app.js", "manifest.json"):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
             self.send_header("Cache-Control", "public, max-age=3600")
         self.send_header("Content-Length", str(len(data)))
