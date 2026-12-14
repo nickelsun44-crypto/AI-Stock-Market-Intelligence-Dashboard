@@ -562,14 +562,20 @@ class HuggingFaceStockAssistant:
 
         payload: Dict[str, Any] = {
             "contents": contents,
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 600},
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 1024},
         }
         if system_parts:
             payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
         body_bytes = json.dumps(payload).encode("utf-8")
 
         candidates: List[str] = []
-        for m_name in (self.gemini_model, "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"):
+        for m_name in (
+            self.gemini_model,
+            "gemini-flash-latest",
+            "gemini-flash-lite-latest",
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+        ):
             if m_name and m_name not in candidates:
                 candidates.append(m_name)
 
@@ -582,17 +588,21 @@ class HuggingFaceStockAssistant:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=20) as resp:
+                with urllib.request.urlopen(req, timeout=15) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
-                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    if text:
+                    parts = data["candidates"][0]["content"].get("parts", [])
+                    non_thought = [p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")]
+                    text = "\n".join(t for t in non_thought if t).strip()
+                    if not text and parts:
+                        text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")).strip()
+                    if len(text) >= 12:
                         return text, model_name
             except urllib.error.HTTPError as exc:
-                if exc.code in (400, 404, 429):
+                if exc.code in (400, 404, 429, 500, 503):
                     continue
                 break
             except Exception:
-                break
+                continue
         return None, None
 
     def _generate_llama_cpp(self, messages: List[Dict[str, str]]) -> Optional[str]:
