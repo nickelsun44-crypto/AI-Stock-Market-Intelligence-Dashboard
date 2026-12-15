@@ -40,6 +40,7 @@ html, body {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  overflow-x: clip;
   transition: max-width 0.25s ease;
 }
 
@@ -94,8 +95,8 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: calc(var(--header-h) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 14px 0 14px;
+  min-height: calc(var(--header-h) + env(safe-area-inset-top));
+  padding: calc(env(safe-area-inset-top) + 6px) 12px 6px 12px;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -103,12 +104,14 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand-icon {
@@ -1021,10 +1024,11 @@ html, body {
 
 .chart-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   margin: 12px 0 6px 0;
-  gap: 8px;
+  gap: 6px;
 }
 
 .seg-group {
@@ -1039,9 +1043,9 @@ html, body {
   background: transparent;
   border: none;
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 600;
-  padding: 5px 10px;
+  padding: 5px 8px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -1926,6 +1930,7 @@ html, body {
   padding: 5px 10px;
   font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   border: 1px solid var(--border);
 }
@@ -2211,7 +2216,14 @@ html, body {
 
 @media (max-width: 919px) {
   .brand-title {
-    font-size: 0.88rem;
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+  .brand-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 145px;
   }
   .device-pill {
     display: none;
