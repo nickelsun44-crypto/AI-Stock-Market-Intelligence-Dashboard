@@ -531,9 +531,9 @@ function drawChartOnCanvas(canvas, readoutEl) {
 
   ctx.clearRect(0, 0, w, h);
 
-  ctx.strokeStyle = "#1E293B";
+  ctx.strokeStyle = "#E2E8F0";
   ctx.lineWidth = 1;
-  ctx.fillStyle = "#94A3B8";
+  ctx.fillStyle = "#64748B";
   ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "right";
   for (let g = 0; g <= 4; g++) {
@@ -582,7 +582,7 @@ function drawChartOnCanvas(canvas, readoutEl) {
     const maxAbsM = Math.max(0.5, ...macds.map(Math.abs), ...sigs.map(Math.abs), ...hists.map(Math.abs));
     const midY = subTop + subH / 2;
     const yM = (v) => midY - (v / maxAbsM) * (subH * 0.45);
-    ctx.strokeStyle = "#334155";
+    ctx.strokeStyle = "#CBD5E1";
     ctx.beginPath();
     ctx.moveTo(pad.left, midY);
     ctx.lineTo(w - pad.right, midY);
@@ -591,10 +591,10 @@ function drawChartOnCanvas(canvas, readoutEl) {
       const hv = Number(d.macd_hist || 0);
       const yTop = hv >= 0 ? yM(hv) : midY;
       const bh = Math.abs(yM(hv) - midY);
-      ctx.fillStyle = hv >= 0 ? "rgba(52, 211, 153, 0.45)" : "rgba(248, 113, 113, 0.45)";
+      ctx.fillStyle = hv >= 0 ? "rgba(5, 150, 105, 0.42)" : "rgba(220, 38, 38, 0.42)";
       ctx.fillRect(xAt(i) - barW / 2, yTop, barW, Math.max(1, bh));
     });
-    [[macds, "#38BDF8"], [sigs, "#FBBF24"]].forEach(([arr, col]) => {
+    [[macds, "#0284C7"], [sigs, "#D97706"]].forEach(([arr, col]) => {
       ctx.beginPath();
       arr.forEach((v, i) => (i === 0 ? ctx.moveTo(xAt(i), yM(v)) : ctx.lineTo(xAt(i), yM(v))));
       ctx.strokeStyle = col;
@@ -606,7 +606,7 @@ function drawChartOnCanvas(canvas, readoutEl) {
     series.forEach((d, i) => {
       const x = xAt(i) - barW / 2;
       const bh = (d.volume / maxV) * subH;
-      ctx.fillStyle = d.close >= d.open ? "rgba(52, 211, 153, 0.35)" : "rgba(248, 113, 113, 0.35)";
+      ctx.fillStyle = d.close >= d.open ? "rgba(5, 150, 105, 0.26)" : "rgba(220, 38, 38, 0.26)";
       ctx.fillRect(x, subTop + subH - bh, barW, bh);
     });
   }
@@ -615,7 +615,7 @@ function drawChartOnCanvas(canvas, readoutEl) {
     const cw = Math.max(3, (plotW / series.length) * 0.64);
     series.forEach((d, i) => {
       const cx = xAt(i);
-      const color = d.close >= d.open ? "#34D399" : "#F87171";
+      const color = d.close >= d.open ? "#059669" : "#DC2626";
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.lineWidth = 1.4;
@@ -629,10 +629,10 @@ function drawChartOnCanvas(canvas, readoutEl) {
     });
   } else {
     const lastUp = series[series.length - 1].close >= series[0].close;
-    const lineColor = lastUp ? "#34D399" : "#F87171";
+    const lineColor = lastUp ? "#059669" : "#DC2626";
     const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + priceH);
-    grad.addColorStop(0, lastUp ? "rgba(52, 211, 153, 0.25)" : "rgba(248, 113, 113, 0.25)");
-    grad.addColorStop(1, "rgba(11, 17, 32, 0)");
+    grad.addColorStop(0, lastUp ? "rgba(5, 150, 105, 0.22)" : "rgba(220, 38, 38, 0.22)");
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
 
     ctx.beginPath();
     series.forEach((d, i) => (i === 0 ? ctx.moveTo(xAt(i), yAt(d.close)) : ctx.lineTo(xAt(i), yAt(d.close))));
@@ -657,8 +657,8 @@ function drawChartOnCanvas(canvas, readoutEl) {
     ctx.stroke();
     ctx.restore();
   };
-  drawOverlay("sma_20", "#38BDF8", false);
-  drawOverlay("sma_50", "#FBBF24", true);
+  drawOverlay("sma_20", "#0284C7", false);
+  drawOverlay("sma_50", "#D97706", true);
 
   ctx.fillStyle = "#64748B";
   ctx.font = "10px system-ui, sans-serif";
@@ -1239,6 +1239,294 @@ function renderLeaderboard(customList) {
   }
 }
 
+function jumpToAsset(ticker) {
+  state.activeTicker = ticker;
+  renderTickerStrip();
+  switchTab("markets");
+  loadStockDetail(ticker);
+  document.getElementById("heroCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderLiveMarquee(stocks) {
+  const track = document.getElementById("liveMarqueeTrack");
+  if (!track || !stocks.length) return;
+  const picks = [
+    ...stocks.filter((s) => ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "NVDA", "AAPL", "TSLA", "GC=F", "SI=F", "HG=F", "BTC-USD"].includes(s.ticker)),
+    ...stocks.slice(0, 8)
+  ].slice(0, 14);
+  const itemsHtml = picks.map((s) => {
+    const sym = curSym(s.currency);
+    const up = s.daily_return_pct >= 0;
+    const arrow = up ? "▲" : "▼";
+    return `<button type="button" class="mq-item" data-jump="${s.ticker}">` +
+      `<span>${s.ticker.replace(".NS", "")}</span>` +
+      `<span>${sym}${s.close.toFixed(2)}</span>` +
+      `<span class="${up ? "mq-up" : "mq-down"}">${arrow} ${Math.abs(s.daily_return_pct).toFixed(2)}%</span>` +
+      `</button>`;
+  }).join("");
+  track.innerHTML = itemsHtml + itemsHtml;
+  track.querySelectorAll(".mq-item").forEach((btn) => {
+    btn.addEventListener("click", () => jumpToAsset(btn.dataset.jump));
+  });
+}
+
+function renderMarketMoodIndex(stocks) {
+  if (!stocks.length) return;
+  const bullRatio = stocks.filter((s) => s.trend_signal === "Bullish").length / stocks.length;
+  const avgSent = stocks.reduce((acc, s) => acc + Number(s.avg_sentiment || 0), 0) / stocks.length;
+  const mmi = Math.max(8, Math.min(94, Math.round(bullRatio * 68 + ((avgSent + 1) / 2) * 32)));
+  let zone = "Neutral";
+  let cls = "mmi-zone-neutral";
+  if (mmi >= 70) { zone = "Extreme Greed"; cls = "mmi-zone-greed"; }
+  else if (mmi >= 54) { zone = "Greed Zone"; cls = "mmi-zone-greed"; }
+  else if (mmi <= 30) { zone = "Extreme Fear"; cls = "mmi-zone-fear"; }
+  else if (mmi < 45) { zone = "Fear Zone"; cls = "mmi-zone-fear"; }
+
+  const angle = ((mmi / 100) * 180) - 90;
+  const needle = document.getElementById("mmiNeedle");
+  if (needle) needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+  document.getElementById("mmiText").innerHTML = `Market Mood is in <span class="${cls}">${zone}</span>`;
+  document.getElementById("mmiScoreBadge").textContent = `${mmi}/100`;
+}
+
+function setupFeatureCarousel(stocks) {
+  if (!stocks.length) return;
+  const bearish = [...stocks].sort((a, b) => a.daily_return_pct - b.daily_return_pct).slice(0, 2);
+  const healthy = [...stocks].sort((a, b) => b.period_return_pct - a.period_return_pct)[0];
+  const flagContainer = document.getElementById("redFlagRows");
+  if (flagContainer && bearish.length && healthy) {
+    const f1 = healthy;
+    const f2 = bearish[0];
+    const f3 = bearish[1] || healthy;
+    flagContainer.innerHTML = `
+      <div class="redflag-row" data-jump="${f1.ticker}"><span>${escapeHtml(f1.company_name.slice(0, 24))}</span><span class="pos">${fmtSigned(f1.period_return_pct)}</span></div>
+      <div class="redflag-row flagged" data-jump="${f2.ticker}"><span>${escapeHtml(f2.company_name.slice(0, 24))}</span><span class="flag-badge">▶</span></div>
+      <div class="redflag-row" data-jump="${f3.ticker}"><span>${escapeHtml(f3.company_name.slice(0, 24))}</span><span class="muted">RSI ${f3.rsi_14.toFixed(0)}</span></div>
+      <svg class="magnifier-lens" viewBox="0 0 64 64" fill="none">
+        <circle cx="27" cy="27" r="18" fill="rgba(255,255,255,0.48)" stroke="#334155" stroke-width="4.5" />
+        <line x1="40" y1="40" x2="57" y2="57" stroke="#1E293B" stroke-width="6" stroke-linecap="round" />
+      </svg>`;
+    flagContainer.querySelectorAll(".redflag-row").forEach((r) => {
+      r.addEventListener("click", () => jumpToAsset(r.dataset.jump));
+    });
+  }
+
+  const topG = [...stocks].sort((a, b) => b.daily_return_pct - a.daily_return_pct)[0];
+  if (topG) {
+    document.getElementById("carouselAlertTitle").textContent = `${topG.ticker.replace(".NS", "")} surges ${fmtSigned(topG.daily_return_pct)}`;
+    document.getElementById("carouselForecastTag").textContent = `${topG.ticker.replace(".NS", "")} ${fmtSigned(topG.period_return_pct)} ↑`;
+  }
+
+  const showSlide = (idx) => {
+    state.carouselIdx = idx % 4;
+    document.querySelectorAll("#ttCarouselCard .tt-slide").forEach((s) => s.classList.toggle("active", Number(s.dataset.slide) === state.carouselIdx));
+    document.querySelectorAll("#ttDots .tt-dot").forEach((d) => d.classList.toggle("active", Number(d.dataset.idx) === state.carouselIdx));
+    const btn = document.getElementById("ttCarouselActionBtn");
+    const labels = ["Scan Portfolio & Alerts →", "View Live Alerts →", "Open Screener & Diversify →", "Explore AI Forecasts →"];
+    if (btn) btn.textContent = labels[state.carouselIdx] || "Track Portfolio →";
+  };
+
+  if (!window.__carouselBound) {
+    window.__carouselBound = true;
+    state.carouselIdx = 0;
+    document.querySelectorAll("#ttDots .tt-dot").forEach((dot) => {
+      dot.addEventListener("click", () => showSlide(Number(dot.dataset.idx)));
+    });
+    document.getElementById("ttCarouselActionBtn").addEventListener("click", () => {
+      switchTab(state.carouselIdx >= 2 ? "financials" : "portfolio");
+    });
+    setInterval(() => {
+      if (!document.getElementById("appShell").classList.contains("hidden") &&
+          document.getElementById("tab-markets").classList.contains("active")) {
+        showSlide((state.carouselIdx || 0) + 1);
+      }
+    }, 4400);
+  }
+}
+
+function buildSparkPath(isUp, seed = 1) {
+  const pts = isUp
+    ? [30, 27, 29, 23, 25, 18, 20, 12, 14, 6 + (seed % 4)]
+    : [8, 10, 9, 15, 13, 21, 19, 25, 24, 30 - (seed % 4)];
+  return pts.map((y, i) => `${i === 0 ? "M" : "L"} ${i * 8} ${y}`).join(" ");
+}
+
+function renderMarketSparks(stocks) {
+  const strip = document.getElementById("marketSparkStrip");
+  if (!strip || !stocks.length) return;
+  const targets = [
+    { label: "🇮🇳 India Top 50", item: stocks.find((s) => s.ticker === "RELIANCE.NS") || stocks[0] },
+    { label: "🇺🇸 US Tech Leader", item: stocks.find((s) => s.ticker === "NVDA") || stocks[0] },
+    { label: "🪙 Gold (COMEX)", item: stocks.find((s) => s.ticker === "GC=F") || stocks[0] },
+    { label: "🥈 Silver (COMEX)", item: stocks.find((s) => s.ticker === "SI=F") || stocks[0] },
+    { label: "🔶 Copper Futures", item: stocks.find((s) => s.ticker === "HG=F") || stocks[0] },
+    { label: "₿ Bitcoin USD", item: stocks.find((s) => s.ticker === "BTC-USD") || stocks[0] },
+  ];
+  strip.innerHTML = "";
+  targets.forEach((t, idx) => {
+    const s = t.item;
+    if (!s) return;
+    const up = s.daily_return_pct >= 0;
+    const sym = curSym(s.currency);
+    const col = up ? "#059669" : "#DC2626";
+    const card = document.createElement("div");
+    card.className = "spark-card";
+    card.innerHTML = `
+      <div>
+        <div class="spark-title">${t.label}</div>
+        <div class="spark-val">${sym}${s.close.toFixed(2)}</div>
+        <div class="spark-chg ${up ? "pos" : "neg"}">${up ? "▲" : "▼"} ${Math.abs(s.daily_return_pct).toFixed(2)}%</div>
+      </div>
+      <svg class="spark-svg" viewBox="0 0 72 34">
+        <path class="spark-line-anim" d="${buildSparkPath(up, idx)}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>`;
+    card.addEventListener("click", () => jumpToAsset(s.ticker));
+    strip.appendChild(card);
+  });
+}
+
+function renderTodaysMovers(mode = "gainers") {
+  const list = document.getElementById("todaysMoversList");
+  if (!list || !state.overview) return;
+  const stocks = [...state.overview.stocks];
+  let picks = [];
+  if (mode === "losers") picks = stocks.sort((a, b) => a.daily_return_pct - b.daily_return_pct).slice(0, 5);
+  else if (mode === "active") picks = stocks.sort((a, b) => (b.volume_spike_ratio || 1) - (a.volume_spike_ratio || 1)).slice(0, 5);
+  else if (mode === "bullish") picks = stocks.sort((a, b) => b.avg_sentiment - a.avg_sentiment).slice(0, 5);
+  else picks = stocks.sort((a, b) => b.daily_return_pct - a.daily_return_pct).slice(0, 5);
+
+  list.innerHTML = "";
+  picks.forEach((s, i) => {
+    const sym = curSym(s.currency);
+    const up = s.daily_return_pct >= 0;
+    const row = document.createElement("div");
+    row.className = "mover-row";
+    row.style.animationDelay = `${i * 55}ms`;
+    row.innerHTML = `
+      <div class="mover-left">
+        <div class="mover-badge">${s.ticker.replace(".NS", "").slice(0, 4)}</div>
+        <div>
+          <div class="mover-name">${escapeHtml(s.company_name.slice(0, 24))}</div>
+          <div class="mover-sub">${s.ticker} · RSI ${s.rsi_14.toFixed(0)} · AI ${s.avg_sentiment >= 0 ? "+" : ""}${s.avg_sentiment.toFixed(2)}</div>
+        </div>
+      </div>
+      <div class="mover-right">
+        <div class="mover-price">${sym}${s.close.toFixed(2)}</div>
+        <div class="mover-pct ${up ? "pos" : "neg"}">${up ? "▲" : "▼"} ${Math.abs(s.daily_return_pct).toFixed(2)}%</div>
+      </div>`;
+    row.addEventListener("click", () => jumpToAsset(s.ticker));
+    list.appendChild(row);
+  });
+}
+
+function setupWeeklyDigestModal(stocks) {
+  if (window.__digestBound) return;
+  window.__digestBound = true;
+  let slideIdx = 0;
+
+  const renderStory = () => {
+    const body = document.getElementById("storySlideBody");
+    const head = document.getElementById("storyHeaderTitle");
+    const segs = document.querySelectorAll("#storyProgressRow .story-prog-seg");
+    segs.forEach((seg, i) => {
+      seg.classList.remove("done", "active");
+      if (i < slideIdx) seg.classList.add("done");
+      else if (i === slideIdx) seg.classList.add("active");
+    });
+
+    const ov = state.overview ? state.overview.stocks : [];
+    const gainers = [...ov].sort((a, b) => b.daily_return_pct - a.daily_return_pct).slice(0, 3);
+    const metals = ov.filter((s) => ["GC=F", "SI=F", "HG=F", "NVDA"].includes(s.ticker)).slice(0, 4);
+
+    if (slideIdx === 0) {
+      head.textContent = "01 · Market Snapshot";
+      body.innerHTML = metals.map((s, idx) => {
+        const up = s.daily_return_pct >= 0;
+        const sym = curSym(s.currency);
+        return `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border);">
+            <div>
+              <div style="font-size:0.74rem;font-weight:800;color:var(--muted);">${s.ticker}</div>
+              <div style="font-size:1.15rem;font-weight:800;">${sym}${s.close.toFixed(2)} <span class="${up ? "pos" : "neg"}" style="font-size:0.8rem;">${fmtSigned(s.daily_return_pct)}</span></div>
+            </div>
+            <svg class="spark-svg" viewBox="0 0 72 34">
+              <path class="spark-line-anim" d="${buildSparkPath(up, idx)}" fill="none" stroke="${up ? "#059669" : "#DC2626"}" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+          </div>`;
+      }).join("") + `<div style="margin-top:14px;background:var(--surface-2);border-radius:12px;padding:12px;font-size:0.82rem;color:var(--muted);">Global markets &amp; metals stay active across ${ov.length} tracked assets with live FinBERT &amp; Gemini insights.</div>`;
+    } else if (slideIdx === 1) {
+      head.textContent = "02 · Top Movers & AI Signals";
+      body.innerHTML = `<ul class="guide-list" style="color:var(--text);font-size:0.86rem;line-height:1.65;">` +
+        gainers.map((s) => `<li><strong>${s.ticker} (${escapeHtml(s.company_name)})</strong> gained <span class="pos">${fmtSigned(s.daily_return_pct)}</span> today with RSI14 at ${s.rsi_14.toFixed(1)} and AI Sentiment <strong>${s.avg_sentiment >= 0 ? "+" : ""}${s.avg_sentiment.toFixed(2)}</strong>.</li>`).join("") +
+        `<li>Gold (GC=F), Silver (SI=F) &amp; Copper (HG=F) futures remain directly queryable in Tamil, Tanglish &amp; English via Gemini Voice AI.</li>` +
+        `</ul>`;
+    } else {
+      head.textContent = "03 · Key Market Events & Catalysts";
+      body.innerHTML = `
+        <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+          <thead><tr style="border-bottom:2px solid var(--border);text-align:left;color:var(--muted);"><th style="padding:8px 4px;">Market</th><th style="padding:8px 4px;">AI Catalyst Insight</th></tr></thead>
+          <tbody>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:10px 4px;font-weight:700;">🇮🇳 India 50</td><td style="padding:10px 4px;">Banking, IT &amp; Energy momentum tracked with SMA 20/50 &amp; RSI alerts.</td></tr>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:10px 4px;font-weight:700;">🇺🇸 US 100</td><td style="padding:10px 4px;">AI chips &amp; mega-cap tech earnings driving volume spikes.</td></tr>
+            <tr><td style="padding:10px 4px;font-weight:700;">🪙 Metals</td><td style="padding:10px 4px;">Gold, Silver &amp; Copper reacting to macro yields &amp; industrial demand.</td></tr>
+          </tbody>
+        </table>`;
+    }
+    document.getElementById("storyNextBtn").textContent = slideIdx >= 2 ? "Done ✓" : "Next Story →";
+  };
+
+  document.getElementById("storyTriggerBtn").addEventListener("click", () => {
+    slideIdx = 0;
+    document.getElementById("weeklyDigestModal").classList.remove("hidden");
+    renderStory();
+  });
+  document.getElementById("closeStoryBtn").addEventListener("click", () => {
+    document.getElementById("weeklyDigestModal").classList.add("hidden");
+  });
+  document.getElementById("storyPrevBtn").addEventListener("click", () => {
+    slideIdx = Math.max(0, slideIdx - 1);
+    renderStory();
+  });
+  document.getElementById("storyNextBtn").addEventListener("click", () => {
+    if (slideIdx >= 2) {
+      document.getElementById("weeklyDigestModal").classList.add("hidden");
+      return;
+    }
+    slideIdx += 1;
+    renderStory();
+  });
+}
+
+function setupSipCalculator() {
+  if (window.__sipBound) return;
+  window.__sipBound = true;
+  const amtEl = document.getElementById("sipAmountInput");
+  const yrsEl = document.getElementById("sipYearsRange");
+  const calc = () => {
+    const p = Math.max(100, Number(amtEl.value || 5000));
+    const y = Math.max(1, Number(yrsEl.value || 5));
+    const r = 0.14 / 12;
+    const n = y * 12;
+    const fv = p * (((Math.pow(1 + r, n) - 1) / r) * (1 + r));
+    document.getElementById("sipYearsLabel").textContent = String(y);
+    document.getElementById("sipSummaryYrs").textContent = String(y);
+    document.getElementById("sipResultVal").textContent = `₹${Math.round(fv).toLocaleString("en-IN")}`;
+  };
+  amtEl.addEventListener("input", calc);
+  yrsEl.addEventListener("input", calc);
+  calc();
+}
+
+function setupFaqAccordion() {
+  if (window.__faqBound) return;
+  window.__faqBound = true;
+  document.querySelectorAll("#faqList .faq-q").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      btn.parentElement.classList.toggle("open");
+    });
+  });
+}
+
 async function bootstrap() {
   try {
     if (state.offlineMode) {
@@ -1263,6 +1551,14 @@ async function bootstrap() {
       state.activeTicker = state.overview.stocks[0].ticker;
     }
     renderNetModeUI();
+    renderLiveMarquee(state.overview.stocks);
+    renderMarketMoodIndex(state.overview.stocks);
+    setupFeatureCarousel(state.overview.stocks);
+    renderMarketSparks(state.overview.stocks);
+    renderTodaysMovers("gainers");
+    setupWeeklyDigestModal(state.overview.stocks);
+    setupSipCalculator();
+    setupFaqAccordion();
     renderTickerStrip();
     await loadStockDetail(state.activeTicker);
   } catch {
@@ -1273,6 +1569,25 @@ async function bootstrap() {
 function bindEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById("seeAllSectorsBtn").addEventListener("click", () => switchTab("financials"));
+
+  document.querySelectorAll("#moversTabChips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll("#moversTabChips .chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      renderTodaysMovers(chip.dataset.mover);
+    });
+  });
+
+  document.querySelectorAll("[data-jump]").forEach((el) => {
+    el.addEventListener("click", () => jumpToAsset(el.dataset.jump));
+  });
+
+  document.getElementById("orbitExploreUsBtn").addEventListener("click", () => {
+    state.finGroup = "US Top 100";
+    switchTab("financials");
   });
 
   document.getElementById("netModeBtn").addEventListener("click", () => {
@@ -1610,7 +1925,7 @@ function bindEvents() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=11").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=12").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B1120" />
+  <meta name="theme-color" content="#FFFFFF" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AI Stock Analysis" />
   <meta name="description" content="AI Stock Analysis — Multi-Market Stock Intelligence (India 50, US 100, Gold, Silver, Copper) with Google Gemma-3 4B &amp; Gemini Live Voice Assistant." />
   <title>AI Stock Analysis</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=11" />
+  <link rel="stylesheet" href="/styles.css?v=12" />
 </head>
 <body>
   <!-- LOGIN OVERLAY WITH ANIMATED AI BOT + LAPTOP -->
@@ -177,6 +177,31 @@
     </div>
   </div>
 
+  <!-- WEEKLY DIGEST STORY MODAL (TICKERTAPE-STYLE) -->
+  <div id="weeklyDigestModal" class="modal-backdrop hidden">
+    <div class="story-modal-box">
+      <div class="story-top-dark">
+        <div class="story-progress-row" id="storyProgressRow">
+          <div class="story-prog-seg active"></div>
+          <div class="story-prog-seg"></div>
+          <div class="story-prog-seg"></div>
+        </div>
+        <div class="modal-head" style="margin-bottom:0;">
+          <div>
+            <span style="font-size:0.68rem;letter-spacing:0.08em;color:#94A3B8;text-transform:uppercase;">AI Stock Analysis · Weekly Digest</span>
+            <div style="font-size:1.05rem;font-weight:800;" id="storyHeaderTitle">01 · Market Snapshot</div>
+          </div>
+          <button type="button" class="icon-btn" id="closeStoryBtn" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border-color:rgba(255,255,255,0.2);">✕</button>
+        </div>
+      </div>
+      <div class="story-body" id="storySlideBody"></div>
+      <div class="story-footer">
+        <button type="button" class="chip" id="storyPrevBtn" style="flex:1;">← Previous</button>
+        <button type="button" class="tt-dark-cta" id="storyNextBtn" style="flex:1.4;padding:9px;">Next Story →</button>
+      </div>
+    </div>
+  </div>
+
   <!-- FULL-SCREEN CHART ZOOM MODAL -->
   <div id="chartZoomModal" class="modal-backdrop hidden">
     <div class="zoom-modal-box">
@@ -209,6 +234,13 @@
   </div>
 
   <div class="app-shell hidden" id="appShell">
+    <!-- Top Live Scrolling Ticker Marquee -->
+    <div class="ticker-marquee-bar" id="liveMarqueeBar" aria-label="Live Market Ticker">
+      <div class="marquee-track" id="liveMarqueeTrack">
+        <span class="mq-item">Loading live India 50 · US 100 · Gold · Silver · Copper feed...</span>
+      </div>
+    </div>
+
     <!-- Top App Header -->
     <header class="top-bar">
       <div class="brand">
@@ -241,6 +273,124 @@
     <main class="main-content">
       <!-- TAB 1: MARKETS & ADVANCED TECHNICALS -->
       <section id="tab-markets" class="tab-panel active">
+        <!-- New Weekly Digest Story Trigger Pill -->
+        <button type="button" class="story-banner-btn" id="storyTriggerBtn">
+          <span class="story-banner-left">
+            <span class="story-pulse-dot"></span>
+            <span>New AI Weekly Digest Available</span>
+          </span>
+          <span>Tap to View →</span>
+        </button>
+
+        <!-- Animated Market Mood Index (MMI) Speedometer Bar -->
+        <div class="mmi-pill-bar" id="mmiGaugeBar">
+          <div class="mmi-left">
+            <svg class="mmi-gauge-svg" viewBox="0 0 48 28" aria-hidden="true">
+              <path d="M 5 24 A 19 19 0 0 1 13 9" fill="none" stroke="#EF4444" stroke-width="5" stroke-linecap="round" />
+              <path d="M 15 8 A 19 19 0 0 1 24 5" fill="none" stroke="#F59E0B" stroke-width="5" />
+              <path d="M 24 5 A 19 19 0 0 1 33 8" fill="none" stroke="#EAB308" stroke-width="5" />
+              <path d="M 35 9 A 19 19 0 0 1 43 24" fill="none" stroke="#10B981" stroke-width="5" stroke-linecap="round" />
+              <g id="mmiNeedle" class="mmi-needle">
+                <line x1="24" y1="24" x2="24" y2="9" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                <circle cx="24" cy="24" r="3" fill="#0F172A" />
+              </g>
+            </svg>
+            <div class="mmi-text" id="mmiText">Market Mood is loading...</div>
+          </div>
+          <span class="mmi-score-badge" id="mmiScoreBadge">--</span>
+        </div>
+
+        <!-- Animated Tickertape-Style Feature Carousel -->
+        <article class="tt-carousel-card" id="ttCarouselCard">
+          <!-- Slide 0: Identify Red Flags + Sweeping Magnifier -->
+          <div class="tt-slide active" data-slide="0">
+            <div class="tt-kicker">AI Portfolio Scanner</div>
+            <h3 class="tt-headline danger">Identify Red Flags &amp; Risk</h3>
+            <div class="redflag-stage" id="redFlagRows">
+              <div class="redflag-row"><span>Reliance Industries Ltd</span><span class="muted">Safe</span></div>
+              <div class="redflag-row flagged"><span>Watchlist Alert Stock</span><span class="flag-badge">▶</span></div>
+              <div class="redflag-row"><span>Tata Consultancy Services</span><span class="muted">Healthy</span></div>
+              <svg class="magnifier-lens" viewBox="0 0 64 64" fill="none">
+                <circle cx="27" cy="27" r="18" fill="rgba(255,255,255,0.48)" stroke="#334155" stroke-width="4.5" />
+                <line x1="40" y1="40" x2="57" y2="57" stroke="#1E293B" stroke-width="6" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Slide 1: Floating Live Price & Mood Alerts -->
+          <div class="tt-slide" data-slide="1">
+            <div class="tt-kicker">Real-Time Signals</div>
+            <h3 class="tt-headline green">Get Live Alerts on Your Investments</h3>
+            <div class="alerts-stage">
+              <div class="phone-notch-card">9:30</div>
+              <div class="alert-pop-card">
+                <div class="alert-pop-bell">🔔</div>
+                <div class="alert-pop-sub" id="carouselAlertSub">Major Price Movement</div>
+                <div class="alert-pop-title" id="carouselAlertTitle">Loading live top gainer...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 2: Diversification Score Rainbow Meter -->
+          <div class="tt-slide" data-slide="2">
+            <div class="tt-kicker">Multi-Market Balance</div>
+            <h3 class="tt-headline blue">Check Diversification Score</h3>
+            <div class="div-stage">
+              <div class="div-labels-top">
+                <span class="div-chip-comm">47 Community</span>
+                <span class="div-chip-you" id="carouselDivYou">Your Score: 82</span>
+              </div>
+              <div class="div-rainbow-bar"></div>
+              <div class="div-axis"><span>Concentrated</span><span>Balanced</span><span>Diversified</span></div>
+            </div>
+          </div>
+
+          <!-- Slide 3: 1-Year Forecast Rising Bars -->
+          <div class="tt-slide" data-slide="3">
+            <div class="tt-kicker">Quantitative Momentum</div>
+            <h3 class="tt-headline green">See 1-Year AI Forecast</h3>
+            <div class="forecast-stage">
+              <span class="f-tag f-tag-cur">Current Value</span>
+              <span class="f-tag f-tag-fut" id="carouselForecastTag">AI Target ↑</span>
+              <div class="f-bar cur"></div>
+              <div class="f-bar b2"></div>
+              <div class="f-bar b3"></div>
+              <div class="f-bar b4"></div>
+              <div class="f-bar target"></div>
+            </div>
+          </div>
+
+          <div class="tt-dots" id="ttDots">
+            <button type="button" class="tt-dot active" data-idx="0" aria-label="Slide 1"></button>
+            <button type="button" class="tt-dot" data-idx="1" aria-label="Slide 2"></button>
+            <button type="button" class="tt-dot" data-idx="2" aria-label="Slide 3"></button>
+            <button type="button" class="tt-dot" data-idx="3" aria-label="Slide 4"></button>
+          </div>
+          <button type="button" class="tt-dark-cta" id="ttCarouselActionBtn">Track Portfolio &amp; Alerts →</button>
+        </article>
+
+        <!-- Market & Sectors Animated SVG Sparklines -->
+        <div class="section-head">
+          <h2>Market &amp; Metals Pulse</h2>
+          <button type="button" class="chip" id="seeAllSectorsBtn">See All →</button>
+        </div>
+        <div class="market-spark-strip" id="marketSparkStrip"></div>
+
+        <!-- Today's Stocks Animated Movers -->
+        <article class="card-block">
+          <div class="section-head" style="margin-bottom:8px;">
+            <h2 style="font-size:1rem;">Today's Stocks</h2>
+            <span class="muted" style="font-size:0.72rem;" id="moversDateTag">Live</span>
+          </div>
+          <div class="chip-row scrollable-chips" id="moversTabChips" style="margin-bottom:6px;">
+            <button type="button" class="chip active" data-mover="gainers">🔥 Gainers</button>
+            <button type="button" class="chip" data-mover="losers">📉 Losers</button>
+            <button type="button" class="chip" data-mover="active">⚡ Most Active</button>
+            <button type="button" class="chip" data-mover="bullish">🎯 AI Bullish</button>
+          </div>
+          <div id="todaysMoversList"></div>
+        </article>
+
         <div class="chip-row scrollable-chips" id="marketGroupChips" aria-label="Market Group Filter">
           <button class="chip active" data-group="All" type="button">🌐 All Markets</button>
           <button class="chip" data-group="India Top 50" type="button">🇮🇳 India Top 50</button>
@@ -359,6 +509,57 @@
             <button type="button" id="runBacktestBtn" class="send-btn" style="padding:8px 14px;border-radius:10px;">Test</button>
           </div>
           <div id="backtestResult" class="bt-result muted">Tap Test to simulate returns vs Buy &amp; Hold.</div>
+        </article>
+
+        <!-- Floating Global US 100 & 24K Gold Showcase -->
+        <article class="orbit-showcase">
+          <div style="font-size:0.74rem;color:#94A3B8;font-weight:700;">INDIA 50 · US TOP 100 · DIGITAL METALS</div>
+          <div style="font-size:1.08rem;font-weight:800;margin-top:3px;">Invest Globally &amp; Track 24K Metals</div>
+          <div class="orbit-icons-row">
+            <div class="orbit-tile t1" data-jump="NVDA"><span>⚡</span><span>NVDA</span></div>
+            <div class="orbit-tile t2" data-jump="AAPL"><span>🍎</span><span>AAPL</span></div>
+            <div class="gold-coin-badge" data-jump="GC=F" title="View Live Gold">24K</div>
+            <div class="orbit-tile t3" data-jump="TSLA"><span>🚗</span><span>TSLA</span></div>
+          </div>
+          <button type="button" class="chip active" id="orbitExploreUsBtn" style="background:#FFFFFF;color:#0F172A;border-color:#FFFFFF;">Explore US Top 100 &amp; Metals →</button>
+        </article>
+
+        <!-- Interactive SIP Compounding Calculator (Video 01:04) -->
+        <article class="card-block">
+          <div class="block-title">🪙 Calculate &amp; Simulate Monthly SIP</div>
+          <div class="pf-row-2" style="margin-bottom:10px;">
+            <div>
+              <div class="sc-m-lbl" style="margin-bottom:4px;">Monthly SIP (₹ / $)</div>
+              <input type="number" id="sipAmountInput" class="search-input pf-in" value="5000" min="100" step="500" />
+            </div>
+            <div>
+              <div class="sc-m-lbl" style="margin-bottom:4px;">Years (<span id="sipYearsLabel">5</span>Y @ 14% CAGR)</div>
+              <input type="range" id="sipYearsRange" min="1" max="20" value="5" style="width:100%;margin-top:8px;" />
+            </div>
+          </div>
+          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px;text-align:center;">
+            <div class="muted" style="font-size:0.74rem;">Estimated Wealth After <strong id="sipSummaryYrs">5</strong> Years</div>
+            <div style="font-size:1.45rem;font-weight:900;color:var(--green);margin-top:4px;" id="sipResultVal">₹4,36,038</div>
+          </div>
+        </article>
+
+        <!-- Interactive FAQ Accordion (Video 00:45 & 01:15) -->
+        <article class="card-block">
+          <div class="block-title">Frequently Asked Questions</div>
+          <div id="faqList">
+            <div class="faq-item">
+              <button type="button" class="faq-q"><span>How does AI Stock Analysis track India 50, US 100 &amp; Gold/Silver?</span><span class="faq-plus">+</span></button>
+              <div class="faq-a">Live bars and RSS catalysts are fetched for 162 assets across NSE Nifty 50, US Top 100, and Precious/Industrial Metals (Gold, Silver, Copper, Crude Oil, Bitcoin), computing SMA20/50, RSI14, MACD, Bollinger Bands, and FinBERT sentiment.</div>
+            </div>
+            <div class="faq-item">
+              <button type="button" class="faq-q"><span>Can the AI Voice Assistant reply in Tamil, Tanglish, or English?</span><span class="faq-plus">+</span></button>
+              <div class="faq-a">Yes! Open the AI Voice tab or tap 🎙 Live Voice. Google Gemini (gemini-3.5-flash-lite) and local Hugging Face Gemma-3 4B auto-detect English, Tamil (தமிழ்), or Tanglish and answer both market questions and general questions.</div>
+            </div>
+            <div class="faq-item">
+              <button type="button" class="faq-q"><span>Does Fullscreen Zoom work on candlesticks &amp; offline?</span><span class="faq-plus">+</span></button>
+              <div class="faq-a">Tap Candles + BB + MACD and hit Fullscreen Zoom to pinch, wheel-zoom, or pan bars. Toggle Online/Offline in the header anytime to switch between live sync and cached local data.</div>
+            </div>
+          </div>
         </article>
       </section>
 
@@ -561,6 +762,6 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>
