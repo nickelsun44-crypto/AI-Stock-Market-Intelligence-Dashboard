@@ -139,20 +139,31 @@ function playBotLaunchAnimation(userName) {
   return new Promise((resolve) => {
     const stage = document.getElementById("botStage");
     const overlay = document.getElementById("authOverlay");
+    const authCard = document.getElementById("authCard");
+    const trainLoader = document.getElementById("trainLoginLoader");
     stage.classList.remove("typing-id", "typing-pass");
     stage.classList.add("bot-clicking");
-    document.getElementById("botCaption").textContent = `AI Bot clicking laptop · Welcome ${userName}!`;
+    document.getElementById("botCaption").textContent = `Clicking laptop · Entering terminal, ${userName}...`;
 
+    // Step 1: Human clicks laptop & dives into screen (~600ms)
     setTimeout(() => {
-      overlay.classList.add("launching");
+      authCard.classList.add("hidden");
+      trainLoader.classList.remove("hidden");
+
+      // Step 2: Express train passes inside -> outside mountain tunnel (~1000ms)
       setTimeout(() => {
-        overlay.classList.add("hidden");
-        overlay.classList.remove("launching");
-        stage.classList.remove("bot-clicking");
-        document.getElementById("appShell").classList.remove("hidden");
-        resolve();
-      }, 420);
-    }, 950);
+        overlay.classList.add("launching");
+        setTimeout(() => {
+          overlay.classList.add("hidden");
+          overlay.classList.remove("launching");
+          trainLoader.classList.add("hidden");
+          authCard.classList.remove("hidden");
+          stage.classList.remove("bot-clicking");
+          document.getElementById("appShell").classList.remove("hidden");
+          resolve();
+        }, 280);
+      }, 1020);
+    }, 620);
   });
 }
 
@@ -195,7 +206,7 @@ function bindAuthEvents() {
     modeLoginBtn.classList.add("active");
     modeRegBtn.classList.remove("active");
     nameInp.classList.add("hidden");
-    submitBtn.textContent = "Sign In & Open App";
+    submitBtn.textContent = "Sign In";
     errEl.classList.add("hidden");
   });
 
@@ -204,22 +215,16 @@ function bindAuthEvents() {
     modeRegBtn.classList.add("active");
     modeLoginBtn.classList.remove("active");
     nameInp.classList.remove("hidden");
-    submitBtn.textContent = "Create Account & Launch";
+    submitBtn.textContent = "Create Account";
     errEl.classList.add("hidden");
   });
 
-  idInp.addEventListener("focus", () => updateBotTypingState("typing-id", "AI Bot reading your Login ID..."));
-  nameInp.addEventListener("focus", () => updateBotTypingState("typing-id", "AI Bot setting up your profile..."));
+  idInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Reading your Login ID..."));
+  nameInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Setting up your trader profile..."));
   passInp.addEventListener("focus", () => updateBotTypingState("typing-pass", "Privacy Shield ON while typing password"));
   [idInp, passInp, nameInp].forEach((el) =>
-    el.addEventListener("blur", () => updateBotTypingState("", "AI Bot ready at terminal — Sign in to launch"))
+    el.addEventListener("blur", () => updateBotTypingState("", "Ready to trade — Sign in to enter dashboard"))
   );
-
-  document.getElementById("fillDemoBtn").addEventListener("click", () => {
-    idInp.value = "demo@aistock.in";
-    passInp.value = "stock123";
-    updateBotTypingState("typing-id", "Demo credentials ready — tap Sign In!");
-  });
 
   document.getElementById("authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -259,7 +264,7 @@ function bindAuthEvents() {
     state.socialProvider = provider;
     const modal = document.getElementById("socialModal");
     document.getElementById("socialModalTitle").textContent =
-      provider === "google" ? "Sign in with Google (Gmail)" : "Continue with Facebook";
+      provider === "google" ? "Sign in with Google" : "Continue with Facebook";
     document.getElementById("socialEmailInput").placeholder =
       provider === "google" ? "yourname@gmail.com" : "facebook.email@example.com";
     modal.classList.remove("hidden");
@@ -2108,8 +2113,14 @@ function bindEvents() {
 }
 
 if ("serviceWorker" in navigator) {
+  let refreshingSw = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (refreshingSw) return;
+    refreshingSw = true;
+    window.location.reload();
+  });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=16").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=17").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

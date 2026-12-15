@@ -976,17 +976,23 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
+}
+
+.hero-top > div:first-child {
+  min-width: 0;
+  flex: 1;
 }
 
 .hero-ticker-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .hero-ticker {
-  font-size: 1.25rem;
+  font-size: 1.18rem;
   font-weight: 800;
   color: var(--text);
 }
@@ -997,10 +1003,13 @@ html, body {
   margin-top: 2px;
 }
 
-.hero-price-col { text-align: right; }
+.hero-price-col {
+  text-align: right;
+  flex-shrink: 0;
+}
 
 .hero-price {
-  font-size: 1.4rem;
+  font-size: 1.32rem;
   font-weight: 800;
   color: var(--text);
 }
@@ -1732,7 +1741,7 @@ html, body {
 .alert-medium { border-left: 3px solid var(--cyan); padding-left: 8px; }
 .alert-warn { border-left: 3px solid var(--red); padding-left: 8px; }
 
-/* Animated AI Bot + Laptop Login Screen (Clean White Theme) */
+/* Animated Human + Stock Dashboard Backdrop + Train Mountain Tunnel Login */
 .auth-overlay {
   position: fixed;
   inset: 0;
@@ -1742,24 +1751,133 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 18px;
-  overflow-y: auto;
-  transition: opacity 0.45s ease, transform 0.45s ease;
+  overflow: hidden;
+  transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 .auth-overlay.launching {
   opacity: 0;
-  transform: scale(1.06);
+  transform: scale(1.04);
   pointer-events: none;
 }
 
+.auth-market-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.bg-chart-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bg-trend-line {
+  stroke-dasharray: 1600;
+  stroke-dashoffset: 1600;
+  animation: drawBgChart 4s ease-out forwards;
+}
+
+@keyframes drawBgChart {
+  to { stroke-dashoffset: 0; }
+}
+
+.bg-float-widget {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.bg-float-widget.w1 { top: 8%; left: 6%; animation: floatTile 3.6s ease-in-out infinite; }
+.bg-float-widget.w2 { top: 14%; right: 6%; animation: floatTile 4s ease-in-out 0.5s infinite; }
+.bg-float-widget.w3 { bottom: 10%; left: 7%; animation: floatTile 3.8s ease-in-out 0.9s infinite; }
+.bg-float-widget.w4 { bottom: 12%; right: 7%; animation: floatTile 4.2s ease-in-out 0.3s infinite; }
+
 .auth-card {
+  position: relative;
+  z-index: 2;
   width: 100%;
   max-width: 410px;
-  background: #FFFFFF;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-radius: 22px;
   padding: 18px 18px 20px 18px;
-  box-shadow: 0 20px 55px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 22px 60px rgba(15, 23, 42, 0.14);
+}
+
+.human-character {
+  transform-origin: 130px 112px;
+  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.45s ease;
+}
+
+.bot-stage.bot-clicking .human-character {
+  animation: humanDiveLaptop 0.85s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes humanDiveLaptop {
+  0% { transform: translateY(0) scale(1); opacity: 1; }
+  30% { transform: translateY(3px) scale(0.96); opacity: 1; }
+  100% { transform: translateY(42px) scale(0.14); opacity: 0; }
+}
+
+.bot-stage.bot-clicking .laptop-screen-glow {
+  stroke: #10B981;
+  filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.75));
+}
+
+/* 1-Second Mountain Tunnel Train Loader */
+.train-loader-card {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 390px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 22px 20px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.16);
+  animation: fadeInUp 0.25s ease-out;
+}
+
+.train-scene-svg {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  display: block;
+  margin: 0 auto 8px auto;
+}
+
+.train-runner {
+  animation: trainThroughMountain 1s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+@keyframes trainThroughMountain {
+  0% { transform: translateX(-105px); }
+  100% { transform: translateX(315px); }
+}
+
+.train-loader-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.train-loader-sub {
+  font-size: 0.78rem;
+  color: var(--cyan);
+  font-weight: 700;
+  margin-top: 3px;
 }
 
 .bot-stage {
@@ -1865,14 +1983,31 @@ html, body {
 
 .auth-submit-btn {
   width: 100%;
-  background: var(--cta-dark);
+  background: linear-gradient(90deg, #0F172A 0%, #1D4ED8 50%, #059669 100%);
+  background-size: 200% auto;
   color: #FFFFFF;
   border: none;
   border-radius: 12px;
   padding: 12px;
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-weight: 800;
   cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.glow-btn {
+  box-shadow: 0 0 18px rgba(14, 165, 233, 0.45), 0 8px 22px rgba(29, 78, 216, 0.25);
+  animation: btnGlowPulse 2.4s ease-in-out infinite;
+}
+
+.glow-btn:hover {
+  background-position: right center;
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.65), 0 10px 26px rgba(29, 78, 216, 0.35);
+}
+
+@keyframes btnGlowPulse {
+  0%, 100% { box-shadow: 0 0 16px rgba(14, 165, 233, 0.42), 0 6px 18px rgba(29, 78, 216, 0.22); }
+  50% { box-shadow: 0 0 28px rgba(16, 185, 129, 0.65), 0 8px 24px rgba(14, 165, 233, 0.38); }
 }
 
 .auth-submit-btn:active { transform: scale(0.98); }
@@ -2252,6 +2387,9 @@ html, body {
   .device-pill {
     display: none;
   }
+  .hero-ticker { font-size: 1.08rem; }
+  .hero-price { font-size: 1.2rem; }
+  .bg-float-widget { font-size: 0.68rem; padding: 5px 8px; }
 }
 
 /* Laptop / Desktop Landscape Mode (>= 920px) */
