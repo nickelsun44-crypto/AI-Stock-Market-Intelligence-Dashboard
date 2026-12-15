@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=19" />
+  <link rel="stylesheet" href="/styles.css?v=20" />
 </head>
 <body>
   <!-- LOGIN OVERLAY WITH STOCK DASHBOARD BACKDROP + HUMAN CHARACTER + TRAIN TUNNEL -->
@@ -49,98 +49,63 @@
       <div class="bg-float-widget w4">🇮🇳 RELIANCE <span class="pos">₹1,398</span></div>
     </div>
 
-    <!-- ANIME GIRL TOUCHING STOCK MARKET LINE INTRO -> REVEALS LOGIN PAGE -->
+    <!-- HOYOVERSE-STYLE 3D CGI CELESTIAL INTRO -> TOUCHING STOCK LINE REVEALS LOGIN -->
     <div id="girlIntroOverlay" class="girl-intro-stage hidden">
-      <canvas id="introFxCanvas" class="intro-fx-canvas"></canvas>
-      <button type="button" class="intro-skip-btn" id="skipIntroBtn">Skip →</button>
+      <div class="cine-viewport" id="cineViewport">
+        <!-- Shot 1: Interstellar Space Train -->
+        <img src="/images/celestial-train.jpg" alt="Interstellar Space Express" class="cine-shot cine-shot-train active" id="cineShot1" />
+        <!-- Shot 2: Slow-Motion Hand Touch / High-Five -->
+        <img src="/images/celestial-highfive.jpg" alt="Celestial Hand Touch" class="cine-shot cine-shot-touch" id="cineShot2" />
+        <!-- Shot 3: Pink-Haired Anime Elf Goddess Reaching for Market Line -->
+        <img src="/images/celestial-goddess.jpg" alt="Celestial Elf Goddess" class="cine-shot cine-shot-goddess" id="cineShot3" />
 
-      <div class="girl-scene-wrap">
-        <!-- Cosmic Starburst + Stock Market Line SVG -->
-        <svg class="girl-stage-svg" viewBox="0 0 380 280" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <!-- Dynamic Volumetric Bloom + Anamorphic Lens Flare + Rainbow God Rays -->
+        <div class="cine-anamorphic-flare" id="cineAnamorphicFlare"></div>
+        <div class="cine-god-rays"></div>
+        <canvas id="introFxCanvas" class="intro-fx-canvas"></canvas>
+
+        <!-- Glowing Stock Market Trend Line & Candlesticks Aligned to Goddess Star Spark -->
+        <svg class="cine-market-overlay hidden" id="cineMarketOverlay" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
-            <linearGradient id="ribbonGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#F472B6" stop-opacity="0.1" />
-              <stop offset="45%" stop-color="#C084FC" stop-opacity="0.9" />
-              <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.95" />
+            <linearGradient id="cineLineGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#38BDF8" />
+              <stop offset="50%" stop-color="#F472B6" />
+              <stop offset="100%" stop-color="#FDE047" />
             </linearGradient>
-            <linearGradient id="ribbonGrad2" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.2" />
-              <stop offset="50%" stop-color="#F472B6" stop-opacity="0.85" />
-              <stop offset="100%" stop-color="#34D399" stop-opacity="0.95" />
-            </linearGradient>
-            <radialGradient id="touchStarGlow" cx="50%" cy="50%" r="50%">
+            <radialGradient id="cineTouchGlow" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
-              <stop offset="35%" stop-color="#F472B6" stop-opacity="0.85" />
-              <stop offset="70%" stop-color="#38BDF8" stop-opacity="0.4" />
+              <stop offset="35%" stop-color="#F472B6" stop-opacity="0.9" />
+              <stop offset="75%" stop-color="#38BDF8" stop-opacity="0.45" />
               <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
             </radialGradient>
-            <linearGradient id="girlHair" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#FCE7F3" />
-              <stop offset="55%" stop-color="#F9A8D4" />
-              <stop offset="100%" stop-color="#EC4899" />
-            </linearGradient>
           </defs>
-
-          <!-- Background Rainbow Aura Ribbons (Honkai-style swirl) -->
-          <path class="intro-ribbon r1" d="M 10 230 Q 120 140 205 165 T 368 95" fill="none" stroke="url(#ribbonGrad1)" stroke-width="6" stroke-linecap="round" />
-          <path class="intro-ribbon r2" d="M 20 250 Q 140 190 235 140 T 370 120" fill="none" stroke="url(#ribbonGrad2)" stroke-width="4" stroke-linecap="round" />
-
-          <!-- Glowing Stock Market Line & Candlesticks on Right -->
-          <g class="intro-market-line-group">
-            <rect x="218" y="168" width="10" height="36" rx="2.5" fill="#10B981" opacity="0.82" />
-            <rect x="236" y="154" width="10" height="44" rx="2.5" fill="#34D399" opacity="0.88" />
-            <rect x="254" y="162" width="10" height="32" rx="2.5" fill="#F43F5E" opacity="0.72" />
-            <rect x="272" y="136" width="10" height="54" rx="2.5" fill="#10B981" opacity="0.92" />
-            <rect x="290" y="114" width="10" height="62" rx="2.5" fill="#0EA5E9" opacity="0.9" />
-            <path class="intro-stock-line" d="M 195 198 L 224 166 L 242 152 L 260 165 L 278 134 L 296 112 L 348 82" fill="none" stroke="#0EA5E9" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Subtle Holographic Candlesticks -->
+          <g opacity="0.82">
+            <rect x="360" y="218" width="10" height="36" rx="2.5" fill="#34D399" />
+            <rect x="382" y="198" width="10" height="44" rx="2.5" fill="#38BDF8" />
+            <rect x="404" y="206" width="10" height="30" rx="2.5" fill="#F472B6" />
+            <rect x="426" y="176" width="10" height="52" rx="2.5" fill="#34D399" />
+            <rect x="448" y="152" width="10" height="58" rx="2.5" fill="#38BDF8" />
+            <rect x="470" y="132" width="10" height="62" rx="2.5" fill="#FDE047" />
           </g>
-
-          <!-- Girl Character (Pink Hair + Crystal Laurel Halo + Reaching Hand) -->
-          <g class="anime-girl-body" id="animeGirlSvg">
-            <!-- Flowing Pink Back Hair & Cape -->
-            <path class="girl-hair-flow" d="M 88 86 C 55 128, 42 195, 62 248 C 92 225, 118 232, 136 248 C 148 190, 140 125, 126 86 Z" fill="url(#girlHair)" />
-            <!-- Crystal Star Halo -->
-            <g class="girl-halo">
-              <circle cx="110" cy="70" r="36" fill="none" stroke="#C4B5FD" stroke-width="2" stroke-dasharray="6 4" />
-              <path d="M 76 58 Q 68 38 86 30 M 144 58 Q 152 38 134 30" fill="none" stroke="#E0E7FF" stroke-width="2.5" stroke-linecap="round" />
-              <circle cx="76" cy="44" r="3.5" fill="#F9A8D4" />
-              <circle cx="144" cy="44" r="3.5" fill="#38BDF8" />
-            </g>
-            <!-- Head & Hair Bangs -->
-            <ellipse cx="112" cy="78" rx="20" ry="22" fill="#FFF1EB" />
-            <path d="M 90 74 C 90 48, 134 48, 134 74 C 127 63, 116 61, 108 66 C 100 62, 93 66, 90 74 Z" fill="url(#girlHair)" />
-            <!-- Rose Hair Ornament -->
-            <circle cx="94" cy="60" r="5.5" fill="#F472B6" stroke="#FFFFFF" stroke-width="1.5" />
-            <!-- Anime Starlight Eyes -->
-            <ellipse cx="106" cy="79" rx="3.2" ry="4.2" fill="#7C3AED" />
-            <ellipse cx="122" cy="79" rx="3.2" ry="4.2" fill="#7C3AED" />
-            <circle cx="107" cy="77.5" r="1.3" fill="#FFFFFF" />
-            <circle cx="123" cy="77.5" r="1.3" fill="#FFFFFF" />
-            <path d="M 109 88 Q 114 91 119 88" fill="none" stroke="#E11D48" stroke-width="1.5" stroke-linecap="round" />
-
-            <!-- Dress / Torso -->
-            <path d="M 94 102 L 130 102 L 146 210 L 82 210 Z" fill="#F8FAFC" stroke="#C4B5FD" stroke-width="1.8" />
-            <path d="M 102 104 L 114 134 L 126 104" fill="#DDD6FE" />
-
-            <!-- Animated Reaching Arm & Hand Touching Stock Market Line Point (242, 152) -->
-            <g class="girl-reach-arm" id="girlReachArm">
-              <path d="M 126 116 Q 178 136 226 149" fill="none" stroke="#FFF1EB" stroke-width="8" stroke-linecap="round" />
-              <path d="M 124 114 Q 162 128 192 142" fill="none" stroke="#E0E7FF" stroke-width="11" stroke-linecap="round" />
-              <!-- Hand + Extended Fingertip -->
-              <circle cx="229" cy="150" r="5" fill="#FFF1EB" />
-              <line x1="231" y1="150" x2="241" y2="152" stroke="#FFF1EB" stroke-width="3.6" stroke-linecap="round" />
-            </g>
-          </g>
-
-          <!-- Touch Starburst Flash Right on the Stock Line Node (242, 152) -->
-          <g class="touch-flash-group" id="touchNodePulse">
-            <circle cx="242" cy="152" r="36" fill="url(#touchStarGlow)" />
-            <circle cx="242" cy="152" r="18" fill="none" stroke="#F472B6" stroke-width="2.5" class="touch-ring-1" />
-            <circle cx="242" cy="152" r="28" fill="none" stroke="#38BDF8" stroke-width="2" class="touch-ring-2" />
+          <!-- Glowing Stock Trend Line Crossing Goddess's Star Touch Point (496, 126) -->
+          <path class="cine-stock-path" d="M 335 256 L 365 216 L 387 195 L 409 210 L 431 174 L 453 150 L 496 126 L 560 88 L 615 62" fill="none" stroke="url(#cineLineGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Starlight Touch Explosion at (496, 126) -->
+          <g class="cine-touch-node" id="cineTouchNode">
+            <circle cx="496" cy="126" r="46" fill="url(#cineTouchGlow)" />
+            <circle cx="496" cy="126" r="22" fill="none" stroke="#F472B6" stroke-width="2.5" class="cine-ring-1" />
+            <circle cx="496" cy="126" r="36" fill="none" stroke="#38BDF8" stroke-width="2" class="cine-ring-2" />
           </g>
         </svg>
 
-        <div class="girl-intro-caption" id="girlIntroCaption">Touching the Market Line to open AI Stock Analysis...</div>
+        <!-- Blinding White/Iridescent Prism Flash right before Login Card appears -->
+        <div class="cine-whiteout-flash" id="cineWhiteFlash"></div>
+
+        <button type="button" class="intro-skip-btn" id="skipIntroBtn">Skip →</button>
+        <div class="cine-hud-bar">
+          <span class="cine-badge">✦ CELESTIAL MARKET OPENING</span>
+          <div class="girl-intro-caption" id="girlIntroCaption">Interstellar Express arriving...</div>
+        </div>
       </div>
     </div>
 
@@ -967,6 +932,6 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/app.js?v=19"></script>
+  <script src="/app.js?v=20"></script>
 </body>
 </html>

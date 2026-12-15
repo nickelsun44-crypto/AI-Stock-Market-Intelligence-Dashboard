@@ -171,48 +171,57 @@ function playGirlLineTouchIntro() {
   const introEl = document.getElementById("girlIntroOverlay");
   const authCard = document.getElementById("authCard");
   const canvas = document.getElementById("introFxCanvas");
+  const s1 = document.getElementById("cineShot1");
+  const s2 = document.getElementById("cineShot2");
+  const s3 = document.getElementById("cineShot3");
+  const flare = document.getElementById("cineAnamorphicFlare");
+  const marketSvg = document.getElementById("cineMarketOverlay");
+  const flashEl = document.getElementById("cineWhiteFlash");
   const captionEl = document.getElementById("girlIntroCaption");
   if (!introEl || !authCard) return;
 
-  clearTimeout(window.__introTimer1);
-  clearTimeout(window.__introTimer2);
+  (window.__introTimers || []).forEach(clearTimeout);
+  window.__introTimers = [];
   cancelAnimationFrame(window.__introRaf);
 
-  // Restart CSS animations cleanly on replay
-  const svgWrap = introEl.querySelector(".girl-scene-wrap");
-  if (svgWrap) {
-    const clone = svgWrap.cloneNode(true);
-    svgWrap.parentNode.replaceChild(clone, svgWrap);
-  }
-  const freshCaption = document.getElementById("girlIntroCaption");
-  if (freshCaption) freshCaption.textContent = "Reaching for the Market Trend Line...";
+  // Reset all 3 cinematic shots
+  [s1, s2, s3].forEach((el) => el && el.classList.remove("active"));
+  if (s1) s1.classList.add("active");
+  if (flare) flare.classList.remove("burst");
+  if (marketSvg) marketSvg.classList.add("hidden");
+  if (flashEl) flashEl.classList.remove("active");
+  if (captionEl) captionEl.textContent = "Interstellar Express streaking through cosmos...";
 
   authCard.classList.add("hidden");
   authCard.classList.remove("login-bloom");
   introEl.classList.remove("hidden");
 
-  // Cosmic rainbow sparkle particles on canvas
-  const particles = Array.from({ length: 46 }, () => ({
-    x: Math.random() * 480,
-    y: Math.random() * 340,
-    r: 1 + Math.random() * 2.4,
-    vx: (Math.random() - 0.5) * 0.6,
-    vy: -0.3 - Math.random() * 0.7,
+  // Celestial stardust & aurora particle system
+  const particles = Array.from({ length: 58 }, () => ({
+    x: Math.random() * 720,
+    y: Math.random() * 400,
+    r: 1 + Math.random() * 2.5,
+    vx: 0.4 + Math.random() * 0.9,
+    vy: -0.3 - Math.random() * 0.8,
     hue: [325, 270, 198, 45][Math.floor(Math.random() * 4)],
     burst: false
   }));
 
-  const spawnTouchBurst = () => {
-    for (let i = 0; i < 36; i++) {
-      const ang = (Math.PI * 2 * i) / 36;
-      const spd = 1.6 + Math.random() * 3.4;
+  const spawnStarburst = (cxRatio, cyRatio) => {
+    const w = canvas ? canvas.width : 640;
+    const h = canvas ? canvas.height : 360;
+    const cx = w * cxRatio;
+    const cy = h * cyRatio;
+    for (let i = 0; i < 48; i++) {
+      const ang = (Math.PI * 2 * i) / 48;
+      const spd = 1.8 + Math.random() * 4.2;
       particles.push({
-        x: 300,
-        y: 165,
-        r: 1.5 + Math.random() * 3,
+        x: cx,
+        y: cy,
+        r: 1.5 + Math.random() * 3.2,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        hue: [325, 195, 45, 155][i % 4],
+        hue: [325, 195, 45, 275][i % 4],
         burst: true
       });
     }
@@ -221,17 +230,20 @@ function playGirlLineTouchIntro() {
   if (canvas) {
     const ctx = canvas.getContext("2d");
     const rect = introEl.getBoundingClientRect();
-    canvas.width = Math.max(320, rect.width || 420);
-    canvas.height = Math.max(240, rect.height || 320);
+    canvas.width = Math.max(360, rect.width || 640);
+    canvas.height = Math.max(220, rect.height || 360);
     const drawFx = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
-        if (!p.burst && p.y < 0) p.y = canvas.height;
+        if (!p.burst) {
+          if (p.x > canvas.width) p.x = 0;
+          if (p.y < 0) p.y = canvas.height;
+        }
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `hsla(${p.hue}, 90%, 66%, 0.75)`;
+        ctx.fillStyle = `hsla(${p.hue}, 95%, 72%, 0.85)`;
         ctx.fill();
       }
       window.__introRaf = requestAnimationFrame(drawFx);
@@ -240,21 +252,48 @@ function playGirlLineTouchIntro() {
   }
 
   const revealLogin = () => {
-    clearTimeout(window.__introTimer1);
-    clearTimeout(window.__introTimer2);
+    (window.__introTimers || []).forEach(clearTimeout);
+    window.__introTimers = [];
     cancelAnimationFrame(window.__introRaf);
     introEl.classList.add("hidden");
     authCard.classList.remove("hidden");
     authCard.classList.add("login-bloom");
   };
 
-  window.__introTimer1 = setTimeout(() => {
-    spawnTouchBurst();
-    const cap = document.getElementById("girlIntroCaption");
-    if (cap) cap.textContent = "✨ Market Line Touched — Opening Sign In!";
-  }, 1300);
+  // Shot 2 (~0.95s): Intimate Slow-Motion Hand Touch / High-Five + Anamorphic Flare
+  window.__introTimers.push(setTimeout(() => {
+    if (s1) s1.classList.remove("active");
+    if (s2) s2.classList.add("active");
+    if (flare) flare.classList.add("burst");
+    spawnStarburst(0.5, 0.5);
+    if (captionEl) captionEl.textContent = "Celestial Encounter — Starlight Spark!";
+  }, 950));
 
-  window.__introTimer2 = setTimeout(revealLogin, 2250);
+  // Shot 3 (~1.9s): Pink-Haired Elf Goddess Reaching for Glowing Stock Market Line
+  window.__introTimers.push(setTimeout(() => {
+    if (s2) s2.classList.remove("active");
+    if (s3) s3.classList.add("active");
+    if (flare) {
+      flare.classList.remove("burst");
+      void flare.offsetWidth;
+    }
+    if (marketSvg) marketSvg.classList.remove("hidden");
+    if (captionEl) captionEl.textContent = "Goddess touching the Stock Market Line...";
+  }, 1900));
+
+  // Touch Explosion (~2.45s): Starburst right on Stock Line Touch Point (77%, 35%)
+  window.__introTimers.push(setTimeout(() => {
+    if (flare) flare.classList.add("burst");
+    spawnStarburst(0.77, 0.35);
+    if (captionEl) captionEl.textContent = "✨ Market Line Touched — Opening Sign In!";
+  }, 2450));
+
+  // Whiteout Light Bloom (~3.05s) -> Login Card Reveals (~3.35s)
+  window.__introTimers.push(setTimeout(() => {
+    if (flashEl) flashEl.classList.add("active");
+  }, 3020));
+
+  window.__introTimers.push(setTimeout(revealLogin, 3380));
 
   const skipBtn = document.getElementById("skipIntroBtn");
   if (skipBtn) skipBtn.onclick = revealLogin;
@@ -2217,7 +2256,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=19").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=20").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
