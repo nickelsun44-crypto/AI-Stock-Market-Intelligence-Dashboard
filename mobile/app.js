@@ -1314,7 +1314,9 @@ function setupFeatureCarousel(stocks) {
   const topG = [...stocks].sort((a, b) => b.daily_return_pct - a.daily_return_pct)[0];
   if (topG) {
     document.getElementById("carouselAlertTitle").textContent = `${topG.ticker.replace(".NS", "")} surges ${fmtSigned(topG.daily_return_pct)}`;
-    document.getElementById("carouselForecastTag").textContent = `${topG.ticker.replace(".NS", "")} ${fmtSigned(topG.period_return_pct)} ↑`;
+  }
+  if (healthy) {
+    document.getElementById("carouselForecastTag").textContent = `${healthy.ticker.replace(".NS", "")} ${fmtSigned(healthy.period_return_pct)} ↑`;
   }
 
   const showSlide = (idx) => {
