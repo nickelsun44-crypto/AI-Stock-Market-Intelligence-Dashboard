@@ -22,6 +22,7 @@ import mimetypes
 import os
 import socket
 import threading
+import time
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,7 +32,14 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from hf_assistant import HuggingFaceStockAssistant
 from portfolio_store import UserPortfolioStore, run_strategy_backtest, scan_smart_alerts
-from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, fast_incremental_refresh, run_pipeline
+from stock_ai_pipeline import (
+    MARKET_CSV_PATH,
+    SENTIMENT_CSV_PATH,
+    ensure_today_dataset,
+    fast_incremental_refresh,
+    latest_trading_date,
+    run_pipeline,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 MOBILE_DIR = BASE_DIR / "mobile"
@@ -68,6 +76,8 @@ class DataStore:
         self.sentiment_rows: List[Dict[str, Any]] = []
         self.sectors: List[str] = []
         self.last_loaded: str = ""
+        self.latest_market_date: str = ""
+        self.daily_llm_brief: Dict[str, Any] = {}
         self.reload()
 
     @staticmethod
@@ -105,18 +115,22 @@ class DataStore:
 
     def reload(self) -> None:
         with self._lock:
+            ensure_today_dataset(market=os.getenv("STOCK_MARKET", "all"))
             if not MARKET_CSV_PATH.exists() or not SENTIMENT_CSV_PATH.exists():
                 run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "all"))
 
             by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             sectors_set = set()
             groups_set = set()
+            max_bar_date = ""
             with MARKET_CSV_PATH.open("r", encoding="utf-8", newline="") as handle:
                 for row in csv.DictReader(handle):
                     item = self._parse_market_row(row)
                     by_ticker.setdefault(item["ticker"], []).append(item)
                     sectors_set.add(item["sector"])
                     groups_set.add(item["market_group"])
+                    if item["date"] > max_bar_date:
+                        max_bar_date = item["date"]
 
             for ticker in by_ticker:
                 by_ticker[ticker].sort(key=lambda r: r["date"])
@@ -131,7 +145,16 @@ class DataStore:
             self.sentiment_rows = sent_rows
             self.sectors = sorted(sectors_set)
             self.market_groups = sorted(groups_set)
+            self.latest_market_date = max_bar_date or latest_trading_date().isoformat()
             self.last_loaded = dt.datetime.now().isoformat(timespec="seconds")
+
+    def touch_synced(self) -> None:
+        with self._lock:
+            self.last_loaded = dt.datetime.now().isoformat(timespec="seconds")
+
+    def set_daily_brief(self, brief: Dict[str, Any]) -> None:
+        with self._lock:
+            self.daily_llm_brief = brief
 
     def latest_by_ticker(self) -> Dict[str, Dict[str, Any]]:
         with self._lock:
@@ -203,6 +226,9 @@ class DataStore:
                 "sectors": self.sectors,
                 "market_groups": self.market_groups,
                 "last_loaded": self.last_loaded,
+                "latest_market_date": self.latest_market_date,
+                "server_time_iso": dt.datetime.now().isoformat(timespec="seconds"),
+                "daily_llm_brief": self.daily_llm_brief,
                 "count": len(tickers_summary),
                 "stocks": tickers_summary,
             }
@@ -371,12 +397,80 @@ class DataStore:
                 "market_rows": total_market_rows,
                 "sentiment_rows": len(self.sentiment_rows),
                 "last_loaded": self.last_loaded,
+                "latest_market_date": self.latest_market_date,
+                "server_time_iso": dt.datetime.now().isoformat(timespec="seconds"),
             }
 
 
 DATA_STORE = DataStore()
 AI_ASSISTANT = HuggingFaceStockAssistant()
 PORTFOLIO_STORE = UserPortfolioStore()
+
+
+def refresh_daily_hf_brief(force: bool = False) -> None:
+    """Generates today's day-to-day Hugging Face / Gemini market update briefing."""
+    cur_brief = DATA_STORE.daily_llm_brief
+    today_d = DATA_STORE.latest_market_date or latest_trading_date().isoformat()
+    if not force and cur_brief.get("market_date") == today_d and cur_brief.get("summary"):
+        return
+
+    overview = DATA_STORE.get_overview()["stocks"]
+    sent_rows = DATA_STORE.get_sentiment_snapshot()
+    if not overview:
+        return
+
+    top_g = max(overview, key=lambda x: x["daily_return_pct"])
+    top_l = min(overview, key=lambda x: x["daily_return_pct"])
+    gold = next((x for x in overview if x["ticker"] == "GC=F"), overview[0])
+    rel = next((x for x in overview if x["ticker"] == "RELIANCE.NS"), overview[0])
+    bull_cnt = sum(1 for x in overview if x["trend_signal"] == "Bullish")
+
+    prompt = (
+        f"Give a crisp 3-bullet Daily Market Update for {today_d}: "
+        f"mention overall bullish breadth ({bull_cnt}/{len(overview)}), top gainer {top_g['ticker']} ({top_g['daily_return_pct']:+.2f}%), "
+        f"top laggard {top_l['ticker']} ({top_l['daily_return_pct']:+.2f}%), "
+        f"{rel['ticker']}, and Gold {gold['ticker']} ({gold['daily_return_pct']:+.2f}%)."
+    )
+    try:
+        # Prefer Hugging Face Gemma-3 / Gemini live brief without blocking UI startup
+        res = AI_ASSISTANT.ask(
+            question=prompt,
+            overview_stocks=overview,
+            sentiment_rows=sent_rows,
+            focus_ticker=rel["ticker"],
+        )
+        DATA_STORE.set_daily_brief(
+            {
+                "market_date": today_d,
+                "updated_at": dt.datetime.now().isoformat(timespec="seconds"),
+                "engine": res.get("engine", "huggingface-gemma3"),
+                "summary": res.get("answer", ""),
+            }
+        )
+    except Exception:
+        pass
+
+
+def _daily_auto_sync_loop() -> None:
+    """Keeps dataset synced with calendar date & refreshes Hugging Face daily briefing."""
+    AI_ASSISTANT.warmup()
+    refresh_daily_hf_brief(force=True)
+    last_fast_sync = time.time()
+    while True:
+        time.sleep(300)
+        try:
+            target_d = latest_trading_date().isoformat()
+            if DATA_STORE.latest_market_date < target_d:
+                DATA_STORE.reload()
+                refresh_daily_hf_brief(force=True)
+                last_fast_sync = time.time()
+            elif time.time() - last_fast_sync >= 1800:
+                fast_incremental_refresh(focus_ticker=None, market=os.getenv("STOCK_MARKET", "all"), include_rss=True)
+                DATA_STORE.touch_synced()
+                refresh_daily_hf_brief(force=True)
+                last_fast_sync = time.time()
+        except Exception:
+            pass
 
 
 class MobilePWAHandler(BaseHTTPRequestHandler):
@@ -598,6 +692,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 market=os.getenv("STOCK_MARKET", "all"),
                 include_rss=include_rss,
             )
+            if fast_info.get("rolled_to_today"):
+                DATA_STORE.reload()
+            else:
+                DATA_STORE.touch_synced()
+            threading.Thread(target=refresh_daily_hf_brief, kwargs={"force": True}, daemon=True).start()
             self._send_json({"refreshed": True, "mode": "fast-live", **fast_info, **DATA_STORE.health()})
             return
 
@@ -718,7 +817,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
-    threading.Thread(target=AI_ASSISTANT.warmup, daemon=True).start()
+    threading.Thread(target=_daily_auto_sync_loop, daemon=True).start()
     lan_ip = get_lan_ip()
     print("=" * 68)
     print("  AI Stock Analysis (India 50 · US 100 · Metals · Gemma-3 / Gemini) Running")

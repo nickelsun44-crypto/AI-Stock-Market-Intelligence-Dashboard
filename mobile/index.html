@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=13" />
 </head>
 <body>
   <!-- LOGIN OVERLAY WITH ANIMATED AI BOT + LAPTOP -->
@@ -244,6 +244,7 @@
     <!-- Top App Header -->
     <header class="top-bar">
       <div class="brand">
+        <button type="button" class="back-arrow-btn" id="topBackBtn" title="Back to previous menu (Backspace)" aria-label="Go Back">←</button>
         <!-- Candlestick Stock Market SVG Logo -->
         <svg class="brand-icon" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-label="AI Stock Analysis Logo">
           <rect x="1" y="1" width="38" height="38" rx="10" fill="#0F172A" stroke="#38BDF8" stroke-width="1.5"/>
@@ -257,14 +258,25 @@
           <rect x="30.5" y="9.5" width="5" height="8.5" rx="1" fill="#34D399"/>
         </svg>
         <div>
-          <div class="brand-title">AI Stock Analysis</div>
-          <div class="brand-sub" id="lastLoadedText">162 Assets · Loading...</div>
+          <div class="brand-title">AI Stock Analysis <span class="device-pill" id="deviceModeBadge">📱 Portrait</span></div>
+          <div class="brand-sub" id="lastLoadedText">162 Assets · Syncing...</div>
         </div>
       </div>
+
+      <!-- Desktop Landscape Navigation (Visible >= 920px) -->
+      <nav class="desktop-nav" aria-label="Desktop Navigation">
+        <button class="dnav-btn active" data-tab="markets" type="button">📈 Markets</button>
+        <button class="dnav-btn" data-tab="assistant" type="button">🤖 AI Voice</button>
+        <button class="dnav-btn" data-tab="portfolio" type="button">💼 Portfolio</button>
+        <button class="dnav-btn" data-tab="sentiment" type="button">🧠 AI Pulse</button>
+        <button class="dnav-btn" data-tab="financials" type="button">🏢 Markets+</button>
+      </nav>
+
       <div class="top-actions">
+        <span class="clock-pill" id="liveClockPill" title="Exact Local & Server Synced Time">🕒 --:--:--</span>
         <button class="mode-pill online" id="netModeBtn" type="button" title="Toggle Online / Offline Mode">🟢 Online</button>
         <button class="icon-btn hidden" id="installBtn" type="button" title="Install Mobile App">Install</button>
-        <button class="icon-btn" id="refreshBtn" type="button" title="Fast Refresh">↻</button>
+        <button class="icon-btn" id="refreshBtn" type="button" title="Sync Today & Live Prices">↻</button>
         <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out">⎋</button>
       </div>
     </header>
@@ -273,134 +285,43 @@
     <main class="main-content">
       <!-- TAB 1: MARKETS & ADVANCED TECHNICALS -->
       <section id="tab-markets" class="tab-panel active">
-        <!-- New Weekly Digest Story Trigger Pill -->
-        <button type="button" class="story-banner-btn" id="storyTriggerBtn">
-          <span class="story-banner-left">
-            <span class="story-pulse-dot"></span>
-            <span>New AI Weekly Digest Available</span>
-          </span>
-          <span>Tap to View →</span>
-        </button>
+        <div class="landscape-grid">
+          <div class="landscape-main">
+            <!-- New Weekly Digest Story Trigger Pill -->
+            <button type="button" class="story-banner-btn" id="storyTriggerBtn">
+              <span class="story-banner-left">
+                <span class="story-pulse-dot"></span>
+                <span>New AI Weekly Digest Available</span>
+              </span>
+              <span>Tap to View →</span>
+            </button>
 
-        <!-- Animated Market Mood Index (MMI) Speedometer Bar -->
-        <div class="mmi-pill-bar" id="mmiGaugeBar">
-          <div class="mmi-left">
-            <svg class="mmi-gauge-svg" viewBox="0 0 48 28" aria-hidden="true">
-              <path d="M 5 24 A 19 19 0 0 1 13 9" fill="none" stroke="#EF4444" stroke-width="5" stroke-linecap="round" />
-              <path d="M 15 8 A 19 19 0 0 1 24 5" fill="none" stroke="#F59E0B" stroke-width="5" />
-              <path d="M 24 5 A 19 19 0 0 1 33 8" fill="none" stroke="#EAB308" stroke-width="5" />
-              <path d="M 35 9 A 19 19 0 0 1 43 24" fill="none" stroke="#10B981" stroke-width="5" stroke-linecap="round" />
-              <g id="mmiNeedle" class="mmi-needle">
-                <line x1="24" y1="24" x2="24" y2="9" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
-                <circle cx="24" cy="24" r="3" fill="#0F172A" />
-              </g>
-            </svg>
-            <div class="mmi-text" id="mmiText">Market Mood is loading...</div>
-          </div>
-          <span class="mmi-score-badge" id="mmiScoreBadge">--</span>
-        </div>
-
-        <!-- Animated Tickertape-Style Feature Carousel -->
-        <article class="tt-carousel-card" id="ttCarouselCard">
-          <!-- Slide 0: Identify Red Flags + Sweeping Magnifier -->
-          <div class="tt-slide active" data-slide="0">
-            <div class="tt-kicker">AI Portfolio Scanner</div>
-            <h3 class="tt-headline danger">Identify Red Flags &amp; Risk</h3>
-            <div class="redflag-stage" id="redFlagRows">
-              <div class="redflag-row"><span>Reliance Industries Ltd</span><span class="muted">Safe</span></div>
-              <div class="redflag-row flagged"><span>Watchlist Alert Stock</span><span class="flag-badge">▶</span></div>
-              <div class="redflag-row"><span>Tata Consultancy Services</span><span class="muted">Healthy</span></div>
-              <svg class="magnifier-lens" viewBox="0 0 64 64" fill="none">
-                <circle cx="27" cy="27" r="18" fill="rgba(255,255,255,0.48)" stroke="#334155" stroke-width="4.5" />
-                <line x1="40" y1="40" x2="57" y2="57" stroke="#1E293B" stroke-width="6" stroke-linecap="round" />
-              </svg>
-            </div>
-          </div>
-
-          <!-- Slide 1: Floating Live Price & Mood Alerts -->
-          <div class="tt-slide" data-slide="1">
-            <div class="tt-kicker">Real-Time Signals</div>
-            <h3 class="tt-headline green">Get Live Alerts on Your Investments</h3>
-            <div class="alerts-stage">
-              <div class="phone-notch-card">9:30</div>
-              <div class="alert-pop-card">
-                <div class="alert-pop-bell">🔔</div>
-                <div class="alert-pop-sub" id="carouselAlertSub">Major Price Movement</div>
-                <div class="alert-pop-title" id="carouselAlertTitle">Loading live top gainer...</div>
+            <!-- Daily Auto-Updated Hugging Face LLM Market Pulse -->
+            <article class="card-block daily-hf-card" id="dailyHfCard">
+              <div class="ai-card-head" style="margin-bottom:6px;">
+                <span>🤖 Daily AI Market Update <span class="muted" id="dailyHfDate" style="font-size:0.74rem;font-weight:600;">--</span></span>
+                <span class="engine-pill" id="dailyHfEngine">Hugging Face · Gemini Sync</span>
               </div>
+              <div class="daily-hf-body" id="dailyHfSummary">Loading today's automated Hugging Face LLM stock &amp; metals briefing...</div>
+            </article>
+
+            <!-- Market & Sectors Animated SVG Sparklines -->
+            <div class="section-head">
+              <h2>Market &amp; Metals Pulse</h2>
+              <button type="button" class="chip" id="seeAllSectorsBtn">See All →</button>
             </div>
-          </div>
+            <div class="market-spark-strip" id="marketSparkStrip"></div>
 
-          <!-- Slide 2: Diversification Score Rainbow Meter -->
-          <div class="tt-slide" data-slide="2">
-            <div class="tt-kicker">Multi-Market Balance</div>
-            <h3 class="tt-headline blue">Check Diversification Score</h3>
-            <div class="div-stage">
-              <div class="div-labels-top">
-                <span class="div-chip-comm">47 Community</span>
-                <span class="div-chip-you" id="carouselDivYou">Your Score: 82</span>
-              </div>
-              <div class="div-rainbow-bar"></div>
-              <div class="div-axis"><span>Concentrated</span><span>Balanced</span><span>Diversified</span></div>
+            <div class="chip-row scrollable-chips" id="marketGroupChips" aria-label="Market Group Filter">
+              <button class="chip active" data-group="All" type="button">🌐 All Markets</button>
+              <button class="chip" data-group="India Top 50" type="button">🇮🇳 India Top 50</button>
+              <button class="chip" data-group="US Top 100" type="button">🇺🇸 US Top 100</button>
+              <button class="chip" data-group="Commodities & Metals" type="button">🪙 Gold · Silver · Copper</button>
             </div>
-          </div>
+            <input type="search" id="tickerSearchInput" class="search-input" style="margin-bottom:8px;padding:8px 11px;font-size:0.82rem;" placeholder="Jump to Gold (GC=F), Silver (SI=F), Copper (HG=F), NVDA, RELIANCE..." />
+            <div class="ticker-strip" id="tickerStrip" aria-label="Stock Ticker Selector"></div>
 
-          <!-- Slide 3: 1-Year Forecast Rising Bars -->
-          <div class="tt-slide" data-slide="3">
-            <div class="tt-kicker">Quantitative Momentum</div>
-            <h3 class="tt-headline green">See 1-Year AI Forecast</h3>
-            <div class="forecast-stage">
-              <span class="f-tag f-tag-cur">Current Value</span>
-              <span class="f-tag f-tag-fut" id="carouselForecastTag">AI Target ↑</span>
-              <div class="f-bar cur"></div>
-              <div class="f-bar b2"></div>
-              <div class="f-bar b3"></div>
-              <div class="f-bar b4"></div>
-              <div class="f-bar target"></div>
-            </div>
-          </div>
-
-          <div class="tt-dots" id="ttDots">
-            <button type="button" class="tt-dot active" data-idx="0" aria-label="Slide 1"></button>
-            <button type="button" class="tt-dot" data-idx="1" aria-label="Slide 2"></button>
-            <button type="button" class="tt-dot" data-idx="2" aria-label="Slide 3"></button>
-            <button type="button" class="tt-dot" data-idx="3" aria-label="Slide 4"></button>
-          </div>
-          <button type="button" class="tt-dark-cta" id="ttCarouselActionBtn">Track Portfolio &amp; Alerts →</button>
-        </article>
-
-        <!-- Market & Sectors Animated SVG Sparklines -->
-        <div class="section-head">
-          <h2>Market &amp; Metals Pulse</h2>
-          <button type="button" class="chip" id="seeAllSectorsBtn">See All →</button>
-        </div>
-        <div class="market-spark-strip" id="marketSparkStrip"></div>
-
-        <!-- Today's Stocks Animated Movers -->
-        <article class="card-block">
-          <div class="section-head" style="margin-bottom:8px;">
-            <h2 style="font-size:1rem;">Today's Stocks</h2>
-            <span class="muted" style="font-size:0.72rem;" id="moversDateTag">Live</span>
-          </div>
-          <div class="chip-row scrollable-chips" id="moversTabChips" style="margin-bottom:6px;">
-            <button type="button" class="chip active" data-mover="gainers">🔥 Gainers</button>
-            <button type="button" class="chip" data-mover="losers">📉 Losers</button>
-            <button type="button" class="chip" data-mover="active">⚡ Most Active</button>
-            <button type="button" class="chip" data-mover="bullish">🎯 AI Bullish</button>
-          </div>
-          <div id="todaysMoversList"></div>
-        </article>
-
-        <div class="chip-row scrollable-chips" id="marketGroupChips" aria-label="Market Group Filter">
-          <button class="chip active" data-group="All" type="button">🌐 All Markets</button>
-          <button class="chip" data-group="India Top 50" type="button">🇮🇳 India Top 50</button>
-          <button class="chip" data-group="US Top 100" type="button">🇺🇸 US Top 100</button>
-          <button class="chip" data-group="Commodities & Metals" type="button">🪙 Gold · Silver · Copper</button>
-        </div>
-        <input type="search" id="tickerSearchInput" class="search-input" style="margin-bottom:8px;padding:8px 11px;font-size:0.82rem;" placeholder="Jump to Gold (GC=F), Silver (SI=F), Copper (HG=F), NVDA, RELIANCE..." />
-        <div class="ticker-strip" id="tickerStrip" aria-label="Stock Ticker Selector"></div>
-
-        <article class="hero-card" id="heroCard">
+            <article class="hero-card" id="heroCard">
           <div class="hero-top">
             <div>
               <div class="hero-ticker-row">
@@ -495,8 +416,112 @@
           <button class="ask-cta-btn" id="askFocusBtn" type="button">Ask Gemini / Gemma-3 Voice AI about this stock →</button>
         </article>
 
+        <!-- Today's Stocks Animated Movers -->
+        <article class="card-block">
+          <div class="section-head" style="margin-bottom:8px;">
+            <h2 style="font-size:1rem;">Today's Stocks</h2>
+            <span class="muted" style="font-size:0.72rem;" id="moversDateTag">Live</span>
+          </div>
+          <div class="chip-row scrollable-chips" id="moversTabChips" style="margin-bottom:6px;">
+            <button type="button" class="chip active" data-mover="gainers">🔥 Gainers</button>
+            <button type="button" class="chip" data-mover="losers">📉 Losers</button>
+            <button type="button" class="chip" data-mover="active">⚡ Most Active</button>
+            <button type="button" class="chip" data-mover="bullish">🎯 AI Bullish</button>
+          </div>
+          <div id="todaysMoversList"></div>
+        </article>
+      </div><!-- /.landscape-main -->
+
+      <div class="landscape-aside">
+        <!-- Animated Market Mood Index (MMI) Speedometer Bar -->
+        <div class="mmi-pill-bar" id="mmiGaugeBar">
+          <div class="mmi-left">
+            <svg class="mmi-gauge-svg" viewBox="0 0 48 28" aria-hidden="true">
+              <path d="M 5 24 A 19 19 0 0 1 13 9" fill="none" stroke="#EF4444" stroke-width="5" stroke-linecap="round" />
+              <path d="M 15 8 A 19 19 0 0 1 24 5" fill="none" stroke="#F59E0B" stroke-width="5" />
+              <path d="M 24 5 A 19 19 0 0 1 33 8" fill="none" stroke="#EAB308" stroke-width="5" />
+              <path d="M 35 9 A 19 19 0 0 1 43 24" fill="none" stroke="#10B981" stroke-width="5" stroke-linecap="round" />
+              <g id="mmiNeedle" class="mmi-needle">
+                <line x1="24" y1="24" x2="24" y2="9" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
+                <circle cx="24" cy="24" r="3" fill="#0F172A" />
+              </g>
+            </svg>
+            <div class="mmi-text" id="mmiText">Market Mood is loading...</div>
+          </div>
+          <span class="mmi-score-badge" id="mmiScoreBadge">--</span>
+        </div>
+
+        <!-- Animated Tickertape-Style Feature Carousel -->
+        <article class="tt-carousel-card" id="ttCarouselCard">
+          <!-- Slide 0: Identify Red Flags + Sweeping Magnifier -->
+          <div class="tt-slide active" data-slide="0">
+            <div class="tt-kicker">AI Portfolio Scanner</div>
+            <h3 class="tt-headline danger">Identify Red Flags &amp; Risk</h3>
+            <div class="redflag-stage" id="redFlagRows">
+              <div class="redflag-row"><span>Reliance Industries Ltd</span><span class="muted">Safe</span></div>
+              <div class="redflag-row flagged"><span>Watchlist Alert Stock</span><span class="flag-badge">▶</span></div>
+              <div class="redflag-row"><span>Tata Consultancy Services</span><span class="muted">Healthy</span></div>
+              <svg class="magnifier-lens" viewBox="0 0 64 64" fill="none">
+                <circle cx="27" cy="27" r="18" fill="rgba(255,255,255,0.48)" stroke="#334155" stroke-width="4.5" />
+                <line x1="40" y1="40" x2="57" y2="57" stroke="#1E293B" stroke-width="6" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Slide 1: Floating Live Price & Mood Alerts -->
+          <div class="tt-slide" data-slide="1">
+            <div class="tt-kicker">Real-Time Signals</div>
+            <h3 class="tt-headline green">Get Live Alerts on Your Investments</h3>
+            <div class="alerts-stage">
+              <div class="phone-notch-card">9:30</div>
+              <div class="alert-pop-card">
+                <div class="alert-pop-bell">🔔</div>
+                <div class="alert-pop-sub" id="carouselAlertSub">Major Price Movement</div>
+                <div class="alert-pop-title" id="carouselAlertTitle">Loading live top gainer...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 2: Diversification Score Rainbow Meter -->
+          <div class="tt-slide" data-slide="2">
+            <div class="tt-kicker">Multi-Market Balance</div>
+            <h3 class="tt-headline blue">Check Diversification Score</h3>
+            <div class="div-stage">
+              <div class="div-labels-top">
+                <span class="div-chip-comm">47 Community</span>
+                <span class="div-chip-you" id="carouselDivYou">Your Score: 82</span>
+              </div>
+              <div class="div-rainbow-bar"></div>
+              <div class="div-axis"><span>Concentrated</span><span>Balanced</span><span>Diversified</span></div>
+            </div>
+          </div>
+
+          <!-- Slide 3: 1-Year Forecast Rising Bars -->
+          <div class="tt-slide" data-slide="3">
+            <div class="tt-kicker">Quantitative Momentum</div>
+            <h3 class="tt-headline green">See 1-Year AI Forecast</h3>
+            <div class="forecast-stage">
+              <span class="f-tag f-tag-cur">Current Value</span>
+              <span class="f-tag f-tag-fut" id="carouselForecastTag">AI Target ↑</span>
+              <div class="f-bar cur"></div>
+              <div class="f-bar b2"></div>
+              <div class="f-bar b3"></div>
+              <div class="f-bar b4"></div>
+              <div class="f-bar target"></div>
+            </div>
+          </div>
+
+          <div class="tt-dots" id="ttDots">
+            <button type="button" class="tt-dot active" data-idx="0" aria-label="Slide 1"></button>
+            <button type="button" class="tt-dot" data-idx="1" aria-label="Slide 2"></button>
+            <button type="button" class="tt-dot" data-idx="2" aria-label="Slide 3"></button>
+            <button type="button" class="tt-dot" data-idx="3" aria-label="Slide 4"></button>
+          </div>
+          <button type="button" class="tt-dark-cta" id="ttCarouselActionBtn">Track Portfolio &amp; Alerts →</button>
+        </article>
+
         <!-- Strategy Backtester -->
-        <article class="card-block" style="margin-top:12px;">
+        <article class="card-block">
           <div class="block-title">🧪 Strategy Backtester (6M Simulation)</div>
           <div class="bt-controls">
             <select id="btStrategySelect" class="sort-select" style="flex:1;">
@@ -561,7 +586,9 @@
             </div>
           </div>
         </article>
-      </section>
+      </div><!-- /.landscape-aside -->
+    </div><!-- /.landscape-grid -->
+  </section>
 
       <!-- TAB 2: VOICE + HUGGING FACE AI ASSISTANT -->
       <section id="tab-assistant" class="tab-panel">
@@ -762,6 +789,6 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/app.js?v=12"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

@@ -820,6 +820,44 @@ def select_universe(market: str) -> List[Dict[str, Any]]:
     return INDIA_TOP50_UNIVERSE + COMMODITIES_UNIVERSE + US_TOP100_UNIVERSE
 
 
+def latest_trading_date(ref_date: Optional[dt.date] = None) -> dt.date:
+    d = ref_date or dt.date.today()
+    while d.weekday() >= 5:
+        d -= dt.timedelta(days=1)
+    return d
+
+
+def get_csv_latest_date() -> Optional[str]:
+    if not MARKET_CSV_PATH.exists():
+        return None
+    max_d = ""
+    try:
+        with MARKET_CSV_PATH.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                d = row.get("date", "")
+                if d > max_d:
+                    max_d = d
+    except Exception:
+        return None
+    return max_d or None
+
+
+def ensure_today_dataset(market: str = "all", use_finbert: bool = True) -> bool:
+    """Ensures CSV market & sentiment datasets are updated up to today's trading date."""
+    target_d = latest_trading_date().isoformat()
+    csv_d = get_csv_latest_date()
+    if csv_d is not None and csv_d >= target_d and SENTIMENT_CSV_PATH.exists():
+        return False
+    run_pipeline(
+        mode=os.getenv("STOCK_PIPELINE_MODE", "auto"),
+        market=market,
+        end_date_str=target_d,
+        use_finbert=use_finbert,
+        include_rss=True,
+    )
+    return True
+
+
 def fast_incremental_refresh(
     focus_ticker: Optional[str],
     market: str = "all",
@@ -827,9 +865,10 @@ def fast_incremental_refresh(
     include_rss: bool = True,
 ) -> Dict[str, Any]:
     """
-    Fast <2s refresh: fetches latest 5d live quotes for focus ticker + key bellwethers
-    and scores only new RSS headlines, avoiding full 162-ticker/648-headline re-compute.
+    Fast <2s refresh: ensures dataset advances if day changed, fetches latest 5d live quotes
+    for focus ticker + key bellwethers, and scores new RSS headlines via FinBERT.
     """
+    rolled = ensure_today_dataset(market=market, use_finbert=use_finbert)
     universe = select_universe(market)
     by_ticker = {c["ticker"]: c for c in universe}
     bellwethers = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "GC=F", "SI=F", "HG=F", "AAPL", "NVDA"]
@@ -872,6 +911,8 @@ def fast_incremental_refresh(
 
     return {
         "fast": True,
+        "rolled_to_today": rolled,
+        "latest_market_date": get_csv_latest_date() or latest_trading_date().isoformat(),
         "live_updated": live_updated,
         "rss_checked": len(rss_items),
         "rss_items": rss_items,
@@ -882,12 +923,15 @@ def run_pipeline(
     mode: str = "auto",
     market: str = "all",
     days: int = 180,
-    end_date_str: str = "2026-12-14",
+    end_date_str: Optional[str] = None,
     use_finbert: bool = True,
     include_rss: bool = True,
 ) -> Tuple[int, int]:
     universe = select_universe(market)
-    end_date = dt.date.fromisoformat(end_date_str)
+    if not end_date_str or end_date_str.lower() == "today":
+        end_date = latest_trading_date()
+    else:
+        end_date = dt.date.fromisoformat(end_date_str)
     trading_dates = generate_trading_dates(end_date=end_date, num_days=days)
 
     all_market_rows: List[Dict[str, Any]] = []
@@ -940,7 +984,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["auto", "synthetic", "live"], default=os.getenv("STOCK_PIPELINE_MODE", "auto"))
     parser.add_argument("--market", choices=["all", "india", "us", "commodities"], default=os.getenv("STOCK_MARKET", "all"))
     parser.add_argument("--days", type=int, default=180)
-    parser.add_argument("--end-date", default="2026-12-14")
+    parser.add_argument("--end-date", default=None, help="YYYY-MM-DD (defaults to latest trading day up to today)")
     parser.add_argument("--no-finbert", action="store_true", help="Skip Hugging Face FinBERT scoring")
     args = parser.parse_args()
     run_pipeline(

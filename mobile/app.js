@@ -32,7 +32,10 @@ const state = {
   micLang: "en-IN",
   orbOpen: false,
   orbAutoLoop: true,
-  chatHistory: []
+  chatHistory: [],
+  currentTab: "markets",
+  navHistory: [{ tab: "markets", ticker: "RELIANCE.NS" }],
+  clockOffsetMs: 0
 };
 
 function curSym(currency) {
@@ -313,19 +316,128 @@ function renderNetModeUI() {
     refreshBtn.title = "Fast Live Refresh";
   }
   if (state.overview) {
-    const modeLabel = state.offlineMode ? "Offline Cached" : `Live · ${state.overview.last_loaded.slice(11, 16)}`;
+    const syncDate = new Date(Date.now() + (state.clockOffsetMs || 0));
+    const hhmmss = syncDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const mktDate = state.overview.latest_market_date || "Live";
+    const modeLabel = state.offlineMode ? "Offline Cached" : `Live ${mktDate} · Synced ${hhmmss}`;
     const userTag = state.user ? `${state.user.full_name} · ` : "";
     document.getElementById("lastLoadedText").textContent = `${userTag}${state.overview.count} Assets · ${modeLabel}`;
   }
 }
 
+function updateDeviceModeBadge() {
+  const badge = document.getElementById("deviceModeBadge");
+  if (!badge) return;
+  const isLandscape = window.innerWidth >= 920 || (window.innerWidth > window.innerHeight && window.innerWidth >= 760);
+  badge.textContent = isLandscape ? "💻 Landscape" : "📱 Portrait";
+}
+
+function syncClockFromServer(ov) {
+  if (ov && ov.server_time_iso) {
+    const serverMs = Date.parse(ov.server_time_iso);
+    if (!Number.isNaN(serverMs)) {
+      state.clockOffsetMs = serverMs - Date.now();
+    }
+  }
+  const tick = () => {
+    const el = document.getElementById("liveClockPill");
+    if (!el) return;
+    const now = new Date(Date.now() + (state.clockOffsetMs || 0));
+    const dayStr = now.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    el.textContent = `🕒 ${dayStr} · ${timeStr}`;
+  };
+  tick();
+  if (!window.__clockInterval) {
+    window.__clockInterval = setInterval(tick, 1000);
+  }
+}
+
+function updateBackButtonState() {
+  const backBtn = document.getElementById("topBackBtn");
+  if (!backBtn) return;
+  const hasModal = ["weeklyDigestModal", "chartZoomModal", "geminiVoiceModal", "geminiKeyModal", "socialModal"]
+    .some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains("hidden");
+    });
+  backBtn.classList.toggle("at-root", !hasModal && state.navHistory.length <= 1);
+}
+
+function goBack() {
+  // 1. Close topmost open modal first
+  const modals = [
+    ["chartZoomModal", () => { state.zoomModalOpen = false; }],
+    ["weeklyDigestModal", null],
+    ["geminiVoiceModal", () => {
+      state.orbOpen = false;
+      if (state.listening && state.recognition) state.recognition.stop();
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }],
+    ["geminiKeyModal", null],
+    ["socialModal", null],
+  ];
+  for (const [id, cleanup] of modals) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains("hidden")) {
+      el.classList.add("hidden");
+      if (cleanup) cleanup();
+      updateBackButtonState();
+      return;
+    }
+  }
+
+  // 2. Pop navigation history
+  if (state.navHistory.length > 1) {
+    state.navHistory.pop();
+    const prev = state.navHistory[state.navHistory.length - 1];
+    if (prev.ticker && prev.ticker !== state.activeTicker) {
+      state.activeTicker = prev.ticker;
+      renderTickerStrip();
+      loadStockDetail(prev.ticker);
+    }
+    switchTab(prev.tab, false);
+    updateBackButtonState();
+    return;
+  }
+
+  // 3. Root fallback: reset search/filters and scroll smoothly to top
+  if (state.currentTab !== "markets") {
+    switchTab("markets", false);
+  } else {
+    if (state.tickerFilter) {
+      state.tickerFilter = "";
+      document.getElementById("tickerSearchInput").value = "";
+      renderTickerStrip();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast("At Home Menu");
+  }
+  updateBackButtonState();
+}
+
 /* ---------------- NAVIGATION & CHARTS ---------------- */
 
-function switchTab(tabName) {
+function switchTab(tabName, pushHist = true) {
+  state.currentTab = tabName;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".dnav-btn").forEach((b) => b.classList.remove("active"));
   document.getElementById(`tab-${tabName}`).classList.add("active");
-  document.querySelector(`.nav-btn[data-tab="${tabName}"]`).classList.add("active");
+  const mBtn = document.querySelector(`.nav-btn[data-tab="${tabName}"]`);
+  if (mBtn) mBtn.classList.add("active");
+  const dBtn = document.querySelector(`.dnav-btn[data-tab="${tabName}"]`);
+  if (dBtn) dBtn.classList.add("active");
+
+  if (pushHist) {
+    const last = state.navHistory[state.navHistory.length - 1];
+    if (!last || last.tab !== tabName || last.ticker !== state.activeTicker) {
+      state.navHistory.push({ tab: tabName, ticker: state.activeTicker });
+      if (state.navHistory.length > 25) state.navHistory.shift();
+      try { window.history.pushState({ tab: tabName, ticker: state.activeTicker }, ""); } catch {}
+    }
+  }
+  updateBackButtonState();
 
   if (tabName === "markets") {
     requestAnimationFrame(drawAllCharts);
@@ -369,6 +481,12 @@ function renderTickerStrip() {
     `;
     btn.addEventListener("click", () => {
       state.activeTicker = stock.ticker;
+      const last = state.navHistory[state.navHistory.length - 1];
+      if (!last || last.ticker !== stock.ticker) {
+        state.navHistory.push({ tab: state.currentTab, ticker: stock.ticker });
+        if (state.navHistory.length > 25) state.navHistory.shift();
+      }
+      updateBackButtonState();
       renderTickerStrip();
       loadStockDetail(stock.ticker);
     });
@@ -1529,6 +1647,29 @@ function setupFaqAccordion() {
   });
 }
 
+function renderDailyHfUpdate(ov) {
+  if (!ov) return;
+  const dateEl = document.getElementById("dailyHfDate");
+  const engEl = document.getElementById("dailyHfEngine");
+  const sumEl = document.getElementById("dailyHfSummary");
+  const moversDate = document.getElementById("moversDateTag");
+  const mktDate = ov.latest_market_date || "";
+  if (moversDate && mktDate) moversDate.textContent = `Day ${mktDate}`;
+
+  const brief = ov.daily_llm_brief || {};
+  if (dateEl) dateEl.textContent = `(${brief.market_date || mktDate || "Today"})`;
+  if (engEl) engEl.textContent = brief.engine || "Hugging Face Gemma-3 · Auto";
+  if (sumEl) {
+    if (brief.summary) {
+      sumEl.innerHTML = formatChatMarkdown(brief.summary);
+    } else if (ov.stocks && ov.stocks.length) {
+      const bull = ov.stocks.filter((s) => s.trend_signal === "Bullish").length;
+      const topG = [...ov.stocks].sort((a, b) => b.daily_return_pct - a.daily_return_pct)[0];
+      sumEl.textContent = `Market Date ${mktDate}: ${bull}/${ov.stocks.length} assets in Bullish trend. Top Mover: ${topG.ticker} (${fmtSigned(topG.daily_return_pct)}). Auto-generating full Hugging Face LLM summary...`;
+    }
+  }
+}
+
 async function bootstrap() {
   try {
     if (state.offlineMode) {
@@ -1552,7 +1693,10 @@ async function bootstrap() {
     if (state.overview.stocks.length && !state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
       state.activeTicker = state.overview.stocks[0].ticker;
     }
+    syncClockFromServer(state.overview);
+    updateDeviceModeBadge();
     renderNetModeUI();
+    renderDailyHfUpdate(state.overview);
     renderLiveMarquee(state.overview.stocks);
     renderMarketMoodIndex(state.overview.stocks);
     setupFeatureCarousel(state.overview.stocks);
@@ -1562,6 +1706,7 @@ async function bootstrap() {
     setupSipCalculator();
     setupFaqAccordion();
     renderTickerStrip();
+    updateBackButtonState();
     await loadStockDetail(state.activeTicker);
   } catch {
     showToast("Failed to load market data");
@@ -1569,7 +1714,17 @@ async function bootstrap() {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
+  document.getElementById("topBackBtn").addEventListener("click", goBack);
+  window.addEventListener("popstate", () => goBack());
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Backspace") return;
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+    e.preventDefault();
+    goBack();
+  });
+
+  document.querySelectorAll(".nav-btn, .dnav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
@@ -1919,7 +2074,16 @@ function bindEvents() {
     document.getElementById("installBtn").classList.add("hidden");
   });
 
-  window.addEventListener("resize", () => requestAnimationFrame(drawAllCharts));
+  window.addEventListener("resize", () => {
+    updateDeviceModeBadge();
+    requestAnimationFrame(drawAllCharts);
+  });
+  window.addEventListener("orientationchange", () => {
+    setTimeout(() => {
+      updateDeviceModeBadge();
+      drawAllCharts();
+    }, 180);
+  });
   attachChartInteractions(document.getElementById("priceCanvas"));
   attachChartInteractions(document.getElementById("zoomCanvas"));
   setupVoiceInput();
@@ -1927,7 +2091,7 @@ function bindEvents() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=12").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=13").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
