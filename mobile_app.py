@@ -76,6 +76,7 @@ class DataStore:
         self.sentiment_rows: List[Dict[str, Any]] = []
         self.sectors: List[str] = []
         self.last_loaded: str = ""
+        self.last_loaded_epoch_ms: int = int(time.time() * 1000)
         self.latest_market_date: str = ""
         self.daily_llm_brief: Dict[str, Any] = {}
         self.reload()
@@ -146,11 +147,13 @@ class DataStore:
             self.sectors = sorted(sectors_set)
             self.market_groups = sorted(groups_set)
             self.latest_market_date = max_bar_date or latest_trading_date().isoformat()
-            self.last_loaded = dt.datetime.now().isoformat(timespec="seconds")
+            self.last_loaded = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            self.last_loaded_epoch_ms = int(time.time() * 1000)
 
     def touch_synced(self) -> None:
         with self._lock:
-            self.last_loaded = dt.datetime.now().isoformat(timespec="seconds")
+            self.last_loaded = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            self.last_loaded_epoch_ms = int(time.time() * 1000)
 
     def set_daily_brief(self, brief: Dict[str, Any]) -> None:
         with self._lock:
@@ -226,8 +229,10 @@ class DataStore:
                 "sectors": self.sectors,
                 "market_groups": self.market_groups,
                 "last_loaded": self.last_loaded,
+                "last_loaded_epoch_ms": self.last_loaded_epoch_ms,
                 "latest_market_date": self.latest_market_date,
-                "server_time_iso": dt.datetime.now().isoformat(timespec="seconds"),
+                "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "server_epoch_ms": int(time.time() * 1000),
                 "daily_llm_brief": self.daily_llm_brief,
                 "count": len(tickers_summary),
                 "stocks": tickers_summary,
@@ -397,8 +402,10 @@ class DataStore:
                 "market_rows": total_market_rows,
                 "sentiment_rows": len(self.sentiment_rows),
                 "last_loaded": self.last_loaded,
+                "last_loaded_epoch_ms": self.last_loaded_epoch_ms,
                 "latest_market_date": self.latest_market_date,
-                "server_time_iso": dt.datetime.now().isoformat(timespec="seconds"),
+                "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                "server_epoch_ms": int(time.time() * 1000),
             }
 
 

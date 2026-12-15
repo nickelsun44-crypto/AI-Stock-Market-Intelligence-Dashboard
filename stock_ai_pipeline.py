@@ -821,7 +821,8 @@ def select_universe(market: str) -> List[Dict[str, Any]]:
 
 
 def latest_trading_date(ref_date: Optional[dt.date] = None) -> dt.date:
-    d = ref_date or dt.date.today()
+    ist_tz = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    d = ref_date or dt.datetime.now(ist_tz).date()
     while d.weekday() >= 5:
         d -= dt.timedelta(days=1)
     return d

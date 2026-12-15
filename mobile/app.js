@@ -317,12 +317,19 @@ function renderNetModeUI() {
     refreshBtn.title = "Fast Live Refresh";
   }
   if (state.overview) {
-    const syncDate = new Date(Date.now() + (state.clockOffsetMs || 0));
-    const hhmmss = syncDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const syncEpoch = Number(state.overview.last_loaded_epoch_ms) || (Date.now() + (state.clockOffsetMs || 0));
+    const syncDate = new Date(syncEpoch);
+    const hhmmss = syncDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
     const mktDate = state.overview.latest_market_date || "Live";
-    const modeLabel = state.offlineMode ? "Offline Cached" : `Live ${mktDate} · Synced ${hhmmss}`;
-    const userTag = state.user ? `${state.user.full_name} · ` : "";
-    document.getElementById("lastLoadedText").textContent = `${userTag}${state.overview.count} Assets · ${modeLabel}`;
+    const isDesktop = window.innerWidth >= 920;
+    if (state.offlineMode) {
+      document.getElementById("lastLoadedText").textContent = `${state.overview.count} Assets · Offline Cached`;
+    } else if (isDesktop) {
+      const userTag = state.user ? `${state.user.full_name} · ` : "";
+      document.getElementById("lastLoadedText").textContent = `${userTag}${state.overview.count} Assets · Live ${mktDate} · Synced ${hhmmss}`;
+    } else {
+      document.getElementById("lastLoadedText").textContent = `Live ${mktDate} · ${hhmmss}`;
+    }
   }
 }
 
@@ -334,10 +341,14 @@ function updateDeviceModeBadge() {
 }
 
 function syncClockFromServer(ov) {
-  if (ov && ov.server_time_iso) {
+  if (ov && typeof ov.server_epoch_ms === "number") {
+    const diff = ov.server_epoch_ms - Date.now();
+    state.clockOffsetMs = Math.abs(diff) < 5000 ? 0 : diff;
+  } else if (ov && ov.server_time_iso) {
     const serverMs = Date.parse(ov.server_time_iso);
     if (!Number.isNaN(serverMs)) {
-      state.clockOffsetMs = serverMs - Date.now();
+      const diff = serverMs - Date.now();
+      state.clockOffsetMs = Math.abs(diff) < 5000 ? 0 : diff;
     }
   }
   const tick = () => {
@@ -345,7 +356,7 @@ function syncClockFromServer(ov) {
     if (!el) return;
     const now = new Date(Date.now() + (state.clockOffsetMs || 0));
     const dayStr = now.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
-    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
     el.textContent = `🕒 ${dayStr} · ${timeStr}`;
   };
   tick();
@@ -1681,8 +1692,8 @@ async function bootstrap() {
     }
     if (!state.overview || !state.offlineMode) {
       const [ov, wl] = await Promise.all([
-        apiGet("/api/overview"),
-        apiGet("/api/watchlist").catch(() => ({ items: [] }))
+        apiGet(`/api/overview?_ts=${Date.now()}`),
+        apiGet(`/api/watchlist?_ts=${Date.now()}`).catch(() => ({ items: [] }))
       ]);
       state.overview = ov;
       state.watchlistSet = new Set((wl.items || []).map((i) => i.ticker));
@@ -1709,6 +1720,11 @@ async function bootstrap() {
     renderTickerStrip();
     updateBackButtonState();
     await loadStockDetail(state.activeTicker);
+    if (!window.__autoSyncTimer) {
+      window.__autoSyncTimer = setInterval(() => {
+        if (!state.offlineMode && !document.hidden) bootstrap();
+      }, 60000);
+    }
   } catch {
     showToast("Failed to load market data");
   }
@@ -2077,6 +2093,7 @@ function bindEvents() {
 
   window.addEventListener("resize", () => {
     updateDeviceModeBadge();
+    renderNetModeUI();
     requestAnimationFrame(drawAllCharts);
   });
   window.addEventListener("orientationchange", () => {
@@ -2092,7 +2109,7 @@ function bindEvents() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=14").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=15").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

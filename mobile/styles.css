@@ -2156,14 +2156,16 @@ html, body {
 }
 
 .clock-pill {
-  display: none;
-  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.65rem;
   font-weight: 700;
-  padding: 5px 9px;
+  padding: 4px 7px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text);
   border: 1px solid var(--border);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2216,14 +2218,26 @@ html, body {
 
 @media (max-width: 919px) {
   .brand-title {
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     white-space: nowrap;
   }
   .brand-sub {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 145px;
+    max-width: 155px;
+    font-size: 0.66rem;
+  }
+  .top-actions {
+    gap: 4px;
+  }
+  .mode-pill {
+    padding: 4px 7px;
+    font-size: 0.66rem;
+  }
+  .icon-btn {
+    padding: 5px 8px;
+    font-size: 0.72rem;
   }
   .device-pill {
     display: none;
@@ -2249,6 +2263,8 @@ html, body {
   .clock-pill {
     display: inline-flex;
     align-items: center;
+    font-size: 0.72rem;
+    padding: 5px 9px;
   }
 
   .bottom-nav {
