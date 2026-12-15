@@ -2109,7 +2109,7 @@ function bindEvents() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=15").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=16").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
