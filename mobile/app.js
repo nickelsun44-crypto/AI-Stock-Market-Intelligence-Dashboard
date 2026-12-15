@@ -165,23 +165,6 @@ function startCelestialBackground() {
     alpha: 0.08 + Math.random() * 0.12
   }));
 
-  window.__celestialRays = [];
-  window.__triggerCelestialBurst = () => {
-    const cx = canvas.width / 2;
-    const cy = canvas.height / 2;
-    window.__celestialRays = Array.from({ length: 56 }, (_, i) => {
-      const angle = (Math.PI * 2 * i) / 56 + (Math.random() - 0.5) * 0.08;
-      return {
-        x: cx,
-        y: cy,
-        vx: Math.cos(angle) * (5.5 + Math.random() * 11),
-        vy: Math.sin(angle) * (5.5 + Math.random() * 11),
-        r: 1.8 + Math.random() * 3.5,
-        gold: i % 2 === 0
-      };
-    });
-  };
-
   let t = 0;
   const renderFrame = () => {
     if (overlay.classList.contains("hidden")) {
@@ -235,22 +218,6 @@ function startCelestialBackground() {
       }
     }
 
-    // 3. White-and-gold outward starlight burst particles on login trigger
-    if (window.__celestialRays && window.__celestialRays.length) {
-      for (const ray of window.__celestialRays) {
-        ray.x += ray.vx;
-        ray.y += ray.vy;
-        ray.vx *= 1.03;
-        ray.vy *= 1.03;
-        ctx.strokeStyle = ray.gold ? "rgba(253, 224, 71, 0.95)" : "rgba(255, 255, 255, 0.95)";
-        ctx.lineWidth = ray.r;
-        ctx.beginPath();
-        ctx.moveTo(ray.x, ray.y);
-        ctx.lineTo(ray.x - ray.vx * 2.2, ray.y - ray.vy * 2.2);
-        ctx.stroke();
-      }
-    }
-
     window.__celestialRaf = requestAnimationFrame(renderFrame);
   };
   renderFrame();
@@ -268,112 +235,89 @@ function updateBotTypingState(_mode, caption) {
   if (cap) cap.textContent = caption;
 }
 
-function playBotLaunchAnimation(userName) {
+function playBotLaunchAnimation(userName, onReadyToBoot) {
   return new Promise((resolve) => {
     const authOverlay = document.getElementById("authOverlay");
     const appShell = document.getElementById("appShell");
-    const videoOverlay = document.getElementById("videoTransitionOverlay");
-    const video = document.getElementById("transitionVideo");
-    const skipBtn = document.getElementById("transitionSkipBtn");
 
     updateBotTypingState("", `✨ Welcome ${userName} — Entering Market Universe...`);
 
-    if (!videoOverlay || !video) {
+    const existing = document.getElementById("videoTransitionOverlay");
+    if (existing) existing.remove();
+
+    const videoOverlay = document.createElement("div");
+    videoOverlay.id = "videoTransitionOverlay";
+    videoOverlay.className = "video-transition-overlay";
+    videoOverlay.style.cssText =
+      "position: fixed; inset: 0; z-index: 9999; background: #000; opacity: 1; transition: opacity 300ms ease; overflow: hidden;";
+
+    const video = document.createElement("video");
+    video.id = "transitionVideo";
+    video.className = "transition-video";
+    video.src = "/login-transition.mp4";
+    video.autoplay = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.style.cssText = "width: 100vw; height: 100vh; object-fit: cover; display: block;";
+
+    videoOverlay.appendChild(video);
+    document.body.appendChild(videoOverlay);
+
+    // Swap auth overlay -> dashboard behind the opaque #000 video overlay and start data hydration
+    requestAnimationFrame(() => {
       if (authOverlay) authOverlay.classList.add("hidden");
       cancelAnimationFrame(window.__celestialRaf);
       if (appShell) appShell.classList.remove("hidden");
-      resolve();
-      return;
-    }
+      if (typeof onReadyToBoot === "function") onReadyToBoot();
+    });
 
     let settled = false;
-    let swapTimer = null;
-    let endTimer = null;
-    let fadeOutTimer = null;
+    let fallbackTimer = null;
+    let fadeTimer = null;
 
     const cleanup = () => {
-      if (swapTimer) clearTimeout(swapTimer);
-      if (endTimer) clearTimeout(endTimer);
-      if (fadeOutTimer) clearTimeout(fadeOutTimer);
-      if (skipBtn) skipBtn.removeEventListener("click", onSkip);
-      video.removeEventListener("error", onMediaIssue);
-      video.removeEventListener("ended", onMediaEnded);
-    };
-
-    const revealDashboardBehindOverlay = () => {
-      if (authOverlay) {
-        authOverlay.classList.add("hidden");
-        authOverlay.classList.remove("launching");
-      }
-      cancelAnimationFrame(window.__celestialRaf);
-      if (appShell) appShell.classList.remove("hidden");
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (fadeTimer) clearTimeout(fadeTimer);
+      video.removeEventListener("ended", finishTransition);
     };
 
     const finishTransition = () => {
       if (settled) return;
       settled = true;
       cleanup();
-      revealDashboardBehindOverlay();
-      videoOverlay.classList.remove("visible");
-      fadeOutTimer = setTimeout(() => {
-        videoOverlay.classList.add("hidden");
-        videoOverlay.setAttribute("aria-hidden", "true");
+      if (authOverlay) authOverlay.classList.add("hidden");
+      cancelAnimationFrame(window.__celestialRaf);
+      if (appShell) appShell.classList.remove("hidden");
+
+      videoOverlay.style.pointerEvents = "none";
+      videoOverlay.style.opacity = "0";
+      videoOverlay.classList.add("fade-out");
+
+      fadeTimer = setTimeout(() => {
         try {
           video.pause();
-          video.currentTime = 0;
         } catch {
-          // ignore media reset errors
+          // ignore media cleanup error
         }
+        if (videoOverlay.parentNode) videoOverlay.parentNode.removeChild(videoOverlay);
         resolve();
       }, 300);
     };
 
-    const onSkip = (e) => {
-      if (e) e.preventDefault();
-      finishTransition();
-    };
-
-    const onMediaIssue = () => {
-      // Fallback handled by the 5-second endTimer so dashboard still opens automatically
-    };
-
-    const onMediaEnded = () => {
-      // If video ends before 5 seconds, wait cleanly for endTimer to auto-redirect at 5 seconds
-    };
-
-    if (skipBtn) skipBtn.addEventListener("click", onSkip);
-    video.addEventListener("error", onMediaIssue);
-    video.addEventListener("ended", onMediaEnded);
-
-    videoOverlay.classList.remove("hidden");
-    videoOverlay.setAttribute("aria-hidden", "false");
-    videoOverlay.classList.remove("visible");
-
-    try {
-      video.muted = true;
-      video.playsInline = true;
-      video.currentTime = 0;
-    } catch {
-      // ignore if media not yet seekable
-    }
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        videoOverlay.classList.add("visible");
-      });
-    });
+    video.addEventListener("ended", finishTransition);
 
     const playPromise = video.play();
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise.catch(() => {
-        // Auto-play fallback handled by the 5-second endTimer
+        // Safety fallback timer completes transition if autoplay is blocked
       });
     }
 
-    // Swap auth overlay -> dashboard underneath once 300ms fade-in completes
-    swapTimer = setTimeout(revealDashboardBehindOverlay, 320);
-    // Play full-screen video for 5 seconds, then fade out smoothly into dashboard
-    endTimer = setTimeout(finishTransition, 5000);
+    // 4200ms safety fallback timer so the transition never gets stuck
+    fallbackTimer = setTimeout(finishTransition, 4200);
   });
 }
 
@@ -461,8 +405,11 @@ function bindAuthEvents() {
       }
       state.user = data.user;
       localStorage.setItem("aistock_user", JSON.stringify(data.user));
-      await playBotLaunchAnimation(data.user.full_name || "Trader");
-      await bootstrap();
+      let bootPromise = null;
+      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+        bootPromise = bootstrap();
+      });
+      if (bootPromise) await bootPromise;
     } catch {
       errEl.textContent = "Network error while signing in.";
       errEl.classList.remove("hidden");
@@ -501,8 +448,11 @@ function bindAuthEvents() {
       document.getElementById("socialModal").classList.add("hidden");
       state.user = data.user;
       localStorage.setItem("aistock_user", JSON.stringify(data.user));
-      await playBotLaunchAnimation(data.user.full_name);
-      await bootstrap();
+      let bootPromise = null;
+      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+        bootPromise = bootstrap();
+      });
+      if (bootPromise) await bootPromise;
     } else {
       showToast(data.error || "Social sign-in failed");
     }
@@ -2332,7 +2282,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=22").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=23").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
