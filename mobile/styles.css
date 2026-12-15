@@ -2391,16 +2391,28 @@ html, body {
   }
   .top-actions {
     flex: 1 1 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 6px;
+    gap: 5px;
+  }
+  .clock-pill {
+    font-size: 0.6rem;
+    padding: 3px 6px;
   }
   .mode-pill {
-    padding: 4px 9px;
-    font-size: 0.7rem;
+    padding: 3px 7px;
+    font-size: 0.68rem;
   }
   .icon-btn {
-    padding: 5px 10px;
-    font-size: 0.74rem;
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
+  .header-profile-pill {
+    max-width: 102px;
+  }
+  .hdr-user-name,
+  .hdr-user-handle {
+    max-width: 60px;
   }
   .device-pill {
     display: none;
