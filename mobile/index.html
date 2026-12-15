@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=25" />
+  <link rel="stylesheet" href="/styles.css?v=27" />
 </head>
 <body>
   <!-- REALISTIC TOP MOBILE SMS NOTIFICATION BANNER (Demo Fallback Mode) -->
@@ -201,7 +201,7 @@
   <div id="geminiVoiceModal" class="modal-backdrop hidden">
     <div class="voice-orb-box">
       <div class="modal-head" style="width:100%;">
-        <span class="pill" style="background:rgba(167,139,250,0.16);color:#C084FC;border-color:rgba(167,139,250,0.35);">✨ Gemini Live Voice</span>
+        <span class="pill" style="background:rgba(167,139,250,0.16);color:#C084FC;border-color:rgba(167,139,250,0.35);">✨ Gemini 4 Neon · Voice Active</span>
         <button type="button" class="icon-btn" id="closeVoiceOrbBtn">✕</button>
       </div>
       <div class="chip-row" style="justify-content:center;margin:8px 0;">
@@ -212,31 +212,21 @@
       <button type="button" id="voiceOrbBtn" class="gemini-orb" aria-label="Tap to Speak">
         <span class="orb-core">🎙</span>
       </button>
-      <div id="orbStateLabel" class="orb-state-label">Tap the glowing orb &amp; speak in English, தமிழ், or Tanglish</div>
+      <div class="orb-wave-bars" id="orbWaveBars" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div id="orbStateLabel" class="orb-state-label">Tap orb &amp; speak — ask stocks, portfolio P&amp;L, or say "Open Portfolio"</div>
       <div id="orbTranscript" class="orb-transcript"></div>
       <div id="orbReplyBox" class="orb-reply"></div>
-      <div style="display:flex;gap:8px;margin-top:10px;">
-        <button type="button" class="chip active" id="orbAutoLoopBtn">🔁 Auto-Listen: On</button>
-        <button type="button" class="chip" id="orbStopSpeakBtn">⏹ Stop Voice</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- GEMINI API KEY SETTINGS MODAL -->
-  <div id="geminiKeyModal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-head">
-        <strong>✨ Exact Google Gemini Key (Optional)</strong>
-        <button type="button" class="icon-btn" id="closeGeminiKeyBtn">✕</button>
-      </div>
-      <p class="muted small-copy">
-        By default, this app runs Google's open <strong>Gemma-3 4B</strong> locally from Hugging Face.
-        Paste a free Google AI Studio key below to switch to live <strong>gemini-3.5-flash-lite</strong>!
-      </p>
-      <form id="geminiKeyForm" class="pf-form">
-        <input type="password" id="geminiKeyInput" class="search-input" placeholder="AIza..." />
-        <button type="submit" class="auth-submit-btn">Save Gemini Key</button>
+      <form id="orbFallbackForm" class="orb-fallback-form">
+        <input type="text" id="orbManualInput" class="search-input" placeholder="Type voice prompt fallback (e.g. Open Portfolio)..." autocomplete="off" />
+        <button type="submit" class="send-btn" id="orbManualSendBtn">Ask</button>
       </form>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:center;">
+        <button type="button" class="chip active" id="orbAutoLoopBtn">🔁 Auto-Listen: On</button>
+        <button type="button" class="chip active" id="orbMuteBtn">🔊 Voice: On</button>
+        <button type="button" class="chip" id="orbStopSpeakBtn">⏹ Stop</button>
+      </div>
     </div>
   </div>
 
@@ -648,7 +638,7 @@
             </div>
             <div class="faq-item">
               <button type="button" class="faq-q"><span>Can the AI Voice Assistant reply in Tamil, Tanglish, or English?</span><span class="faq-plus">+</span></button>
-              <div class="faq-a">Yes! Open the AI Voice tab or tap 🎙 Live Voice. Google Gemini (gemini-3.5-flash-lite) and local Hugging Face Gemma-3 4B auto-detect English, Tamil (தமிழ்), or Tanglish and answer both market questions and general questions.</div>
+              <div class="faq-a">Yes! Open the AI Voice tab or tap 🎙 Live Voice. Google Gemini 4 Neon (with gemini-flash-latest &amp; Gemma-3 fallback) auto-detects English, Tamil (தமிழ்), or Tanglish and answers both market questions and general questions.</div>
             </div>
             <div class="faq-item">
               <button type="button" class="faq-q"><span>Does Fullscreen Zoom work on candlesticks &amp; offline?</span><span class="faq-plus">+</span></button>
@@ -660,33 +650,31 @@
     </div><!-- /.landscape-grid -->
   </section>
 
-      <!-- TAB 2: VOICE + HUGGING FACE AI ASSISTANT -->
+      <!-- TAB 2: VOICE + GEMINI 4 NEON AI ASSISTANT -->
       <section id="tab-assistant" class="tab-panel">
         <div class="section-head">
-          <h2>✨ Gemini / Gemma-3 AI</h2>
+          <h2>✨ Gemini 4 Neon AI</h2>
           <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
             <button class="chip active" id="openVoiceOrbBtn" type="button">🎙 Live Voice</button>
             <button class="chip" id="micLangToggle" type="button">EN/Tanglish</button>
             <button class="chip" id="autoSpeakToggle" type="button">🔊 Off</button>
-            <button class="chip" id="openGeminiKeyBtn" type="button" title="Configure Google Gemini API Key">🔑</button>
           </div>
         </div>
 
         <div class="quick-prompts" id="quickPrompts">
           <button class="chip" data-q="Stock na enna? Simple ah Tanglish la sollu." type="button">Stock na enna?</button>
           <button class="chip" data-q="RELIANCE.NS epdi iruku? Technicals, MACD & sentiment sollu." type="button">RELIANCE epdi iruku?</button>
+          <button class="chip" data-q="How is my portfolio performing and what is on my watchlist?" type="button">💼 Portfolio Summary</button>
           <button class="chip" data-q="தங்கம் (Gold) மற்றும் வெள்ளி (Silver) விலை நிலவரம் எப்படி உள்ளது?" type="button">தமிழ்: Gold &amp; Silver</button>
-          <button class="chip" data-q="How are Gold, Silver, and Copper performing right now?" type="button">🪙 Gold · Silver · Copper</button>
           <button class="chip" data-q="Compare NVDA vs AAPL and give me top 5 US Top 100 stocks." type="button">🇺🇸 Top 5 US Stocks</button>
-          <button class="chip" data-q="Explain how RSI, MACD, and Bollinger Bands work together with an example." type="button">📚 Learn Technicals</button>
-          <button class="chip" data-q="Write a clean Python function to calculate CAGR and Sharpe Ratio." type="button">💻 General / Coding</button>
+          <button class="chip" data-q="Open NVDA chart and explain its trend." type="button">📈 Voice Cmd: Open NVDA</button>
         </div>
 
         <div class="chat-feed" id="chatFeed">
           <div class="chat-msg assistant">
-            <div class="chat-meta">AI Stock Analysis · Google Gemma-3 4B / Gemini (English · தமிழ் · Tanglish)</div>
+            <div class="chat-meta">AI Stock Analysis · Google Gemini 4 Neon Active (gemini-flash-latest Fallback Ready)</div>
             <div class="chat-bubble">
-              Vanakkam! Tap <strong>🎙 Live Voice</strong> for the Gemini-style voice orb, or ask me <strong>anything</strong> (stocks, Gold/Silver/Copper, coding, math, daily questions) in <strong>English, தமிழ், or Tanglish</strong>!
+              Vanakkam! <strong>Google Gemini 4 Neon</strong> is active with full Market, Portfolio &amp; Watchlist context. Tap <strong>🎙 Live Voice</strong> or type in <strong>English, தமிழ், or Tanglish</strong>!
             </div>
           </div>
         </div>
@@ -985,6 +973,21 @@
             </label>
           </div>
 
+          <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div class="setting-title">Override API Key (Optional)</div>
+                <div class="setting-desc">Default Google Gemini 4 Neon key is active automatically</div>
+              </div>
+              <span class="acct-phone-badge" id="acctGeminiStatusBadge">✓ Default Key Active</span>
+            </div>
+            <div class="phone-input-row">
+              <input type="password" id="acctGeminiKeyInput" class="celestial-input" placeholder="Paste custom Gemini key to override..." autocomplete="off" />
+              <button type="button" class="celestial-chip-btn active" id="acctSaveGeminiKeyBtn">Save</button>
+              <button type="button" class="celestial-chip-btn" id="acctResetGeminiKeyBtn">Default</button>
+            </div>
+          </div>
+
           <div class="acct-logout-wrap">
             <button type="button" class="acct-logout-btn" id="acctLogoutBtn">⎋ Sign Out of Terminal</button>
           </div>
@@ -1006,7 +1009,7 @@
           <div class="about-feature-grid">
             <div class="about-feature-item">
               <strong>🤖 Multilingual AI Core</strong>
-              <span>Google Gemini 3.5 Flash Lite + Hugging Face Gemma-3 4B &amp; FinBERT RAG supporting English, தமிழ், and Tanglish.</span>
+              <span>Google Gemini 4 Neon primary intelligence + gemini-flash-latest &amp; FinBERT RAG supporting English, தமிழ், and Tanglish.</span>
             </div>
             <div class="about-feature-item">
               <strong>📊 Quant &amp; Strategy Lab</strong>
@@ -1058,7 +1061,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=25"></script>
-  <script src="/app.js?v=25"></script>
+  <script src="/otp-service.js?v=27"></script>
+  <script src="/app.js?v=27"></script>
 </body>
 </html>

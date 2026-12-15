@@ -3429,3 +3429,59 @@ body.no-chart-anim .ticker-marquee-bar .marquee-track {
   animation: none !important;
   transition: none !important;
 }
+
+/* Voice Assistant Listening / Speaking Wave Animation & Fallback Input */
+.orb-wave-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 22px;
+  margin-bottom: 6px;
+  opacity: 0.25;
+  transition: opacity 0.2s ease;
+}
+
+.orb-wave-bars span {
+  display: block;
+  width: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #38BDF8, #A855F7);
+}
+
+.orb-wave-bars.active {
+  opacity: 1;
+}
+
+.orb-wave-bars.active span {
+  animation: orbWavePulse 0.75s ease-in-out infinite;
+}
+
+.orb-wave-bars.active span:nth-child(2) { animation-delay: 0.12s; }
+.orb-wave-bars.active span:nth-child(3) { animation-delay: 0.24s; }
+.orb-wave-bars.active span:nth-child(4) { animation-delay: 0.36s; }
+.orb-wave-bars.active span:nth-child(5) { animation-delay: 0.48s; }
+
+.orb-wave-bars.speaking span {
+  background: linear-gradient(180deg, #A855F7, #10B981);
+}
+
+@keyframes orbWavePulse {
+  0%, 100% { height: 6px; }
+  50% { height: 22px; }
+}
+
+.orb-fallback-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.orb-fallback-form .search-input {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+}

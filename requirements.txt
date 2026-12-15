@@ -5,3 +5,4 @@ numpy>=1.26.0
 requests>=2.32.0
 yfinance>=0.2.50
 huggingface-hub>=0.25.0
+google-genai>=3.8.0

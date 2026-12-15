@@ -48,6 +48,7 @@ const state = {
   micLang: "en-IN",
   orbOpen: false,
   orbAutoLoop: true,
+  orbMuted: false,
   chatHistory: [],
   currentTab: "markets",
   navHistory: [{ tab: "markets", ticker: "RELIANCE.NS" }],
@@ -1016,7 +1017,7 @@ function syncClockFromServer(ov) {
 function updateBackButtonState() {
   const backBtn = document.getElementById("topBackBtn");
   if (!backBtn) return;
-  const hasModal = ["accountModal", "weeklyDigestModal", "chartZoomModal", "geminiVoiceModal", "geminiKeyModal", "socialModal"]
+  const hasModal = ["accountModal", "weeklyDigestModal", "chartZoomModal", "geminiVoiceModal", "socialModal"]
     .some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
@@ -1035,7 +1036,6 @@ function goBack() {
       if (state.listening && state.recognition) state.recognition.stop();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     }],
-    ["geminiKeyModal", null],
     ["socialModal", null],
   ];
   for (const [id, cleanup] of modals) {
@@ -1557,6 +1557,42 @@ async function runBacktest() {
   }
 }
 
+function applyAssistantAction(action) {
+  if (!action || !action.type) return;
+  if (action.type === "switch_tab" && action.target) {
+    switchTab(action.target);
+    showToast(`Navigated to ${action.label || action.target}`);
+  } else if (action.type === "open_ticker" && action.target) {
+    jumpToAsset(action.target);
+    showToast(`Opened ${action.target} live chart`);
+  } else if (action.type === "open_account") {
+    const profileBtn = document.getElementById("headerProfileBtn");
+    if (profileBtn) profileBtn.click();
+    const targetBtn = document.querySelector(`#acctTabs .acct-tab-btn[data-acct-tab="${action.target || "settings"}"]`);
+    if (targetBtn) targetBtn.click();
+  }
+}
+
+async function ensureMicPermission() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return { granted: false, reason: "Mic API unavailable — use HTTPS or localhost in Chrome/Edge." };
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return { granted: true };
+  } catch (err) {
+    const name = (err && err.name) || "";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+      return { granted: false, reason: "Microphone permission denied — allow mic access in browser settings." };
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return { granted: false, reason: "No microphone detected — connect an audio input or type below." };
+    }
+    return { granted: false, reason: "Could not access microphone cleanly." };
+  }
+}
+
 async function askAssistant(question) {
   const clean = question.trim();
   if (!clean) return;
@@ -1567,9 +1603,9 @@ async function askAssistant(question) {
   userMsg.innerHTML = `<div class="chat-meta">You</div><div class="chat-bubble">${escapeHtml(clean)}</div>`;
   feed.appendChild(userMsg);
 
-  const thinking = document.createElement("div");
+    const thinking = document.createElement("div");
   thinking.className = "chat-msg assistant";
-  thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis · Hugging Face LLM</div><div class="chat-bubble muted">Thinking with Hugging Face LLM...</div>`;
+  thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis · Google Gemini 4 Neon</div><div class="chat-bubble muted">Thinking with Gemini 4 Neon...</div>`;
   feed.appendChild(thinking);
   thinking.scrollIntoView({ behavior: "smooth", block: "end" });
 
@@ -1593,7 +1629,7 @@ async function askAssistant(question) {
     state.chatHistory.push({ role: "assistant", content: answerText });
     if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
 
-    const metaParts = [data.engine || "Hugging Face AI", data.language_detected || "auto"];
+    const metaParts = [data.engine || "google-gemini (gemini-4-neon)", data.language_detected || "auto"];
     if (refs) metaParts.push(`Assets: ${refs}`);
     const discHtml = data.disclaimer ? `<div class="chat-disclaimer">${escapeHtml(data.disclaimer)}</div>` : "";
     thinking.innerHTML = `
@@ -1601,6 +1637,7 @@ async function askAssistant(question) {
       <div class="chat-bubble">${formatChatMarkdown(answerText)}${discHtml}<button type="button" class="speak-btn">🔊 Listen</button></div>
     `;
     thinking.querySelector(".speak-btn").addEventListener("click", () => speakText(answerText, data.language_detected));
+    if (data.action) applyAssistantAction(data.action);
     if (state.autoSpeak) speakText(answerText, data.language_detected);
   } catch {
     thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis</div><div class="chat-bubble neg">Could not reach AI assistant endpoint.</div>`;
@@ -1613,87 +1650,158 @@ async function askAssistant(question) {
 function setupVoiceInput() {
   const micBtn = document.getElementById("micBtn");
   const orbBtn = document.getElementById("voiceOrbBtn");
+  const waveEl = document.getElementById("orbWaveBars");
+  const orbFallbackForm = document.getElementById("orbFallbackForm");
+  const orbManualInp = document.getElementById("orbManualInput");
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   const setOrbState = (cls, label) => {
     orbBtn.classList.remove("listening", "thinking", "speaking");
     if (cls) orbBtn.classList.add(cls);
+    if (waveEl) {
+      waveEl.classList.toggle("active", cls === "listening" || cls === "speaking");
+      waveEl.classList.toggle("speaking", cls === "speaking");
+    }
     document.getElementById("orbStateLabel").textContent = label;
   };
 
-  if (!SpeechRec) {
-    micBtn.addEventListener("click", () => showToast("Voice mic requires Chrome/Edge HTTPS or localhost"));
-    orbBtn.addEventListener("click", () => showToast("Voice mic requires Chrome/Edge HTTPS or localhost"));
-    return;
+  const runVoiceQuery = async (queryText) => {
+    const clean = String(queryText || "").trim();
+    if (!clean) return;
+    document.getElementById("orbTranscript").textContent = `"${clean}"`;
+    setOrbState("thinking", "Thinking with Gemini 4 Neon...");
+
+    const feed = document.getElementById("chatFeed");
+    const uDiv = document.createElement("div");
+    uDiv.className = "chat-msg user";
+    uDiv.innerHTML = `<div class="chat-meta">You (Voice)</div><div class="chat-bubble">${escapeHtml(clean)}</div>`;
+    feed.appendChild(uDiv);
+
+    try {
+      const res = await fetch("/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: clean,
+          focus_ticker: state.activeTicker,
+          history: state.chatHistory.slice(-4),
+          voice_mode: true
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const ans = data.answer || "No response.";
+      state.chatHistory.push({ role: "user", content: clean });
+      state.chatHistory.push({ role: "assistant", content: ans });
+      if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
+
+      const aDiv = document.createElement("div");
+      aDiv.className = "chat-msg assistant";
+      aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(data.engine || "google-gemini (gemini-4-neon)")} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
+      feed.appendChild(aDiv);
+
+      document.getElementById("orbReplyBox").innerHTML =
+        `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(data.engine || "google-gemini (gemini-4-neon)")} · ${escapeHtml(data.language_detected || "auto")}</div>` +
+        formatChatMarkdown(ans);
+
+      if (data.action) {
+        applyAssistantAction(data.action);
+        document.getElementById("geminiVoiceModal").classList.add("hidden");
+        state.orbOpen = false;
+      }
+
+      if (state.orbMuted) {
+        if (state.orbOpen) setOrbState("", "Reply ready (Audio muted) — tap orb to speak");
+        return;
+      }
+
+      if (state.orbOpen) setOrbState("speaking", "Speaking Gemini 4 Neon response...");
+      speakText(ans, data.language_detected, () => {
+        if (state.orbOpen) {
+          setOrbState("", "Tap orb to speak again");
+          if (state.orbAutoLoop && SpeechRec) setTimeout(startListening, 550);
+        }
+      });
+    } catch {
+      setOrbState("", "Error reaching Gemini assistant — type below or tap orb to retry");
+    }
+  };
+
+  if (orbFallbackForm) {
+    orbFallbackForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = orbManualInp.value.trim();
+      if (!q) return;
+      orbManualInp.value = "";
+      if (state.listening && state.recognition) {
+        try { state.recognition.stop(); } catch {}
+      }
+      await runVoiceQuery(q);
+    });
   }
 
-  const rec = new SpeechRec();
-  rec.interimResults = false;
-  rec.maxAlternatives = 1;
-  state.recognition = rec;
-
-  const startListening = () => {
+  let rec = null;
+  const startListening = async () => {
+    if (!SpeechRec || !rec) {
+      const msg = "SpeechRecognition unsupported in this browser — type your question below.";
+      if (state.orbOpen) setOrbState("", msg);
+      else showToast(msg);
+      return;
+    }
     if (state.listening) return;
+    const perm = await ensureMicPermission();
+    if (!perm.granted) {
+      if (state.orbOpen) setOrbState("", `${perm.reason} Use the text box below.`);
+      else showToast(perm.reason);
+      return;
+    }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     rec.lang = state.micLang;
     state.listening = true;
     micBtn.classList.add("listening");
-    if (state.orbOpen) setOrbState("listening", "Listening... Speak now");
+    if (state.orbOpen) {
+      document.getElementById("orbTranscript").textContent = "Listening...";
+      setOrbState("listening", "Listening... Speak now (Gemini 4 Neon Ready)");
+    }
     try {
       rec.start();
     } catch {
       state.listening = false;
+      micBtn.classList.remove("listening");
     }
   };
 
+  if (!SpeechRec) {
+    micBtn.addEventListener("click", () => showToast("Voice recognition unsupported here — use text chat"));
+    orbBtn.addEventListener("click", () => setOrbState("", "Mic SpeechRecognition unavailable — type your prompt below"));
+    return;
+  }
+
+  rec = new SpeechRec();
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  state.recognition = rec;
+
   rec.onresult = async (event) => {
-    const transcript = event.results[0][0].transcript;
+    let interimText = "";
+    let finalText = "";
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const chunk = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += chunk;
+      else interimText += chunk;
+    }
+
+    if (interimText && state.orbOpen) {
+      document.getElementById("orbTranscript").textContent = `"${interimText.trim()}"`;
+    }
+    if (!finalText) return;
+
+    const transcript = finalText.trim();
     state.listening = false;
     micBtn.classList.remove("listening");
 
     if (state.orbOpen) {
-      document.getElementById("orbTranscript").textContent = `"${transcript}"`;
-      setOrbState("thinking", "Thinking with Gemini / Gemma-3...");
-      const feed = document.getElementById("chatFeed");
-      const uDiv = document.createElement("div");
-      uDiv.className = "chat-msg user";
-      uDiv.innerHTML = `<div class="chat-meta">You (Voice)</div><div class="chat-bubble">${escapeHtml(transcript)}</div>`;
-      feed.appendChild(uDiv);
-      try {
-        const res = await fetch("/api/assistant", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            question: transcript,
-            focus_ticker: state.activeTicker,
-            history: state.chatHistory.slice(-4)
-          })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const ans = data.answer || "No response.";
-        state.chatHistory.push({ role: "user", content: transcript });
-        state.chatHistory.push({ role: "assistant", content: ans });
-        if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
-
-        const aDiv = document.createElement("div");
-        aDiv.className = "chat-msg assistant";
-        aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(data.engine || "AI")} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
-        feed.appendChild(aDiv);
-
-        document.getElementById("orbReplyBox").innerHTML =
-          `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(data.engine || "AI")} · ${escapeHtml(data.language_detected || "auto")}</div>` +
-          formatChatMarkdown(ans);
-        setOrbState("speaking", "Speaking response...");
-        speakText(ans, data.language_detected, () => {
-          if (state.orbOpen) {
-            setOrbState("", "Tap orb to speak again");
-            if (state.orbAutoLoop) setTimeout(startListening, 450);
-          }
-        });
-      } catch {
-        setOrbState("", "Error reaching assistant — tap orb to retry");
-      }
+      await runVoiceQuery(transcript);
       return;
     }
 
@@ -1706,10 +1814,10 @@ function setupVoiceInput() {
     micBtn.classList.remove("listening");
     const err = ev && ev.error ? ev.error : "";
     const msg = err === "not-allowed"
-      ? "Mic permission denied — allow mic access in browser address bar"
+      ? "Mic permission denied — allow mic access or type below"
       : err === "no-speech"
         ? "No speech detected — tap orb and speak clearly"
-        : "Could not capture voice — tap orb to retry";
+        : "Could not capture voice — type below or tap orb to retry";
     if (state.orbOpen) setOrbState("", msg);
     else showToast(msg);
   };
@@ -2575,15 +2683,24 @@ function bindEvents() {
     e.target.textContent = state.micLang === "ta-IN" ? "தமிழ்" : "EN/Tanglish";
   });
 
-  document.getElementById("openVoiceOrbBtn").addEventListener("click", () => {
+  document.getElementById("openVoiceOrbBtn").addEventListener("click", async () => {
     state.orbOpen = true;
     document.getElementById("geminiVoiceModal").classList.remove("hidden");
+    const perm = await ensureMicPermission();
+    const lbl = document.getElementById("orbStateLabel");
+    if (lbl) {
+      lbl.textContent = perm.granted
+        ? "Mic ready (Gemini 4 Neon Active) — tap orb to speak"
+        : `${perm.reason} Use the text input below.`;
+    }
   });
 
   document.getElementById("closeVoiceOrbBtn").addEventListener("click", () => {
     state.orbOpen = false;
     if (state.listening && state.recognition) state.recognition.stop();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    const w = document.getElementById("orbWaveBars");
+    if (w) w.classList.remove("active", "speaking");
     document.getElementById("geminiVoiceModal").classList.add("hidden");
   });
 
@@ -2601,27 +2718,25 @@ function bindEvents() {
     e.target.textContent = state.orbAutoLoop ? "🔁 Auto-Listen: On" : "🔁 Auto-Listen: Off";
   });
 
+  const muteBtn = document.getElementById("orbMuteBtn");
+  if (muteBtn) {
+    muteBtn.addEventListener("click", (e) => {
+      state.orbMuted = !state.orbMuted;
+      e.target.classList.toggle("active", !state.orbMuted);
+      e.target.textContent = state.orbMuted ? "🔇 Voice: Muted" : "🔊 Voice: On";
+      if (state.orbMuted && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const w = document.getElementById("orbWaveBars");
+        if (w) w.classList.remove("active", "speaking");
+      }
+    });
+  }
+
   document.getElementById("orbStopSpeakBtn").addEventListener("click", () => {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  });
-
-  document.getElementById("openGeminiKeyBtn").addEventListener("click", () => {
-    document.getElementById("geminiKeyModal").classList.remove("hidden");
-  });
-  document.getElementById("closeGeminiKeyBtn").addEventListener("click", () => {
-    document.getElementById("geminiKeyModal").classList.add("hidden");
-  });
-  document.getElementById("geminiKeyForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const key = document.getElementById("geminiKeyInput").value.trim();
-    if (!key) return;
-    await fetch("/api/assistant/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gemini_api_key: key })
-    });
-    document.getElementById("geminiKeyModal").classList.add("hidden");
-    showToast("Google Gemini API key activated!");
+    const w = document.getElementById("orbWaveBars");
+    if (w) w.classList.remove("active", "speaking");
+    document.getElementById("voiceOrbBtn").classList.remove("speaking");
   });
 
   document.getElementById("autoSpeakToggle").addEventListener("click", (e) => {
@@ -2765,7 +2880,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=25").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=27").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -2838,6 +2953,14 @@ function bindAccountEvents() {
     modal.classList.remove("hidden");
     updateBackButtonState();
     refreshBugHistory();
+    apiGet("/api/assistant/status").then((st) => {
+      const badge = document.getElementById("acctGeminiStatusBadge");
+      if (badge) {
+        badge.textContent = st.gemini_using_default
+          ? `✓ Default Key Active (${st.gemini_model || "gemini-4-neon"})`
+          : `✓ Custom Key Active (${st.gemini_model || "gemini-4-neon"})`;
+      }
+    }).catch(() => {});
   });
 
   closeBtn.addEventListener("click", () => {
@@ -3040,6 +3163,42 @@ function bindAccountEvents() {
       loadPortfolioTab();
     });
   });
+
+  const saveGeminiBtn = document.getElementById("acctSaveGeminiKeyBtn");
+  const resetGeminiBtn = document.getElementById("acctResetGeminiKeyBtn");
+  if (saveGeminiBtn) {
+    saveGeminiBtn.addEventListener("click", async () => {
+      const keyInp = document.getElementById("acctGeminiKeyInput");
+      const key = (keyInp && keyInp.value.trim()) || "";
+      if (!key) {
+        showToast("Enter a custom API key or tap Default");
+        return;
+      }
+      const res = await fetch("/api/assistant/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gemini_api_key: key })
+      });
+      const data = await res.json();
+      if (keyInp) keyInp.value = "";
+      const badge = document.getElementById("acctGeminiStatusBadge");
+      if (badge && data.status) badge.textContent = `✓ Custom Key Active (${data.status.gemini_model})`;
+      showToast("Custom Gemini API key saved!");
+    });
+  }
+  if (resetGeminiBtn) {
+    resetGeminiBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/assistant/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset_default: true })
+      });
+      const data = await res.json();
+      const badge = document.getElementById("acctGeminiStatusBadge");
+      if (badge && data.status) badge.textContent = `✓ Default Key Active (${data.status.gemini_model})`;
+      showToast("Restored default Gemini 4 Neon key!");
+    });
+  }
 
   document.getElementById("acctLogoutBtn").addEventListener("click", performLogout);
 

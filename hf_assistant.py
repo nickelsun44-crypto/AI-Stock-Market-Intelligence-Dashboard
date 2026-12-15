@@ -28,6 +28,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
+    from google import genai as google_genai  # type: ignore
+except ImportError:
+    google_genai = None
+
+try:
     from llama_cpp import Llama  # type: ignore
 except ImportError:
     Llama = None
@@ -48,9 +53,37 @@ except ImportError:
     AutoTokenizer = None
 
 
+def _load_local_env_files() -> None:
+    """Load .env.local and .env so GEMINI_API_KEY / VITE_GEMINI_API_KEY work across every entrypoint."""
+    base_dir = Path(__file__).resolve().parent
+    for fname in (".env.local", ".env"):
+        env_path = base_dir / fname
+        if not env_path.is_file():
+            continue
+        try:
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                clean = line.strip()
+                if not clean or clean.startswith("#") or "=" not in clean:
+                    continue
+                k, v = clean.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k and v and not os.getenv(k):
+                    os.environ[k] = v
+        except Exception:
+            pass
+
+
+_load_local_env_files()
+
+DEFAULT_GEMINI_API_KEY = (
+    os.getenv("GEMINI_API_KEY", "").strip()
+    or os.getenv("VITE_GEMINI_API_KEY", "").strip()
+)
 DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
 DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-neon")
+DEFAULT_GEMINI_FALLBACK = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-flash-latest")
 DEFAULT_CLOUD_MODEL = os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
 DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 DEFAULT_FINBERT_MODEL = os.getenv("HF_SENTIMENT_MODEL", "ProsusAI/finbert")
@@ -114,7 +147,7 @@ MARKET_KEYWORDS = {
     "s&p", "us", "usa", "india", "market", "rsi", "sma", "macd", "bollinger", "pe",
     "p/e", "eps", "margin", "revenue", "dividend", "volume", "spike", "bullish",
     "bearish", "sentiment", "news", "buy", "sell", "hold", "target", "support",
-    "resistance", "portfolio", "watchlist", "gold", "silver", "copper", "oil",
+    "resistance", "portfolio", "watchlist", "holdings", "alert", "alerts", "p&l", "pnl", "profit", "loss", "gold", "silver", "copper", "oil",
     "crude", "gas", "bitcoin", "btc", "eth", "crypto", "metal", "etf", "invest",
     "trading", "price", "chart", "valuation", "cap", "sector", "bank", "pharma",
 }
@@ -148,29 +181,52 @@ class HuggingFaceStockAssistant:
         self._model = None
         self._tf_attempted = False
         self._load_error: Optional[str] = None
+        self._last_gemini_error: Optional[str] = None
+        self._model_cooldowns: Dict[str, float] = {}
         self._response_cache: Dict[str, Dict[str, Any]] = {}
 
+    @staticmethod
+    def _get_gemini_api_key() -> str:
+        return (
+            os.getenv("GEMINI_API_KEY", "").strip()
+            or os.getenv("VITE_GEMINI_API_KEY", "").strip()
+            or DEFAULT_GEMINI_API_KEY
+        )
+
     def set_gemini_key(self, api_key: str) -> None:
-        os.environ["GEMINI_API_KEY"] = api_key.strip()
+        clean = api_key.strip()
+        if clean:
+            os.environ["GEMINI_API_KEY"] = clean
+            os.environ["VITE_GEMINI_API_KEY"] = clean
+        else:
+            os.environ["GEMINI_API_KEY"] = DEFAULT_GEMINI_API_KEY
+            os.environ["VITE_GEMINI_API_KEY"] = DEFAULT_GEMINI_API_KEY
+        self._last_gemini_error = None
+        self._model_cooldowns.clear()
         self._response_cache.clear()
 
     def clear_cache(self) -> None:
         self._response_cache.clear()
 
     def warmup(self) -> None:
-        """Pre-loads Google Gemma-3 4B GGUF server in background for fast responses."""
-        self._ensure_llama_server()
+        """No-op warmup when Gemini default key is active; loads Gemma-3 only on explicit fallback."""
+        return None
 
     def status(self) -> Dict[str, Any]:
         hf_token_present = bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN"))
-        gemini_present = bool(os.getenv("GEMINI_API_KEY"))
+        active_key = self._get_gemini_api_key()
+        gemini_present = bool(active_key)
+        using_custom_key = bool(DEFAULT_GEMINI_API_KEY and active_key and active_key != DEFAULT_GEMINI_API_KEY)
         gguf_cached = self._find_cached_gguf() is not None
         server_exe = self._find_llama_server_exe() is not None
         return {
             "app_name": "AI Stock Analysis",
-            "primary_llm": f"{self.gguf_repo} ({self.gguf_file})",
+            "primary_llm": f"Google Gemini ({self.gemini_model})",
+            "fallback_llm": f"{self.gguf_repo} ({self.gguf_file})",
             "gemini_model": self.gemini_model,
             "gemini_configured": gemini_present,
+            "gemini_using_default": not using_custom_key,
+            "last_gemini_error": self._last_gemini_error,
             "cloud_llm": self.cloud_model,
             "sentiment_model": DEFAULT_FINBERT_MODEL,
             "llama_server_available": server_exe,
@@ -482,6 +538,7 @@ class HuggingFaceStockAssistant:
         is_market: bool,
         context_text: Optional[str],
         history: Optional[List[Dict[str, str]]] = None,
+        voice_mode: bool = False,
     ) -> List[Dict[str, str]]:
         if lang == "tamil":
             lang_rule = (
@@ -510,20 +567,29 @@ class HuggingFaceStockAssistant:
                 "reply accurately in that exact language."
             )
 
+        voice_rule = (
+            " VOICE SPOKEN RESPONSE MODE: Respond concisely in natural spoken conversational language (2-4 crisp sentences) "
+            "suitable for text-to-speech playback. Do NOT use markdown bold asterisks (**), hashtags (#), bullet symbols, or code blocks."
+            if voice_mode
+            else ""
+        )
+
         if is_market and context_text:
             system_prompt = (
-                "You are Gemini-style AI Stock Analysis Assistant. You answer both general/complex questions and financial analysis questions. "
+                "You are Gemini 4 Neon, AI Stock Analysis Assistant. You answer both general/complex questions and financial analysis questions. "
                 "For this market question, base every price, percentage, indicator (SMA, RSI, MACD, Support/Resistance), and sentiment score "
-                "STRICTLY on the provided Market Data Context. Be concise (4-6 clear bullet points), crisp, and accurate so it completes cleanly. "
+                "STRICTLY on the provided Market Data Context. Be concise and accurate so it completes cleanly. "
                 + lang_rule
+                + voice_rule
             )
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
         else:
             system_prompt = (
-                "You are a helpful, smart multilingual AI Assistant (like Google Gemini), capable of answering ANY general, "
+                "You are Gemini 4 Neon, a smart multilingual AI Assistant capable of answering ANY general, "
                 "educational, coding, math, science, finance-concept, or daily-life question accurately and clearly. "
-                "Do NOT invent live market prices or company tickers (like RELIANCE) when explaining a general question or concept. "
+                "Do NOT invent live market prices or company tickers when explaining a general concept. "
                 + lang_rule
+                + voice_rule
             )
             user_content = question
 
@@ -548,11 +614,188 @@ class HuggingFaceStockAssistant:
         messages.append({"role": "user", "content": user_content})
         return messages
 
+    @staticmethod
+    def _detect_voice_action(question: str, overview_stocks: List[Dict[str, Any]]) -> Optional[Dict[str, str]]:
+        q_low = question.strip().lower()
+        nav_verbs = ("open ", "go to ", "show ", "switch to ", "navigate to ", "take me to ", "view ")
+        is_nav = any(v in q_low for v in nav_verbs)
+        if not is_nav:
+            return None
+
+        if any(w in q_low for w in ("portfolio", "my holdings", "my watchlist", "watchlist")):
+            return {"type": "switch_tab", "target": "portfolio", "label": "Portfolio & Watchlist"}
+        if any(w in q_low for w in ("ai pulse", "sentiment", "news")):
+            return {"type": "switch_tab", "target": "sentiment", "label": "AI Pulse"}
+        if any(w in q_low for w in ("markets+", "screener", "leaderboard", "sectors", "us top 100")):
+            return {"type": "switch_tab", "target": "financials", "label": "Markets+"}
+        if any(w in q_low for w in ("settings", "app settings", "preferences")):
+            return {"type": "open_account", "target": "settings", "label": "App Settings"}
+        if any(w in q_low for w in ("profile", "my account", "edit profile")):
+            return {"type": "open_account", "target": "profile", "label": "Edit Profile"}
+        if any(w in q_low for w in ("bug", "report issue")):
+            return {"type": "open_account", "target": "bug", "label": "Report a Bug"}
+        if any(w in q_low for w in ("markets", "home", "dashboard")):
+            return {"type": "switch_tab", "target": "markets", "label": "Markets Dashboard"}
+
+        for s in overview_stocks:
+            t_low = s["ticker"].lower()
+            short_t = t_low.replace(".ns", "")
+            comp_first = s["company_name"].lower().split()[0]
+            if re.search(rf"\b{re.escape(short_t)}\b", q_low) or t_low in q_low or (len(comp_first) >= 4 and comp_first in q_low):
+                return {"type": "open_ticker", "target": s["ticker"], "label": s["ticker"]}
+        return None
+
+    @staticmethod
+    def _extract_interaction_text(data: Dict[str, Any]) -> str:
+        if isinstance(data.get("output_text"), str) and data["output_text"].strip():
+            return data["output_text"].strip()
+        for bucket_key in ("steps", "outputs"):
+            items = data.get(bucket_key)
+            if not isinstance(items, list):
+                continue
+            texts: List[str] = []
+            for item in reversed(items):
+                if not isinstance(item, dict):
+                    continue
+                if bucket_key == "steps" and item.get("type") not in ("model_output", None):
+                    continue
+                if isinstance(item.get("text"), str) and item["text"].strip():
+                    texts.append(item["text"].strip())
+                content = item.get("content")
+                if isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, dict) and part.get("type") in ("text", None) and part.get("text"):
+                            texts.append(str(part["text"]).strip())
+                if texts:
+                    return "\n".join(texts).strip()
+        return ""
+
+    def _call_gemini_interactions(
+        self,
+        model_name: str,
+        api_key: str,
+        system_prompt: str,
+        contents: List[Dict[str, Any]],
+    ) -> Tuple[Optional[str], Optional[str]]:
+        prompt_parts: List[str] = []
+        for turn in contents[:-1]:
+            role_lbl = "Assistant" if turn.get("role") == "model" else "User"
+            txt = " ".join(p.get("text", "") for p in turn.get("parts", []) if isinstance(p, dict)).strip()
+            if txt:
+                prompt_parts.append(f"{role_lbl}: {txt}")
+        latest_txt = " ".join(p.get("text", "") for p in contents[-1].get("parts", []) if isinstance(p, dict)).strip()
+        full_input = f"{chr(10).join(prompt_parts)}\nUser: {latest_txt}".strip() if prompt_parts else latest_txt
+
+        # Prefer official @google / google-genai SDK Interactions API if installed
+        if google_genai is not None:
+            try:
+                client = google_genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "headers": {"X-goog-api-key": api_key}})
+                kwargs: Dict[str, Any] = {
+                    "model": model_name,
+                    "input": full_input,
+                    "store": False,
+                    "generation_config": {"temperature": 0.35, "max_output_tokens": 1024},
+                }
+                if system_prompt:
+                    kwargs["system_instruction"] = system_prompt
+                interaction = client.interactions.create(**kwargs)
+                text = (getattr(interaction, "output_text", None) or "").strip()
+                if text:
+                    return text, None
+            except Exception as exc:
+                return None, f"SDK Interactions ({model_name}): {exc}"
+
+        # REST Interactions API using X-goog-api-key header ONLY (no ?key= query string)
+        payload: Dict[str, Any] = {
+            "model": model_name,
+            "input": full_input,
+            "store": False,
+            "generation_config": {"temperature": 0.35, "max_output_tokens": 1024},
+        }
+        if system_prompt:
+            payload["system_instruction"] = system_prompt
+        body_bytes = json.dumps(payload).encode("utf-8")
+
+        for ep in (
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+            "https://generativelanguage.googleapis.com/v1/interactions",
+        ):
+            req = urllib.request.Request(
+                ep,
+                data=body_bytes,
+                headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    text = self._extract_interaction_text(data)
+                    if text:
+                        return text, None
+            except urllib.error.HTTPError as exc:
+                err_txt = ""
+                try:
+                    err_txt = exc.read().decode("utf-8", "ignore")[:180]
+                except Exception:
+                    pass
+                last = f"HTTP {exc.code} on {ep} ({model_name}): {err_txt}"
+                if exc.code in (400, 404):
+                    continue
+                return None, last
+            except Exception as exc:
+                return None, f"{ep} ({model_name}): {exc}"
+        return None, f"Interactions unavailable for {model_name}"
+
+    def _call_gemini_generate_content(
+        self,
+        model_name: str,
+        api_key: str,
+        system_prompt: str,
+        contents: List[Dict[str, Any]],
+    ) -> Tuple[Optional[str], Optional[str]]:
+        payload: Dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 1024},
+        }
+        if system_prompt:
+            payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+        body_bytes = json.dumps(payload).encode("utf-8")
+
+        # Strict X-goog-api-key header authentication (never ?key= URL parameter)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=body_bytes,
+            headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+            method="POST",
+        )
+        timeout_sec = 5 if model_name == "gemini-flash-latest" else 25
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                parts = data["candidates"][0]["content"].get("parts", [])
+                non_thought = [p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")]
+                text = "\n".join(t for t in non_thought if t).strip()
+                if not text and parts:
+                    text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")).strip()
+                if text:
+                    return text, None
+                return None, f"Empty output from {model_name}"
+        except urllib.error.HTTPError as exc:
+            err_txt = ""
+            try:
+                err_txt = exc.read().decode("utf-8", "ignore")[:180]
+            except Exception:
+                pass
+            return None, f"HTTP {exc.code} on {model_name}: {err_txt}"
+        except Exception as exc:
+            return None, f"{model_name}: {exc}"
+
     def _generate_gemini_api(self, messages: List[Dict[str, str]]) -> Tuple[Optional[str], Optional[str]]:
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        api_key = self._get_gemini_api_key()
         if not api_key:
             return None, None
-        system_parts = [m["content"] for m in messages if m["role"] == "system"]
+        system_prompt = "\n".join(m["content"] for m in messages if m["role"] == "system").strip()
         contents = []
         for m in messages:
             if m["role"] == "system":
@@ -560,49 +803,41 @@ class HuggingFaceStockAssistant:
             role = "model" if m["role"] == "assistant" else "user"
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
 
-        payload: Dict[str, Any] = {
-            "contents": contents,
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 1024},
-        }
-        if system_parts:
-            payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
-        body_bytes = json.dumps(payload).encode("utf-8")
+        # Priority 1: gemini-4-neon via Interactions API (then generateContent fallback if needed)
+        # Priority 2: gemini-flash-latest via generateContent (X-goog-api-key)
+        # Priority 3: gemini-3.5-flash-lite (verified free-tier resilience)
+        primary_models = []
+        for m_name in (self.gemini_model, DEFAULT_GEMINI_FALLBACK, "gemini-3.5-flash-lite"):
+            if m_name and m_name not in primary_models:
+                primary_models.append(m_name)
 
-        candidates: List[str] = []
-        for m_name in (
-            self.gemini_model,
-            "gemini-flash-latest",
-            "gemini-flash-lite-latest",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
-        ):
-            if m_name and m_name not in candidates:
-                candidates.append(m_name)
-
-        for model_name in candidates:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-            req = urllib.request.Request(
-                url,
-                data=body_bytes,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    parts = data["candidates"][0]["content"].get("parts", [])
-                    non_thought = [p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")]
-                    text = "\n".join(t for t in non_thought if t).strip()
-                    if not text and parts:
-                        text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")).strip()
-                    if len(text) >= 12:
-                        return text, model_name
-            except urllib.error.HTTPError as exc:
-                if exc.code in (400, 404, 429, 500, 503):
-                    continue
-                break
-            except Exception:
+        now_ts = time.time()
+        last_err: Optional[str] = None
+        for model_name in primary_models:
+            if now_ts < self._model_cooldowns.get(model_name, 0.0):
                 continue
+
+            if model_name == "gemini-4-neon":
+                text, err = self._call_gemini_interactions(model_name, api_key, system_prompt, contents)
+                if text:
+                    self._last_gemini_error = None
+                    return text, f"{model_name} · interactions"
+                last_err = err
+                if err and "HTTP 429" in err:
+                    self._model_cooldowns[model_name] = now_ts + 180.0
+                    continue
+
+            text, err = self._call_gemini_generate_content(model_name, api_key, system_prompt, contents)
+            if text:
+                self._last_gemini_error = None
+                return text, model_name
+            last_err = err
+            if model_name != "gemini-3.5-flash-lite" and err and (
+                "timed out" in err.lower() or "HTTP 429" in err or "HTTP 404" in err
+            ):
+                self._model_cooldowns[model_name] = now_ts + 180.0
+
+        self._last_gemini_error = last_err
         return None, None
 
     def _generate_llama_cpp(self, messages: List[Dict[str, str]]) -> Optional[str]:
@@ -681,17 +916,17 @@ class HuggingFaceStockAssistant:
         if not is_market:
             if lang == "tanglish":
                 return (
-                    f"Neenga ketta kelvi: \"{question}\" — Ippo cloud lightweight mode la iruku. "
-                    "Full Gemini / Gemma-3 AI answers venum na local server run pannunga illana app settings la free GEMINI_API_KEY add pannunga."
+                    f"Neenga ketta kelvi: \"{question}\" — Network temporary rate-limit la iruku. "
+                    "Konjam neram kazhichu try pannunga, fallback engine active ah iruku."
                 )
             if lang == "tamil":
                 return (
-                    f"உங்கள் கேள்வி: \"{question}\" — தற்போது லைட் மோட் இயங்குகிறது. "
-                    "முழுமையான பதில்களுக்கு Gemini API Key அல்லது உள்ளூர் Gemma-3 மாதிரியை இயக்கவும்."
+                    f"உங்கள் கேள்வி: \"{question}\" — தற்காலிக நெட்வொர்க் வரம்பு காரணமாக "
+                    "பேக்கப் முறை இயக்கத்தில் உள்ளது. சிறிது நேரத்தில் மீண்டும் முயற்சிக்கவும்."
                 )
             return (
-                "Cloud lightweight mode is active (local Gemma-3 GGUF is not loaded here and no GEMINI_API_KEY / HF_TOKEN is set). "
-                "Add a free Gemini API key in the assistant settings or run locally for full general & multilingual AI reasoning."
+                "Fallback engine active due to temporary Gemini rate limit or offline connection. "
+                "Market analytics and quantitative tools remain fully operational."
             )
 
         bull_cnt = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
@@ -735,16 +970,21 @@ class HuggingFaceStockAssistant:
         sentiment_rows: List[Dict[str, Any]],
         focus_ticker: Optional[str] = None,
         history: Optional[List[Dict[str, str]]] = None,
+        portfolio_context: Optional[Dict[str, Any]] = None,
+        voice_mode: bool = False,
     ) -> Dict[str, Any]:
+        action = self._detect_voice_action(question, overview_stocks)
         cache_key = None
-        if not history:
-            cache_key = f"{question.strip().lower()}::{focus_ticker or ''}::{bool(os.getenv('GEMINI_API_KEY'))}"
+        if not history and not portfolio_context and not action:
+            cache_key = f"{question.strip().lower()}::{focus_ticker or ''}::{voice_mode}::{self._get_gemini_api_key()[:8]}"
             cached = self._response_cache.get(cache_key)
             if cached is not None:
                 return dict(cached)
 
         lang = self.detect_language(question)
-        is_market = self.is_market_question(question, overview_stocks)
+        is_market = self.is_market_question(question, overview_stocks) or bool(portfolio_context and any(
+            w in question.lower() for w in ("portfolio", "holding", "watchlist", "alert", "p&l", "pnl")
+        ))
 
         selected: List[Dict[str, Any]] = []
         context_text: Optional[str] = None
@@ -756,32 +996,67 @@ class HuggingFaceStockAssistant:
                 sentiment_rows=sentiment_rows,
             )
 
+        if portfolio_context:
+            pf = portfolio_context.get("portfolio") or {}
+            wl = portfolio_context.get("watchlist") or []
+            pf_sum = pf.get("summary") or {}
+            holdings = pf.get("holdings") or []
+            pf_lines = [
+                f"User Portfolio Summary: Invested ₹{pf_sum.get('total_invested', 0):,.2f}, "
+                f"Current ₹{pf_sum.get('current_value', 0):,.2f}, Total P&L ₹{pf_sum.get('total_pnl', 0):+,.2f} "
+                f"({pf_sum.get('total_pnl_pct', 0):+.2f}%), Holdings {pf_sum.get('holdings_count', 0)}.",
+            ]
+            if holdings:
+                pf_lines.append("Holdings: " + "; ".join(
+                    f"{h['ticker']} qty {h['quantity']} avg {h['buy_price']} curr {h['current_price']} pnl {h['pnl']:+.0f} ({h['pnl_pct']:+.1f}%)"
+                    for h in holdings[:6]
+                ))
+            if wl:
+                pf_lines.append("Watchlist: " + "; ".join(
+                    f"{w['ticker']} @ {w['close']} (target {w.get('target_price') or 'none'})"
+                    for w in wl[:6]
+                ))
+            extra_pf = "\n".join(pf_lines)
+            context_text = f"{context_text}\n\n{extra_pf}" if context_text else extra_pf
+            is_market = True
+
+        if action:
+            nav_note = f"UI Navigation Action Triggered: {action['type']} -> {action['label']}. Confirm concisely that you opened {action['label']}."
+            context_text = f"{context_text}\n{nav_note}" if context_text else nav_note
+            is_market = True
+
         messages = self._build_messages(
             question=question,
             lang=lang,
             is_market=is_market,
             context_text=context_text,
             history=history,
+            voice_mode=voice_mode,
         )
 
+        # Tier 1 (Primary): Google Gemini 4 Neon (+ gemini-flash-latest / 3.5-flash-lite fallback via X-goog-api-key)
         answer, gemini_used = self._generate_gemini_api(messages)
         engine = f"google-gemini ({gemini_used or self.gemini_model})"
 
+        # Tier 2 (Fallback ONLY if Gemini fails or hits rate limits): Local Gemma-3 4B GGUF
         if not answer:
             local_ans = self._generate_llama_cpp(messages)
             if local_ans:
                 answer = local_ans
-                engine = f"huggingface-gemma3 ({self.gguf_repo})"
+                engine = f"huggingface-gemma3-fallback ({self.gguf_repo})"
 
         if not answer:
             cloud_ans = self._generate_hf_cloud(messages)
             if cloud_ans:
                 answer = cloud_ans
-                engine = f"huggingface-cloud ({self.cloud_model})"
+                engine = f"huggingface-cloud-fallback ({self.cloud_model})"
 
         if not answer:
             answer = self._generate_fallback(question, lang, is_market, selected, overview_stocks)
             engine = "quantitative-rag-fallback"
+
+        if voice_mode and answer:
+            answer = re.sub(r"[*`#]+", "", answer).replace("• ", "").strip()
 
         result = {
             "question": question,
@@ -790,7 +1065,8 @@ class HuggingFaceStockAssistant:
             "answer": answer,
             "engine": engine,
             "referenced_tickers": [s["ticker"] for s in selected],
-            "disclaimer": DISCLAIMER if is_market else "",
+            "action": action,
+            "disclaimer": DISCLAIMER if (is_market and not action) else "",
         }
         if cache_key and not engine.startswith("quantitative"):
             if len(self._response_cache) >= 64:

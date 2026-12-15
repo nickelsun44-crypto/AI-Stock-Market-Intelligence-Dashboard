@@ -1,10 +1,10 @@
-const CACHE_NAME = "stockai-pwa-v25";
+const CACHE_NAME = "stockai-pwa-v27";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=25",
-  "/otp-service.js?v=25",
-  "/app.js?v=25",
+  "/styles.css?v=27",
+  "/otp-service.js?v=27",
+  "/app.js?v=27",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

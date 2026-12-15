@@ -49,18 +49,19 @@ MOBILE_DIR = BASE_DIR / "mobile"
 
 
 def _load_dotenv() -> None:
-    env_file = BASE_DIR / ".env"
-    if not env_file.is_file():
-        return
-    for line in env_file.read_text(encoding="utf-8").splitlines():
-        clean = line.strip()
-        if not clean or clean.startswith("#") or "=" not in clean:
+    for fname in (".env.local", ".env"):
+        env_file = BASE_DIR / fname
+        if not env_file.is_file():
             continue
-        k, v = clean.split("=", 1)
-        k = k.strip()
-        v = v.strip().strip('"').strip("'")
-        if k and v and not os.getenv(k):
-            os.environ[k] = v
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            clean = line.strip()
+            if not clean or clean.startswith("#") or "=" not in clean:
+                continue
+            k, v = clean.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and v and not os.getenv(k):
+                os.environ[k] = v
 
 
 _load_dotenv()
@@ -553,11 +554,21 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         if set_cookie is not None:
             self.send_header("Set-Cookie", set_cookie)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.end_headers()
 
     def _read_json_body(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -902,13 +913,19 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/assistant/config":
+            reset_default = bool(body.get("reset_default", False))
             gemini_key = str(body.get("gemini_api_key", "")).strip()
+            if reset_default:
+                AI_ASSISTANT.set_gemini_key("")
+                self._send_json({"saved": True, "status": AI_ASSISTANT.status()})
+                return
             if gemini_key:
                 AI_ASSISTANT.set_gemini_key(gemini_key)
                 env_path = BASE_DIR / ".env"
                 existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
-                updated = [ln for ln in existing if not ln.startswith("GEMINI_API_KEY=")]
+                updated = [ln for ln in existing if not ln.startswith("GEMINI_API_KEY=") and not ln.startswith("VITE_GEMINI_API_KEY=")]
                 updated.append(f"GEMINI_API_KEY={gemini_key}")
+                updated.append(f"VITE_GEMINI_API_KEY={gemini_key}")
                 env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
             self._send_json({"saved": True, "status": AI_ASSISTANT.status()})
             return
@@ -917,17 +934,24 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
             history = body.get("history")
+            voice_mode = bool(body.get("voice_mode", False))
             if not question:
                 self._send_json({"error": "Please enter a question."}, status=HTTPStatus.BAD_REQUEST)
                 return
             overview = DATA_STORE.get_overview(sector="All")["stocks"]
             sent_rows = DATA_STORE.get_sentiment_snapshot()
+            pf_ctx = {
+                "portfolio": PORTFOLIO_STORE.list_portfolio(DATA_STORE.latest_by_ticker()),
+                "watchlist": PORTFOLIO_STORE.list_watchlist(DATA_STORE.latest_by_ticker()),
+            }
             reply = AI_ASSISTANT.ask(
                 question=question,
                 overview_stocks=overview,
                 sentiment_rows=sent_rows,
                 focus_ticker=str(focus_ticker) if focus_ticker else None,
                 history=history if isinstance(history, list) else None,
+                portfolio_context=pf_ctx,
+                voice_mode=voice_mode,
             )
             self._send_json(reply)
             return
