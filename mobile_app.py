@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import datetime as dt
 import json
@@ -23,12 +24,14 @@ import os
 import socket
 import threading
 import time
+import urllib.error
+import urllib.request
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 from hf_assistant import HuggingFaceStockAssistant
 from portfolio_store import UserPortfolioStore, run_strategy_backtest, scan_smart_alerts
@@ -480,6 +483,53 @@ def _daily_auto_sync_loop() -> None:
             pass
 
 
+def _dispatch_live_sms(phone: str, code: str) -> Dict[str, Any]:
+    """Send live SMS via Twilio or Fast2SMS when configured; else return demo-sms."""
+    twilio_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+    twilio_tok = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    twilio_from = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+    fast_key = (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY") or "").strip()
+
+    msg = f"Your Celestial Terminal verification code is {code}. Valid for 5 minutes."
+
+    if twilio_sid and twilio_tok and twilio_from:
+        try:
+            url = f"https://api.twilio.com/2010-04-01/Accounts/{twilio_sid}/Messages.json"
+            data = urlencode({"To": phone, "From": twilio_from, "Body": msg}).encode("utf-8")
+            auth_b64 = base64.b64encode(f"{twilio_sid}:{twilio_tok}".encode("utf-8")).decode("ascii")
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Authorization": f"Basic {auth_b64}", "Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if 200 <= resp.status < 300:
+                    return {"mode": "live-twilio", "delivered": True}
+        except Exception:
+            pass
+
+    if fast_key:
+        try:
+            digits = phone.lstrip("+")
+            if digits.startswith("91") and len(digits) == 12:
+                digits = digits[2:]
+            payload = json.dumps({"route": "q", "message": msg, "language": "english", "numbers": digits}).encode("utf-8")
+            req = urllib.request.Request(
+                "https://www.fast2sms.com/dev/bulkV2",
+                data=payload,
+                headers={"authorization": fast_key, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if 200 <= resp.status < 300:
+                    return {"mode": "live-fast2sms", "delivered": True}
+        except Exception:
+            pass
+
+    return {"mode": "demo-sms", "delivered": False}
+
+
 class MobilePWAHandler(BaseHTTPRequestHandler):
     server_version = "StockAIMobilePWA/3.0"
 
@@ -537,7 +587,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         data = target.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime)
-        if target.name in ("sw.js", "index.html", "styles.css", "app.js", "manifest.json"):
+        if target.name in ("sw.js", "index.html", "styles.css", "app.js", "otp-service.js", "manifest.json"):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
             self.send_header("Cache-Control", "public, max-age=3600")
@@ -561,8 +611,41 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                         "google_configured": bool(os.getenv("GOOGLE_CLIENT_ID")),
                         "facebook_configured": bool(os.getenv("FACEBOOK_APP_ID")),
                     },
+                    "sms": {
+                        "provider": (
+                            "twilio"
+                            if (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
+                            else ("fast2sms" if (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY")) else "demo-sms")
+                        ),
+                        "firebase_configured": bool(os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY")),
+                    },
                 }
             )
+            return
+
+        if path == "/api/auth/otp/config":
+            self._send_json(
+                {
+                    "provider": (
+                        "twilio"
+                        if (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
+                        else ("fast2sms" if (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY")) else "demo-sms")
+                    ),
+                    "live_sms_configured": bool(
+                        (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
+                        or os.getenv("FAST2SMS_API_KEY")
+                        or os.getenv("VITE_SMS_API_KEY")
+                    ),
+                    "firebase_configured": bool(os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY")),
+                }
+            )
+            return
+
+        if path == "/api/bugs":
+            token = self._get_session_token()
+            user = PORTFOLIO_STORE.get_session_user(token)
+            tickets = PORTFOLIO_STORE.list_bug_reports(user_id=user["id"] if user else None)
+            self._send_json({"tickets": tickets})
             return
 
         if path == "/api/health":
@@ -630,10 +713,25 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         body = self._read_json_body()
 
+        if parsed.path == "/api/auth/register":
+            login_id = str(body.get("login_id", "")).strip()
+            password = str(body.get("password", ""))
+            full_name = str(body.get("full_name", "")).strip()
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            res = PORTFOLIO_STORE.register_user(login_id, password, full_name, phone=phone, country_code=country_code)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            return
+
         if parsed.path == "/api/auth/login":
             login_id = str(body.get("login_id", "")).strip()
             password = str(body.get("password", ""))
-            res = PORTFOLIO_STORE.authenticate_user(login_id, password)
+            country_code = str(body.get("country_code", "+91")).strip()
+            res = PORTFOLIO_STORE.authenticate_user(login_id, password, country_code=country_code)
             if "error" in res:
                 self._send_json(res, status=HTTPStatus.UNAUTHORIZED)
                 return
@@ -641,16 +739,112 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json({"authenticated": True, **res}, set_cookie=cookie)
             return
 
-        if parsed.path == "/api/auth/register":
-            login_id = str(body.get("login_id", "")).strip()
-            password = str(body.get("password", ""))
-            full_name = str(body.get("full_name", "")).strip()
-            res = PORTFOLIO_STORE.register_user(login_id, password, full_name)
+        if parsed.path == "/api/auth/otp/send":
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            purpose = str(body.get("purpose", "login")).strip().lower()
+            res = PORTFOLIO_STORE.create_otp(phone, country_code=country_code, purpose=purpose)
             if "error" in res:
                 self._send_json(res, status=HTTPStatus.BAD_REQUEST)
                 return
-            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
-            self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            delivery = _dispatch_live_sms(res["phone"], res["code"])
+            payload: Dict[str, Any] = {
+                "ok": True,
+                "phone": res["phone"],
+                "purpose": res["purpose"],
+                "expires_in": res["expires_in"],
+                "delivery_mode": delivery["mode"],
+            }
+            if delivery["mode"] == "demo-sms":
+                payload["demo_otp"] = res["code"]
+            self._send_json(payload)
+            return
+
+        if parsed.path == "/api/auth/otp/verify":
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            code = str(body.get("code", "")).strip()
+            purpose = str(body.get("purpose", "login")).strip().lower()
+            full_name = str(body.get("full_name", "")).strip()
+            current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            res = PORTFOLIO_STORE.verify_otp(
+                phone,
+                code,
+                country_code=country_code,
+                purpose=purpose,
+                full_name=full_name,
+                current_user_id=current_user["id"] if current_user else None,
+            )
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            if "token" in res:
+                cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+                self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            else:
+                self._send_json(res)
+            return
+
+        if parsed.path == "/api/auth/password/reset":
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            reset_token = str(body.get("reset_token", "")).strip()
+            new_password = str(body.get("new_password", ""))
+            res = PORTFOLIO_STORE.reset_password_with_otp(
+                phone,
+                reset_token=reset_token,
+                new_password=new_password,
+                country_code=country_code,
+            )
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/user/profile":
+            current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            if current_user is None:
+                self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            res = PORTFOLIO_STORE.update_user_profile(
+                user_id=current_user["id"],
+                full_name=str(body.get("full_name", "")),
+                username=str(body.get("username", "")),
+                avatar_style=str(body.get("avatar_style", "celestial-gold")),
+            )
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/user/settings":
+            user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            if user is None:
+                self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            settings = body.get("settings") if isinstance(body.get("settings"), dict) else body
+            res = PORTFOLIO_STORE.update_user_settings(user_id=user["id"], settings=settings)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/bugs":
+            current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            res = PORTFOLIO_STORE.create_bug_report(
+                category=str(body.get("category", "Other")),
+                description=str(body.get("description", "")),
+                user=current_user,
+                attachment_name=str(body.get("attachment_name", "")),
+                diagnostics=body.get("diagnostics") if isinstance(body.get("diagnostics"), dict) else {},
+            )
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
             return
 
         if parsed.path == "/api/auth/social":

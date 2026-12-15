@@ -10,6 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import json
+import re
 import secrets
 import sqlite3
 import threading
@@ -81,13 +83,67 @@ class UserPortfolioStore:
                 """
             )
             count_u = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "phone" not in existing_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
+            if "username" not in existing_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN username TEXT DEFAULT ''")
+            if "avatar_style" not in existing_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN avatar_style TEXT DEFAULT 'celestial-gold'")
+            if "settings_json" not in existing_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN settings_json TEXT DEFAULT '{}'")
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS otp_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    phone TEXT NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    purpose TEXT NOT NULL,
+                    verified INTEGER DEFAULT 0,
+                    reset_token TEXT DEFAULT '',
+                    expires_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS bug_reports (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_id TEXT NOT NULL DEFAULT '',
+                    user_id INTEGER,
+                    username TEXT DEFAULT '',
+                    category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    attachment_name TEXT DEFAULT '',
+                    diagnostics_json TEXT DEFAULT '{}',
+                    status TEXT DEFAULT 'Open',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+
             if count_u == 0:
                 now = dt.datetime.now().isoformat(timespec="seconds")
                 demo_hash = self._hash_password("stock123")
                 conn.execute(
-                    "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    ("demo@aistock.in", "demo@aistock.in", "Trader Demo", "local", demo_hash, now),
+                    """
+                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    ("demo@aistock.in", "demo@aistock.in", "Trader Demo", "local", demo_hash, "+919876543210", "trader_demo", "celestial-gold", "{}", now),
                 )
+            else:
+                # Ensure legacy demo user and existing rows have linked phone/username defaults
+                conn.execute(
+                    "UPDATE users SET phone = '+919876543210' WHERE login_id = 'demo@aistock.in' AND (phone IS NULL OR phone = '')"
+                )
+                missing_u = conn.execute("SELECT id, login_id, full_name FROM users WHERE username IS NULL OR username = ''").fetchall()
+                for row in missing_u:
+                    seed = row["login_id"].split("@")[0] if "@" in (row["login_id"] or "") else (row["full_name"] or f"trader_{row['id']}")
+                    uname = self._make_unique_username(conn, seed, exclude_user_id=row["id"])
+                    conn.execute("UPDATE users SET username = ? WHERE id = ?", (uname, row["id"]))
             count_w = conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0]
             if count_w == 0:
                 now = dt.datetime.now().isoformat(timespec="seconds")
@@ -115,6 +171,77 @@ class UserPortfolioStore:
         candidate = cls._hash_password(password, salt_hex).split("$", 1)[1]
         return hmac.compare_digest(candidate, expected_dk)
 
+    @staticmethod
+    def _default_settings() -> Dict[str, Any]:
+        return {
+            "realtime_alerts": True,
+            "notifications": True,
+            "default_currency": "INR",
+            "chart_animations": True,
+        }
+
+    @classmethod
+    def _parse_settings(cls, raw: Optional[str]) -> Dict[str, Any]:
+        base = cls._default_settings()
+        if not raw:
+            return base
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                base.update(parsed)
+        except Exception:
+            pass
+        return base
+
+    @staticmethod
+    def normalize_phone(phone_raw: str, country_code: str = "+91") -> str:
+        raw = str(phone_raw or "").strip()
+        if not raw:
+            return ""
+        digits_only = re.sub(r"\D", "", raw)
+        if raw.startswith("+"):
+            if 10 <= len(digits_only) <= 15:
+                return f"+{digits_only}"
+            return ""
+        cc_digits = re.sub(r"\D", "", str(country_code or "+91")) or "91"
+        if len(digits_only) == 10:
+            return f"+{cc_digits}{digits_only}"
+        if 11 <= len(digits_only) <= 15 and digits_only.startswith(cc_digits):
+            return f"+{digits_only}"
+        return ""
+
+    @staticmethod
+    def _make_unique_username(conn: sqlite3.Connection, seed: str, exclude_user_id: Optional[int] = None) -> str:
+        slug = re.sub(r"[^a-z0-9_]", "_", str(seed or "").strip().lower())
+        slug = re.sub(r"_+", "_", slug).strip("_")[:20] or "trader"
+        if len(slug) < 3:
+            slug = f"{slug}_ai"
+        candidate = slug
+        idx = 1
+        while True:
+            if exclude_user_id is not None:
+                hit = conn.execute("SELECT id FROM users WHERE LOWER(username) = ? AND id != ?", (candidate, exclude_user_id)).fetchone()
+            else:
+                hit = conn.execute("SELECT id FROM users WHERE LOWER(username) = ?", (candidate,)).fetchone()
+            if hit is None:
+                return candidate
+            idx += 1
+            candidate = f"{slug[:18]}_{idx}"
+
+    def _serialize_user(self, row: sqlite3.Row) -> Dict[str, Any]:
+        keys = set(row.keys())
+        return {
+            "id": row["id"],
+            "login_id": row["login_id"],
+            "email": row["email"],
+            "full_name": row["full_name"],
+            "provider": row["provider"],
+            "phone": (row["phone"] if "phone" in keys else "") or "",
+            "username": (row["username"] if "username" in keys else "") or "",
+            "avatar_style": (row["avatar_style"] if "avatar_style" in keys else "celestial-gold") or "celestial-gold",
+            "settings": self._parse_settings(row["settings_json"] if "settings_json" in keys else "{}"),
+        }
+
     def _create_session(self, conn: sqlite3.Connection, user_row: sqlite3.Row) -> Dict[str, Any]:
         token = secrets.token_urlsafe(32)
         now = dt.datetime.now()
@@ -126,41 +253,58 @@ class UserPortfolioStore:
         conn.commit()
         return {
             "token": token,
-            "user": {
-                "id": user_row["id"],
-                "login_id": user_row["login_id"],
-                "email": user_row["email"],
-                "full_name": user_row["full_name"],
-                "provider": user_row["provider"],
-            },
+            "user": self._serialize_user(user_row),
         }
 
-    def register_user(self, login_id: str, password: str, full_name: str = "") -> Dict[str, Any]:
-        clean_id = login_id.strip().lower()
+    def register_user(
+        self,
+        login_id: str,
+        password: str,
+        full_name: str = "",
+        phone: str = "",
+        country_code: str = "+91",
+    ) -> Dict[str, Any]:
+        norm_phone = self.normalize_phone(phone or login_id, country_code)
+        clean_id = (login_id or "").strip().lower() or norm_phone
         if not clean_id or len(password) < 4:
-            return {"error": "Enter a valid Login ID / Email and password (min 4 chars)."}
-        display_name = full_name.strip() or clean_id.split("@")[0].title()
+            return {"error": "Enter a valid Login ID / Phone and password (min 4 chars)."}
+        display_name = full_name.strip() or (clean_id.split("@")[0].title() if "@" in clean_id else f"Trader {clean_id[-4:]}")
         now = dt.datetime.now().isoformat(timespec="seconds")
         pw_hash = self._hash_password(password)
         with self._lock, self._connect() as conn:
             existing = conn.execute("SELECT id FROM users WHERE login_id = ?", (clean_id,)).fetchone()
             if existing is not None:
                 return {"error": "Account already exists. Please Sign In."}
+            if norm_phone:
+                phone_hit = conn.execute("SELECT id FROM users WHERE phone = ?", (norm_phone,)).fetchone()
+                if phone_hit is not None:
+                    return {"error": "Phone number already registered. Please Sign In."}
+            uname = self._make_unique_username(conn, display_name or clean_id)
             cur = conn.execute(
-                "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, 'local', ?, ?)",
-                (clean_id, clean_id, display_name, pw_hash, now),
+                """
+                INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                VALUES (?, ?, ?, 'local', ?, ?, ?, 'celestial-gold', '{}', ?)
+                """,
+                (clean_id, clean_id, display_name, pw_hash, norm_phone, uname, now),
             )
             user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
             return self._create_session(conn, user_row)
 
-    def authenticate_user(self, login_id: str, password: str) -> Dict[str, Any]:
+    def authenticate_user(self, login_id: str, password: str, country_code: str = "+91") -> Dict[str, Any]:
         clean_id = login_id.strip().lower()
+        norm_phone = self.normalize_phone(login_id, country_code)
         with self._lock, self._connect() as conn:
-            user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_id,)).fetchone()
+            if norm_phone:
+                user_row = conn.execute(
+                    "SELECT * FROM users WHERE login_id = ? OR phone = ?",
+                    (clean_id, norm_phone),
+                ).fetchone()
+            else:
+                user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_id,)).fetchone()
             if user_row is None or not user_row["password_hash"]:
-                return {"error": "Invalid Login ID or Password."}
+                return {"error": "Invalid Login ID / Phone or Password."}
             if not self._verify_password(password, user_row["password_hash"]):
-                return {"error": "Invalid Login ID or Password."}
+                return {"error": "Invalid Login ID / Phone or Password."}
             return self._create_session(conn, user_row)
 
     def social_login(self, provider: str, email: str, full_name: str = "") -> Dict[str, Any]:
@@ -173,9 +317,13 @@ class UserPortfolioStore:
         with self._lock, self._connect() as conn:
             user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_email,)).fetchone()
             if user_row is None:
+                uname = self._make_unique_username(conn, clean_email.split("@")[0])
                 cur = conn.execute(
-                    "INSERT INTO users (login_id, email, full_name, provider, password_hash, created_at) VALUES (?, ?, ?, ?, '', ?)",
-                    (clean_email, clean_email, display_name, clean_provider, now),
+                    """
+                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                    VALUES (?, ?, ?, ?, '', '', ?, 'celestial-nebula', '{}', ?)
+                    """,
+                    (clean_email, clean_email, display_name, clean_provider, uname, now),
                 )
                 user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
             return self._create_session(conn, user_row)
@@ -186,7 +334,7 @@ class UserPortfolioStore:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT u.id, u.login_id, u.email, u.full_name, u.provider, s.expires_at
+                SELECT u.*, s.expires_at
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token = ?
@@ -199,13 +347,237 @@ class UserPortfolioStore:
                 conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
                 conn.commit()
                 return None
+            return self._serialize_user(row)
+
+    def create_otp(self, phone_raw: str, country_code: str = "+91", purpose: str = "login") -> Dict[str, Any]:
+        phone = self.normalize_phone(phone_raw, country_code)
+        if not phone:
+            return {"error": "Enter a valid 10-digit mobile number."}
+        clean_purpose = purpose if purpose in ("login", "register", "reset", "link_phone") else "login"
+        with self._lock, self._connect() as conn:
+            if clean_purpose == "reset":
+                hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
+                if hit is None:
+                    return {"error": f"No registered account found for {phone}. Try Create Account or demo +91 9876543210."}
+            code = f"{secrets.randbelow(900000) + 100000}"
+            code_hash = self._hash_password(code)
+            now = dt.datetime.now()
+            expires = (now + dt.timedelta(minutes=5)).isoformat(timespec="seconds")
+            conn.execute(
+                "INSERT INTO otp_codes (phone, code_hash, purpose, verified, reset_token, expires_at, created_at) VALUES (?, ?, ?, 0, '', ?, ?)",
+                (phone, code_hash, clean_purpose, expires, now.isoformat(timespec="seconds")),
+            )
+            conn.commit()
+        return {"ok": True, "phone": phone, "purpose": clean_purpose, "code": code, "expires_in": 300}
+
+    def verify_otp(
+        self,
+        phone_raw: str,
+        code: str,
+        country_code: str = "+91",
+        purpose: str = "login",
+        full_name: str = "",
+        current_user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        phone = self.normalize_phone(phone_raw, country_code)
+        clean_code = re.sub(r"\D", "", str(code or ""))
+        if not phone or len(clean_code) != 6:
+            return {"error": "Please enter the complete 6-digit OTP."}
+        clean_purpose = purpose if purpose in ("login", "register", "reset", "link_phone") else "login"
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM otp_codes
+                WHERE phone = ? AND purpose = ? AND verified = 0
+                ORDER BY id DESC LIMIT 1
+                """,
+                (phone, clean_purpose),
+            ).fetchone()
+            if row is None or row["expires_at"] < now_iso:
+                return {"error": "OTP expired or not requested. Please tap Resend OTP."}
+            if not self._verify_password(clean_code, row["code_hash"]):
+                return {"error": "Invalid 6-digit OTP. Please check and try again."}
+
+            reset_token = secrets.token_urlsafe(24) if clean_purpose == "reset" else ""
+            conn.execute(
+                "UPDATE otp_codes SET verified = 1, reset_token = ? WHERE id = ?",
+                (reset_token, row["id"]),
+            )
+
+            if clean_purpose == "reset":
+                conn.commit()
+                return {"verified": True, "purpose": "reset", "phone": phone, "reset_token": reset_token}
+
+            if clean_purpose == "link_phone":
+                if not current_user_id:
+                    return {"error": "Sign in required to link a phone number."}
+                conflict = conn.execute("SELECT id FROM users WHERE phone = ? AND id != ?", (phone, current_user_id)).fetchone()
+                if conflict is not None:
+                    return {"error": "This phone number is already linked to another account."}
+                conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, current_user_id))
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (current_user_id,)).fetchone()
+                conn.commit()
+                return {"verified": True, "purpose": "link_phone", "phone": phone, "user": self._serialize_user(user_row)}
+
+            # Login / Register via verified mobile OTP
+            user_row = conn.execute(
+                "SELECT * FROM users WHERE phone = ? OR login_id = ?",
+                (phone, phone),
+            ).fetchone()
+            if user_row is None:
+                display_name = full_name.strip() or f"Celestial Trader {phone[-4:]}"
+                uname = self._make_unique_username(conn, full_name or f"trader_{phone[-4:]}")
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                    VALUES (?, '', ?, 'phone', '', ?, ?, 'celestial-gold', '{}', ?)
+                    """,
+                    (phone, display_name, phone, uname, now_iso),
+                )
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            elif full_name.strip() and clean_purpose == "register":
+                conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name.strip(), user_row["id"]))
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
+
+            sess = self._create_session(conn, user_row)
+            return {"verified": True, "purpose": clean_purpose, **sess}
+
+    def reset_password_with_otp(
+        self,
+        phone_raw: str,
+        reset_token: str,
+        new_password: str,
+        country_code: str = "+91",
+    ) -> Dict[str, Any]:
+        phone = self.normalize_phone(phone_raw, country_code)
+        if not phone or not reset_token:
+            return {"error": "OTP verification required before resetting password."}
+        if len(new_password or "") < 6:
+            return {"error": "New password must be at least 6 characters."}
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            otp_row = conn.execute(
+                """
+                SELECT id, expires_at FROM otp_codes
+                WHERE phone = ? AND purpose = 'reset' AND verified = 1 AND reset_token = ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (phone, reset_token),
+            ).fetchone()
+            if otp_row is None or otp_row["expires_at"] < now_iso:
+                return {"error": "Reset session expired. Please verify OTP again."}
+            user_row = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
+            if user_row is None:
+                return {"error": "Account not found for this phone number."}
+            pw_hash = self._hash_password(new_password)
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_row["id"]))
+            conn.execute("UPDATE otp_codes SET reset_token = '' WHERE id = ?", (otp_row["id"],))
+            conn.commit()
+            return {"reset": True, "phone": phone}
+
+    def update_user_profile(
+        self,
+        user_id: int,
+        full_name: str,
+        username: str,
+        avatar_style: str = "celestial-gold",
+    ) -> Dict[str, Any]:
+        clean_name = str(full_name or "").strip()
+        if len(clean_name) < 2:
+            return {"error": "Full Name must be at least 2 characters."}
+        clean_uname = str(username or "").strip().lstrip("@").lower()
+        if not re.match(r"^[a-z0-9_]{3,24}$", clean_uname):
+            return {"error": "Username must be 3–24 characters using lowercase letters, numbers, or underscores."}
+        with self._lock, self._connect() as conn:
+            conflict = conn.execute(
+                "SELECT id FROM users WHERE LOWER(username) = ? AND id != ?",
+                (clean_uname, user_id),
+            ).fetchone()
+            if conflict is not None:
+                return {"error": f"@{clean_uname} is already taken. Try another username."}
+            conn.execute(
+                "UPDATE users SET full_name = ?, username = ?, avatar_style = ? WHERE id = ?",
+                (clean_name, clean_uname, str(avatar_style or "celestial-gold"), user_id),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return {"updated": True, "user": self._serialize_user(row)}
+
+    def update_user_settings(self, user_id: int, settings: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                return {"error": "User not found."}
+            merged = self._parse_settings(row["settings_json"])
+            for k in ("realtime_alerts", "notifications", "chart_animations"):
+                if k in settings:
+                    merged[k] = bool(settings[k])
+            if "default_currency" in settings and str(settings["default_currency"]).upper() in ("INR", "USD"):
+                merged["default_currency"] = str(settings["default_currency"]).upper()
+            conn.execute("UPDATE users SET settings_json = ? WHERE id = ?", (json.dumps(merged), user_id))
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return {"saved": True, "user": self._serialize_user(row)}
+
+    def create_bug_report(
+        self,
+        category: str,
+        description: str,
+        user: Optional[Dict[str, Any]] = None,
+        attachment_name: str = "",
+        diagnostics: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        clean_desc = str(description or "").strip()
+        if len(clean_desc) < 5:
+            return {"error": "Please enter a brief description (at least 5 characters)."}
+        clean_cat = str(category or "Other").strip() or "Other"
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO bug_reports (ticket_id, user_id, username, category, description, attachment_name, diagnostics_json, status, created_at)
+                VALUES ('', ?, ?, ?, ?, ?, ?, 'Open', ?)
+                """,
+                (
+                    user["id"] if user else None,
+                    user.get("username", "") if user else "",
+                    clean_cat,
+                    clean_desc,
+                    str(attachment_name or "")[:120],
+                    json.dumps(diagnostics or {}),
+                    now_iso,
+                ),
+            )
+            row_id = cur.lastrowid
+            ticket_id = f"#BUG-{1041 + int(row_id)}"
+            conn.execute("UPDATE bug_reports SET ticket_id = ? WHERE id = ?", (ticket_id, row_id))
+            conn.commit()
             return {
-                "id": row["id"],
-                "login_id": row["login_id"],
-                "email": row["email"],
-                "full_name": row["full_name"],
-                "provider": row["provider"],
+                "submitted": True,
+                "ticket": {
+                    "ticket_id": ticket_id,
+                    "category": clean_cat,
+                    "description": clean_desc,
+                    "attachment_name": str(attachment_name or "")[:120],
+                    "status": "Open",
+                    "created_at": now_iso,
+                },
             }
+
+    def list_bug_reports(self, user_id: Optional[int] = None, limit: int = 8) -> List[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            if user_id:
+                rows = conn.execute(
+                    "SELECT ticket_id, category, description, attachment_name, status, created_at FROM bug_reports WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                    (user_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT ticket_id, category, description, attachment_name, status, created_at FROM bug_reports ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(r) for r in rows]
 
     def logout_session(self, token: str) -> None:
         if not token:

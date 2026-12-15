@@ -1,8 +1,24 @@
 const state = {
   user: null,
   authMode: "login",
+  authMethod: "otp",
+  otpSession: null,
+  otpCountdownTimer: null,
   socialProvider: "google",
   offlineMode: localStorage.getItem("aistock_offline") === "1",
+  settings: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("aistock_settings") || "{}");
+      return {
+        realtime_alerts: saved.realtime_alerts !== undefined ? Boolean(saved.realtime_alerts) : true,
+        notifications: saved.notifications !== undefined ? Boolean(saved.notifications) : true,
+        default_currency: saved.default_currency === "USD" ? "USD" : "INR",
+        chart_animations: saved.chart_animations !== undefined ? Boolean(saved.chart_animations) : true
+      };
+    } catch {
+      return { realtime_alerts: true, notifications: true, default_currency: "INR", chart_animations: true };
+    }
+  })(),
   overview: null,
   activeGroup: "All",
   tickerFilter: "",
@@ -58,6 +74,91 @@ function fmtSigned(val, suffix = "%") {
 
 function fmtMoney(val, sym = "₹") {
   return `${sym}${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtPortfolioPreferred(inrAmount) {
+  const pref = (state.settings && state.settings.default_currency) || "INR";
+  const val = Number(inrAmount || 0);
+  if (pref === "USD") {
+    const usdVal = val / 84.5;
+    return `$${usdVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return fmtMoney(val, "₹");
+}
+
+function getInitials(name) {
+  const parts = String(name || "TR").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0] || "TR").slice(0, 2).toUpperCase();
+}
+
+function applyUserSettings(incomingSettings) {
+  if (incomingSettings && typeof incomingSettings === "object") {
+    state.settings = {
+      realtime_alerts: incomingSettings.realtime_alerts !== undefined ? Boolean(incomingSettings.realtime_alerts) : state.settings.realtime_alerts,
+      notifications: incomingSettings.notifications !== undefined ? Boolean(incomingSettings.notifications) : state.settings.notifications,
+      default_currency: incomingSettings.default_currency === "USD" ? "USD" : (incomingSettings.default_currency === "INR" ? "INR" : state.settings.default_currency),
+      chart_animations: incomingSettings.chart_animations !== undefined ? Boolean(incomingSettings.chart_animations) : state.settings.chart_animations
+    };
+  }
+  try {
+    localStorage.setItem("aistock_settings", JSON.stringify(state.settings));
+  } catch {}
+  document.body.classList.toggle("no-chart-anim", !state.settings.chart_animations);
+
+  const rtEl = document.getElementById("setRealtimeAlerts");
+  const ntEl = document.getElementById("setNotifications");
+  const anEl = document.getElementById("setChartAnimations");
+  if (rtEl) rtEl.checked = Boolean(state.settings.realtime_alerts);
+  if (ntEl) ntEl.checked = Boolean(state.settings.notifications);
+  if (anEl) anEl.checked = Boolean(state.settings.chart_animations);
+  document.querySelectorAll("#setCurrencyGroup .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.currency === state.settings.default_currency);
+  });
+}
+
+function syncUserProfileUI() {
+  const u = state.user;
+  if (!u) return;
+  const fullName = u.full_name || "Trader Demo";
+  const handle = `@${(u.username || "trader_demo").replace(/^@/, "")}`;
+  const initials = getInitials(fullName);
+  const avatarStyle = u.avatar_style || "celestial-gold";
+  const phoneLabel = u.phone ? `📱 ${u.phone}` : "📱 Phone not linked";
+
+  const hdrAvatar = document.getElementById("headerAvatarBadge");
+  const hdrName = document.getElementById("headerUserName");
+  const hdrHandle = document.getElementById("headerUsername");
+  if (hdrAvatar) {
+    hdrAvatar.textContent = initials;
+    hdrAvatar.className = `hdr-avatar ring-${avatarStyle}`;
+  }
+  if (hdrName) hdrName.textContent = fullName;
+  if (hdrHandle) hdrHandle.textContent = handle;
+
+  const lgAvatar = document.getElementById("acctHeroAvatar");
+  if (lgAvatar) {
+    lgAvatar.textContent = initials;
+    lgAvatar.className = `acct-avatar-lg ring-${avatarStyle}`;
+  }
+  const hName = document.getElementById("acctHeaderName");
+  const hHandle = document.getElementById("acctHeaderHandle");
+  const hPhone = document.getElementById("acctHeaderPhone");
+  if (hName) hName.textContent = fullName;
+  if (hHandle) hHandle.textContent = handle;
+  if (hPhone) hPhone.textContent = phoneLabel;
+
+  const inpName = document.getElementById("acctFullName");
+  const inpUser = document.getElementById("acctUsername");
+  const dispPhone = document.getElementById("acctPhoneDisplay");
+  if (inpName) inpName.value = fullName;
+  if (inpUser) inpUser.value = (u.username || "trader_demo").replace(/^@/, "");
+  if (dispPhone) dispPhone.textContent = u.phone ? `${u.phone} ✓ Verified` : "Not linked yet";
+
+  document.querySelectorAll("#avatarPickerRow .avatar-style-chip").forEach((c) => {
+    c.classList.toggle("active", c.dataset.avatarStyle === avatarStyle);
+  });
+  if (u.settings) applyUserSettings(u.settings);
 }
 
 function fmtVol(v) {
@@ -322,10 +423,21 @@ function playBotLaunchAnimation(userName, onReadyToBoot) {
 }
 
 async function checkAuthAndBoot() {
+  applyUserSettings();
+  if (window.CelestialOtpService) {
+    window.CelestialOtpService.getConfig().then((cfg) => {
+      const hint = document.getElementById("smsModeHint");
+      if (!hint) return;
+      hint.textContent = cfg.live_sms_configured
+        ? `Live SMS active (${cfg.provider})`
+        : "Demo SMS banner active (no API key needed)";
+    }).catch(() => {});
+  }
   try {
     const me = await apiGet("/api/auth/me");
     if (me.authenticated && me.user) {
       state.user = me.user;
+      syncUserProfileUI();
       document.getElementById("authOverlay").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
       await bootstrap();
@@ -336,6 +448,7 @@ async function checkAuthAndBoot() {
     const savedUser = localStorage.getItem("aistock_user");
     if (savedUser && state.offlineMode) {
       state.user = JSON.parse(savedUser);
+      syncUserProfileUI();
       document.getElementById("authOverlay").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
       await bootstrap();
@@ -347,43 +460,226 @@ async function checkAuthAndBoot() {
   startCelestialBackground();
 }
 
+function showAuthStep(stepId) {
+  ["authMainStep", "otpVerifyStep", "forgotPhoneStep", "resetPassStep"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("hidden", id !== stepId);
+  });
+  if (stepId !== "otpVerifyStep") {
+    clearInterval(state.otpCountdownTimer);
+    if (window.CelestialOtpService) window.CelestialOtpService.dismissSmsBanner();
+  }
+}
+
+function getOtpInputs() {
+  return Array.from(document.querySelectorAll("#otpBoxes .otp-box"));
+}
+
+function clearOtpBoxes(hasError = false) {
+  getOtpInputs().forEach((box) => {
+    if (!hasError) box.value = "";
+    box.classList.toggle("otp-error-ring", hasError);
+  });
+}
+
+function fillOtpBoxes(code) {
+  const digits = String(code || "").replace(/\D/g, "").slice(0, 6);
+  const boxes = getOtpInputs();
+  boxes.forEach((box, idx) => {
+    box.value = digits[idx] || "";
+    box.classList.remove("otp-error-ring");
+  });
+  if (digits.length === 6 && boxes[5]) boxes[5].focus();
+}
+
+function startOtpCountdown(seconds = 30) {
+  clearInterval(state.otpCountdownTimer);
+  let remaining = seconds;
+  const countEl = document.getElementById("otpCountdownText");
+  const resendBtn = document.getElementById("otpResendBtn");
+  if (!countEl || !resendBtn) return;
+
+  countEl.classList.remove("hidden");
+  resendBtn.classList.add("hidden");
+  countEl.textContent = `Resend OTP in ${remaining}s`;
+
+  state.otpCountdownTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearInterval(state.otpCountdownTimer);
+      countEl.classList.add("hidden");
+      resendBtn.classList.remove("hidden");
+    } else {
+      countEl.textContent = `Resend OTP in ${remaining}s`;
+    }
+  }, 1000);
+}
+
+async function performLogout() {
+  try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+  state.user = null;
+  localStorage.removeItem("aistock_user");
+  const acctModal = document.getElementById("accountModal");
+  if (acctModal) acctModal.classList.add("hidden");
+  document.getElementById("appShell").classList.add("hidden");
+  document.getElementById("authOverlay").classList.remove("hidden");
+  showAuthStep("authMainStep");
+  updateBotTypingState("", "Celestial Market Intelligence Terminal");
+  startCelestialBackground();
+}
+
 function bindAuthEvents() {
   const modeLoginBtn = document.getElementById("modeLoginBtn");
   const modeRegBtn = document.getElementById("modeRegisterBtn");
+  const methodOtpBtn = document.getElementById("authMethodOtpBtn");
+  const methodPassBtn = document.getElementById("authMethodPassBtn");
   const nameInp = document.getElementById("authNameInput");
+  const phoneRow = document.getElementById("authPhoneRow");
+  const ccSelect = document.getElementById("authCountryCode");
+  const phoneInp = document.getElementById("authPhoneInput");
+  const passGroup = document.getElementById("authPasswordGroup");
   const idInp = document.getElementById("authIdInput");
   const passInp = document.getElementById("authPassInput");
   const submitBtn = document.getElementById("authSubmitBtn");
   const errEl = document.getElementById("authError");
 
+  const updateAuthFormUI = () => {
+    const isReg = state.authMode === "register";
+    const isOtp = state.authMethod === "otp";
+    modeLoginBtn.classList.toggle("active", !isReg);
+    modeRegBtn.classList.toggle("active", isReg);
+    methodOtpBtn.classList.toggle("active", isOtp);
+    methodPassBtn.classList.toggle("active", !isOtp);
+
+    nameInp.classList.toggle("hidden", !isReg);
+    phoneRow.classList.toggle("hidden", !isOtp && !isReg);
+    passGroup.classList.toggle("hidden", isOtp);
+    errEl.classList.add("hidden");
+
+    if (isOtp) {
+      submitBtn.textContent = "Send OTP / Continue";
+      passInp.placeholder = "Password";
+    } else {
+      submitBtn.textContent = isReg ? "Create Account" : "Login / Enter";
+      idInp.placeholder = isReg ? "Email or Login ID (e.g. name@aistock.in)" : "Email, Login ID, or Mobile Number";
+      passInp.placeholder = isReg ? "Create Password (min 4 chars)" : "Password";
+    }
+  };
+
   modeLoginBtn.addEventListener("click", () => {
     state.authMode = "login";
-    modeLoginBtn.classList.add("active");
-    modeRegBtn.classList.remove("active");
-    nameInp.classList.add("hidden");
-    submitBtn.textContent = "Login / Enter";
-    errEl.classList.add("hidden");
+    updateAuthFormUI();
   });
-
   modeRegBtn.addEventListener("click", () => {
     state.authMode = "register";
-    modeRegBtn.classList.add("active");
-    modeLoginBtn.classList.remove("active");
-    nameInp.classList.remove("hidden");
-    submitBtn.textContent = "Create Account";
-    errEl.classList.add("hidden");
+    updateAuthFormUI();
+  });
+  methodOtpBtn.addEventListener("click", () => {
+    state.authMethod = "otp";
+    updateAuthFormUI();
+  });
+  methodPassBtn.addEventListener("click", () => {
+    state.authMethod = "password";
+    if (phoneInp.value && !idInp.value) idInp.value = phoneInp.value;
+    updateAuthFormUI();
+  });
+
+  phoneInp.addEventListener("input", () => {
+    phoneInp.value = phoneInp.value.replace(/\D/g, "").slice(0, 10);
   });
 
   idInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Reading your Login ID..."));
+  phoneInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Enter 10-digit mobile for instant 6-digit OTP"));
   nameInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Setting up your trader profile..."));
   passInp.addEventListener("focus", () => updateBotTypingState("typing-pass", "Privacy Shield ON while typing password"));
-  [idInp, passInp, nameInp].forEach((el) =>
-    el.addEventListener("blur", () => updateBotTypingState("", "Ready to trade — Sign in to enter dashboard"))
+  [idInp, phoneInp, passInp, nameInp].forEach((el) =>
+    el.addEventListener("blur", () => updateBotTypingState("", "Celestial Market Intelligence Terminal"))
   );
 
+  // OTP Box typing, Backspace, and Paste UX
+  const otpBoxes = getOtpInputs();
+  otpBoxes.forEach((box, idx) => {
+    box.addEventListener("input", () => {
+      box.classList.remove("otp-error-ring");
+      const digit = box.value.replace(/\D/g, "").slice(-1);
+      box.value = digit;
+      if (digit && idx < otpBoxes.length - 1) otpBoxes[idx + 1].focus();
+    });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace" && !box.value && idx > 0) {
+        otpBoxes[idx - 1].focus();
+      }
+    });
+    box.addEventListener("paste", (e) => {
+      const txt = (e.clipboardData || window.clipboardData).getData("text");
+      const clean = String(txt || "").replace(/\D/g, "");
+      if (clean.length >= 4) {
+        e.preventDefault();
+        fillOtpBoxes(clean);
+      }
+    });
+  });
+
+  // Main Sign In / Create Account submit
   document.getElementById("authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     errEl.classList.add("hidden");
+
+    if (state.authMethod === "otp") {
+      const digits = phoneInp.value.replace(/\D/g, "");
+      if (digits.length !== 10) {
+        errEl.textContent = "Please enter a valid 10-digit mobile number.";
+        errEl.classList.remove("hidden");
+        phoneInp.focus();
+        return;
+      }
+      if (state.authMode === "register" && nameInp.value.trim().length < 2) {
+        errEl.textContent = "Please enter your Full Name to create an account.";
+        errEl.classList.remove("hidden");
+        nameInp.focus();
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Sending OTP...";
+      try {
+        const purpose = state.authMode === "register" ? "register" : "login";
+        const data = await window.CelestialOtpService.sendOtp({
+          phone: digits,
+          countryCode: ccSelect.value,
+          purpose,
+          onAutoFill: (code) => fillOtpBoxes(code)
+        });
+        state.otpSession = {
+          phone: data.phone,
+          rawPhone: digits,
+          countryCode: ccSelect.value,
+          purpose,
+          fullName: nameInp.value.trim()
+        };
+        document.getElementById("otpPurposeBadge").textContent =
+          purpose === "register" ? "Verify Account Mobile" : "6-Digit Sign In OTP";
+        document.getElementById("otpTargetLabel").textContent = data.phone;
+        document.getElementById("otpError").classList.add("hidden");
+        clearOtpBoxes(false);
+        showAuthStep("otpVerifyStep");
+        startOtpCountdown(30);
+        if (otpBoxes[0]) otpBoxes[0].focus();
+      } catch (err) {
+        errEl.textContent = err.message || "Could not send OTP.";
+        errEl.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        updateAuthFormUI();
+      }
+      return;
+    }
+
+    // Standard Password Sign In / Create Account
+    if (!idInp.value.trim() || passInp.value.length < 4) {
+      errEl.textContent = "Enter your Login ID / Phone and Password (min 4 chars).";
+      errEl.classList.remove("hidden");
+      return;
+    }
     submitBtn.disabled = true;
     const endpoint = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
     try {
@@ -391,9 +687,11 @@ function bindAuthEvents() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          login_id: idInp.value,
+          login_id: idInp.value.trim(),
           password: passInp.value,
-          full_name: nameInp.value
+          full_name: nameInp.value.trim(),
+          phone: phoneInp.value.replace(/\D/g, ""),
+          country_code: ccSelect.value
         })
       });
       const data = await res.json();
@@ -405,6 +703,7 @@ function bindAuthEvents() {
       }
       state.user = data.user;
       localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      syncUserProfileUI();
       let bootPromise = null;
       await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
         bootPromise = bootstrap();
@@ -417,6 +716,195 @@ function bindAuthEvents() {
       submitBtn.disabled = false;
     }
   });
+
+  // Verify 6-Digit OTP Form Submit (Login, Register, or Password Reset)
+  document.getElementById("otpVerifyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const otpErr = document.getElementById("otpError");
+    const verifyBtn = document.getElementById("otpVerifyBtn");
+    otpErr.classList.add("hidden");
+    const code = getOtpInputs().map((b) => b.value.trim()).join("");
+    if (code.length !== 6) {
+      clearOtpBoxes(true);
+      otpErr.textContent = "Please enter all 6 digits of your verification OTP.";
+      otpErr.classList.remove("hidden");
+      return;
+    }
+    if (!state.otpSession) {
+      showAuthStep("authMainStep");
+      return;
+    }
+
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = "Verifying...";
+    try {
+      const data = await window.CelestialOtpService.verifyOtp({
+        phone: state.otpSession.rawPhone || state.otpSession.phone,
+        countryCode: state.otpSession.countryCode,
+        code,
+        purpose: state.otpSession.purpose,
+        fullName: state.otpSession.fullName || ""
+      });
+
+      if (state.otpSession.purpose === "reset") {
+        state.otpSession.resetToken = data.reset_token;
+        document.getElementById("resetTargetPhone").textContent = data.phone;
+        document.getElementById("resetNewPass").value = "";
+        document.getElementById("resetConfirmPass").value = "";
+        document.getElementById("resetError").classList.add("hidden");
+        showAuthStep("resetPassStep");
+        return;
+      }
+
+      // Sign In / Register verified -> launch 4-second video transition
+      state.user = data.user;
+      localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      syncUserProfileUI();
+      showAuthStep("authMainStep");
+      let bootPromise = null;
+      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+        bootPromise = bootstrap();
+      });
+      if (bootPromise) await bootPromise;
+    } catch (err) {
+      clearOtpBoxes(true);
+      otpErr.textContent = err.message || "Invalid OTP code.";
+      otpErr.classList.remove("hidden");
+    } finally {
+      verifyBtn.disabled = false;
+      verifyBtn.textContent = "Verify & Continue";
+    }
+  });
+
+  document.getElementById("otpResendBtn").addEventListener("click", async () => {
+    if (!state.otpSession) return;
+    const otpErr = document.getElementById("otpError");
+    otpErr.classList.add("hidden");
+    try {
+      const data = await window.CelestialOtpService.sendOtp({
+        phone: state.otpSession.rawPhone || state.otpSession.phone,
+        countryCode: state.otpSession.countryCode,
+        purpose: state.otpSession.purpose,
+        onAutoFill: (code) => fillOtpBoxes(code)
+      });
+      clearOtpBoxes(false);
+      startOtpCountdown(30);
+      showToast(`New OTP sent to ${data.phone}`);
+    } catch (err) {
+      otpErr.textContent = err.message || "Could not resend OTP.";
+      otpErr.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("otpBackBtn").addEventListener("click", () => {
+    const dest = state.otpSession && state.otpSession.purpose === "reset" ? "forgotPhoneStep" : "authMainStep";
+    showAuthStep(dest);
+  });
+
+  // Forgot Password via Registered Phone OTP
+  const forgotCc = document.getElementById("forgotCountryCode");
+  const forgotPhone = document.getElementById("forgotPhoneInput");
+  forgotPhone.addEventListener("input", () => {
+    forgotPhone.value = forgotPhone.value.replace(/\D/g, "").slice(0, 10);
+  });
+
+  document.getElementById("forgotPassLink").addEventListener("click", () => {
+    const prefill = phoneInp.value.replace(/\D/g, "") || idInp.value.replace(/\D/g, "").slice(-10);
+    forgotCc.value = ccSelect.value;
+    if (prefill.length === 10) forgotPhone.value = prefill;
+    document.getElementById("forgotError").classList.add("hidden");
+    showAuthStep("forgotPhoneStep");
+  });
+
+  document.getElementById("forgotBackBtn").addEventListener("click", () => showAuthStep("authMainStep"));
+  document.getElementById("resetBackBtn").addEventListener("click", () => showAuthStep("authMainStep"));
+
+  document.getElementById("forgotPhoneForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errF = document.getElementById("forgotError");
+    const btn = document.getElementById("forgotSendOtpBtn");
+    errF.classList.add("hidden");
+    const digits = forgotPhone.value.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      errF.textContent = "Enter your registered 10-digit mobile number.";
+      errF.classList.remove("hidden");
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Sending OTP...";
+    try {
+      const data = await window.CelestialOtpService.sendOtp({
+        phone: digits,
+        countryCode: forgotCc.value,
+        purpose: "reset",
+        onAutoFill: (code) => fillOtpBoxes(code)
+      });
+      state.otpSession = {
+        phone: data.phone,
+        rawPhone: digits,
+        countryCode: forgotCc.value,
+        purpose: "reset"
+      };
+      document.getElementById("otpPurposeBadge").textContent = "Password Reset OTP";
+      document.getElementById("otpTargetLabel").textContent = data.phone;
+      document.getElementById("otpError").classList.add("hidden");
+      clearOtpBoxes(false);
+      showAuthStep("otpVerifyStep");
+      startOtpCountdown(30);
+    } catch (err) {
+      errF.textContent = err.message || "Registered phone not found.";
+      errF.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send Reset OTP";
+    }
+  });
+
+  document.getElementById("resetPassForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errR = document.getElementById("resetError");
+    const btn = document.getElementById("resetSaveBtn");
+    const np = document.getElementById("resetNewPass").value;
+    const cp = document.getElementById("resetConfirmPass").value;
+    errR.classList.add("hidden");
+
+    if (np.length < 6) {
+      errR.textContent = "New Password must be at least 6 characters.";
+      errR.classList.remove("hidden");
+      return;
+    }
+    if (np !== cp) {
+      errR.textContent = "Passwords do not match. Please re-enter cleanly.";
+      errR.classList.remove("hidden");
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      await window.CelestialOtpService.resetPassword({
+        phone: state.otpSession.rawPhone || state.otpSession.phone,
+        countryCode: state.otpSession.countryCode,
+        resetToken: state.otpSession.resetToken,
+        newPassword: np
+      });
+      state.authMode = "login";
+      state.authMethod = "password";
+      ccSelect.value = state.otpSession.countryCode || "+91";
+      idInp.value = state.otpSession.rawPhone || "";
+      passInp.value = "";
+      updateAuthFormUI();
+      showAuthStep("authMainStep");
+      showToast("Password updated! Sign in with your new password.");
+    } catch (err) {
+      errR.textContent = err.message || "Could not update password.";
+      errR.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Update Password";
+    }
+  });
+
+  updateAuthFormUI();
 
   const openSocialModal = (provider) => {
     state.socialProvider = provider;
@@ -448,6 +936,7 @@ function bindAuthEvents() {
       document.getElementById("socialModal").classList.add("hidden");
       state.user = data.user;
       localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      syncUserProfileUI();
       let bootPromise = null;
       await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
         bootPromise = bootstrap();
@@ -458,15 +947,7 @@ function bindAuthEvents() {
     }
   });
 
-  document.getElementById("logoutBtn").addEventListener("click", async () => {
-    try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
-    state.user = null;
-    localStorage.removeItem("aistock_user");
-    document.getElementById("appShell").classList.add("hidden");
-    document.getElementById("authOverlay").classList.remove("hidden");
-    updateBotTypingState("", "Celestial Market Intelligence Terminal");
-    startCelestialBackground();
-  });
+  document.getElementById("logoutBtn").addEventListener("click", performLogout);
 }
 
 /* ---------------- ONLINE / OFFLINE MODE ---------------- */
@@ -535,7 +1016,7 @@ function syncClockFromServer(ov) {
 function updateBackButtonState() {
   const backBtn = document.getElementById("topBackBtn");
   if (!backBtn) return;
-  const hasModal = ["weeklyDigestModal", "chartZoomModal", "geminiVoiceModal", "geminiKeyModal", "socialModal"]
+  const hasModal = ["accountModal", "weeklyDigestModal", "chartZoomModal", "geminiVoiceModal", "geminiKeyModal", "socialModal"]
     .some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
@@ -546,6 +1027,7 @@ function updateBackButtonState() {
 function goBack() {
   // 1. Close topmost open modal first
   const modals = [
+    ["accountModal", null],
     ["chartZoomModal", () => { state.zoomModalOpen = false; }],
     ["weeklyDigestModal", null],
     ["geminiVoiceModal", () => {
@@ -1276,15 +1758,15 @@ async function loadPortfolioTab() {
     }
 
     const sum = pf.summary;
-    document.getElementById("pfCurrentVal").textContent = fmtMoney(sum.current_value, "₹");
-    document.getElementById("pfInvestedSub").textContent = `Invested: ${fmtMoney(sum.total_invested, "₹")} (${sum.holdings_count} assets)`;
+    document.getElementById("pfCurrentVal").textContent = fmtPortfolioPreferred(sum.current_value);
+    document.getElementById("pfInvestedSub").textContent = `Invested: ${fmtPortfolioPreferred(sum.total_invested)} (${sum.holdings_count} assets)`;
 
     const pnlEl = document.getElementById("pfTotalPnl");
-    pnlEl.textContent = `${sum.total_pnl >= 0 ? "+" : ""}${fmtMoney(sum.total_pnl, "₹")} (${fmtSigned(sum.total_pnl_pct)})`;
+    pnlEl.textContent = `${sum.total_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.total_pnl)} (${fmtSigned(sum.total_pnl_pct)})`;
     pnlEl.className = `kpi-val ${sum.total_pnl >= 0 ? "pos" : "neg"}`;
 
     const dayEl = document.getElementById("pfDayPnl");
-    dayEl.textContent = `Day P&L: ${sum.day_pnl >= 0 ? "+" : ""}${fmtMoney(sum.day_pnl, "₹")}`;
+    dayEl.textContent = `Day P&L: ${sum.day_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.day_pnl)}`;
     dayEl.className = `kpi-sub ${sum.day_pnl >= 0 ? "pos" : "neg"}`;
 
     const hList = document.getElementById("holdingsList");
@@ -1875,6 +2357,7 @@ async function bootstrap() {
     syncClockFromServer(state.overview);
     updateDeviceModeBadge();
     renderNetModeUI();
+    if (state.user) syncUserProfileUI();
     renderDailyHfUpdate(state.overview);
     renderLiveMarquee(state.overview.stocks);
     renderMarketMoodIndex(state.overview.stocks);
@@ -2282,12 +2765,362 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=23").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=24").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
 }
 
+function bindAccountEvents() {
+  const modal = document.getElementById("accountModal");
+  const openBtn = document.getElementById("headerProfileBtn");
+  const closeBtn = document.getElementById("closeAccountBtn");
+  if (!modal || !openBtn) return;
+
+  let selectedAvatarStyle = (state.user && state.user.avatar_style) || "celestial-gold";
+
+  const switchAcctTab = (tabKey) => {
+    document.querySelectorAll("#acctTabs .acct-tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.acctTab === tabKey);
+    });
+    const map = {
+      profile: "acctPanelProfile",
+      settings: "acctPanelSettings",
+      about: "acctPanelAbout",
+      bug: "acctPanelBug"
+    };
+    Object.entries(map).forEach(([k, id]) => {
+      const panel = document.getElementById(id);
+      if (panel) panel.classList.toggle("active", k === tabKey);
+    });
+  };
+
+  const renderBugHistory = (tickets) => {
+    const listEl = document.getElementById("bugHistoryList");
+    if (!listEl) return;
+    const rows = Array.isArray(tickets) ? tickets : [];
+    if (!rows.length) {
+      listEl.innerHTML = `<div class="acct-hint">No tickets submitted yet.</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map((t) => `
+      <div class="bug-ticket-item">
+        <div class="bug-ticket-top">
+          <span class="bug-ticket-id">${escapeHtml(t.ticket_id)}</span>
+          <span class="bug-ticket-cat">${escapeHtml(t.category)} · ${escapeHtml(t.status || "Open")}</span>
+        </div>
+        <div>${escapeHtml(t.description)}</div>
+        ${t.attachment_name ? `<div class="acct-hint" style="margin-top:4px;">Attachment: ${escapeHtml(t.attachment_name)}</div>` : ""}
+      </div>
+    `).join("");
+  };
+
+  const refreshBugHistory = async () => {
+    try {
+      const res = await apiGet("/api/bugs");
+      const tickets = res.tickets || [];
+      localStorage.setItem("aistock_bug_tickets", JSON.stringify(tickets));
+      renderBugHistory(tickets);
+    } catch {
+      try {
+        renderBugHistory(JSON.parse(localStorage.getItem("aistock_bug_tickets") || "[]"));
+      } catch {}
+    }
+  };
+
+  openBtn.addEventListener("click", () => {
+    selectedAvatarStyle = (state.user && state.user.avatar_style) || "celestial-gold";
+    syncUserProfileUI();
+    applyUserSettings();
+    document.getElementById("acctProfileMsg").classList.add("hidden");
+    document.getElementById("linkPhoneMsg").classList.add("hidden");
+    document.getElementById("bugConfirmBanner").classList.add("hidden");
+    modal.classList.remove("hidden");
+    updateBackButtonState();
+    refreshBugHistory();
+  });
+
+  closeBtn.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    updateBackButtonState();
+  });
+
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) {
+      modal.classList.add("hidden");
+      updateBackButtonState();
+    }
+  });
+
+  document.querySelectorAll("#acctTabs .acct-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchAcctTab(btn.dataset.acctTab));
+  });
+
+  // Avatar ring picker
+  document.querySelectorAll("#avatarPickerRow .avatar-style-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      selectedAvatarStyle = chip.dataset.avatarStyle;
+      document.querySelectorAll("#avatarPickerRow .avatar-style-chip").forEach((c) => {
+        c.classList.toggle("active", c === chip);
+      });
+      const lgAvatar = document.getElementById("acctHeroAvatar");
+      if (lgAvatar) lgAvatar.className = `acct-avatar-lg ring-${selectedAvatarStyle}`;
+    });
+  });
+
+  // Save Edit Profile
+  document.getElementById("acctProfileForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msgEl = document.getElementById("acctProfileMsg");
+    const btn = document.getElementById("acctSaveProfileBtn");
+    const fullName = document.getElementById("acctFullName").value.trim();
+    const rawUser = document.getElementById("acctUsername").value.trim().replace(/^@/, "").toLowerCase();
+    msgEl.className = "acct-inline-msg hidden";
+
+    if (fullName.length < 2) {
+      msgEl.textContent = "Full Name must be at least 2 characters.";
+      msgEl.className = "acct-inline-msg err";
+      return;
+    }
+    if (!/^[a-z0-9_]{3,24}$/.test(rawUser)) {
+      msgEl.textContent = "Username must be 3–24 characters using lowercase letters, numbers, or underscores.";
+      msgEl.className = "acct-inline-msg err";
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      const res = await fetch("/api/user/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: fullName,
+          username: rawUser,
+          avatar_style: selectedAvatarStyle
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        msgEl.textContent = data.error || "Could not update profile.";
+        msgEl.className = "acct-inline-msg err";
+        return;
+      }
+      state.user = data.user;
+      localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      syncUserProfileUI();
+      renderNetModeUI();
+      msgEl.textContent = "✓ Profile & @username saved across session!";
+      msgEl.className = "acct-inline-msg ok";
+      showToast(`Profile updated (@${data.user.username})`);
+    } catch {
+      msgEl.textContent = "Network error while saving profile.";
+      msgEl.className = "acct-inline-msg err";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Save Profile Changes";
+    }
+  });
+
+  // Inline Linked Phone OTP Verification inside Profile
+  const linkBox = document.getElementById("linkPhoneOtpBox");
+  const linkPhoneInp = document.getElementById("linkPhoneInput");
+  const linkOtpInp = document.getElementById("linkOtpCodeInput");
+  const linkMsg = document.getElementById("linkPhoneMsg");
+
+  linkPhoneInp.addEventListener("input", () => {
+    linkPhoneInp.value = linkPhoneInp.value.replace(/\D/g, "").slice(0, 10);
+  });
+  linkOtpInp.addEventListener("input", () => {
+    linkOtpInp.value = linkOtpInp.value.replace(/\D/g, "").slice(0, 6);
+  });
+
+  document.getElementById("toggleLinkPhoneBtn").addEventListener("click", () => {
+    linkBox.classList.toggle("hidden");
+    linkMsg.className = "acct-inline-msg hidden";
+  });
+
+  document.getElementById("linkSendOtpBtn").addEventListener("click", async () => {
+    const cc = document.getElementById("linkCountryCode").value;
+    const digits = linkPhoneInp.value.replace(/\D/g, "");
+    linkMsg.className = "acct-inline-msg hidden";
+    if (digits.length !== 10) {
+      linkMsg.textContent = "Enter a valid 10-digit mobile number.";
+      linkMsg.className = "acct-inline-msg err";
+      return;
+    }
+    try {
+      const data = await window.CelestialOtpService.sendOtp({
+        phone: digits,
+        countryCode: cc,
+        purpose: "link_phone",
+        onAutoFill: (code) => { linkOtpInp.value = code; }
+      });
+      document.getElementById("linkVerifyRow").classList.remove("hidden");
+      linkMsg.textContent = `6-digit OTP sent to ${data.phone}. Enter it below to link.`;
+      linkMsg.className = "acct-inline-msg ok";
+    } catch (err) {
+      linkMsg.textContent = err.message || "Failed to send OTP.";
+      linkMsg.className = "acct-inline-msg err";
+    }
+  });
+
+  document.getElementById("linkVerifyOtpBtn").addEventListener("click", async () => {
+    const cc = document.getElementById("linkCountryCode").value;
+    const digits = linkPhoneInp.value.replace(/\D/g, "");
+    const code = linkOtpInp.value.replace(/\D/g, "");
+    linkMsg.className = "acct-inline-msg hidden";
+    if (code.length !== 6) {
+      linkMsg.textContent = "Enter the 6-digit OTP code.";
+      linkMsg.className = "acct-inline-msg err";
+      return;
+    }
+    try {
+      const data = await window.CelestialOtpService.verifyOtp({
+        phone: digits,
+        countryCode: cc,
+        code,
+        purpose: "link_phone"
+      });
+      if (data.user) {
+        state.user = data.user;
+        localStorage.setItem("aistock_user", JSON.stringify(data.user));
+        syncUserProfileUI();
+      }
+      document.getElementById("linkVerifyRow").classList.add("hidden");
+      linkBox.classList.add("hidden");
+      linkOtpInp.value = "";
+      linkPhoneInp.value = "";
+      showToast("Phone number verified & linked!");
+    } catch (err) {
+      linkMsg.textContent = err.message || "Invalid OTP code.";
+      linkMsg.className = "acct-inline-msg err";
+    }
+  });
+
+  // App Settings Toggles Persistence
+  const persistSettings = async (patch) => {
+    applyUserSettings({ ...state.settings, ...patch });
+    try {
+      const res = await fetch("/api/user/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: state.settings })
+      });
+      const data = await res.json();
+      if (res.ok && data.user) {
+        state.user = data.user;
+        localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      }
+    } catch {
+      // Saved locally even if offline
+    }
+  };
+
+  document.getElementById("setRealtimeAlerts").addEventListener("change", (e) => {
+    persistSettings({ realtime_alerts: e.target.checked });
+    showToast(e.target.checked ? "Real-Time Price Alerts enabled" : "Real-Time Price Alerts paused");
+  });
+
+  document.getElementById("setNotifications").addEventListener("change", (e) => {
+    persistSettings({ notifications: e.target.checked });
+    showToast(e.target.checked ? "SMS / Push notifications enabled" : "Notifications muted");
+  });
+
+  document.getElementById("setChartAnimations").addEventListener("change", (e) => {
+    persistSettings({ chart_animations: e.target.checked });
+    showToast(e.target.checked ? "Chart animations enabled" : "Chart animations reduced");
+  });
+
+  document.querySelectorAll("#setCurrencyGroup .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cur = btn.dataset.currency;
+      await persistSettings({ default_currency: cur });
+      showToast(`Default currency set to ${cur === "USD" ? "USD ($)" : "INR (₹)"}`);
+      loadPortfolioTab();
+    });
+  });
+
+  document.getElementById("acctLogoutBtn").addEventListener("click", performLogout);
+
+  // About Us Legal Links
+  const legalBox = document.getElementById("legalInfoBox");
+  document.getElementById("toggleTermsBtn").addEventListener("click", () => {
+    legalBox.classList.remove("hidden");
+    legalBox.innerHTML = "<strong>Terms of Service (v2.4.0):</strong> Celestial Market Intelligence Terminal provides educational technical indicators, news sentiment, and AI analytics across India Top 50, US Top 100, and Commodities. It does not constitute SEBI- or SEC-registered financial advice.";
+  });
+  document.getElementById("togglePrivacyBtn").addEventListener("click", () => {
+    legalBox.classList.remove("hidden");
+    legalBox.innerHTML = "<strong>Privacy Policy:</strong> Your profile details, linked mobile verification tokens, watchlists, and bug reports are stored securely in your local SQLite &amp; browser storage session. SMS verification codes are hashed and expire in 5 minutes.";
+  });
+
+  // Report a Bug Form
+  const bugFileInp = document.getElementById("bugAttachment");
+  const bugFileLbl = document.getElementById("bugAttachmentLabel");
+  bugFileInp.addEventListener("change", () => {
+    const f = bugFileInp.files && bugFileInp.files[0];
+    bugFileLbl.textContent = f
+      ? `Attached: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`
+      : "No file selected · App diagnostics (v2.4.0) attach automatically";
+  });
+
+  document.getElementById("bugReportForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cat = document.getElementById("bugCategory").value;
+    const descEl = document.getElementById("bugDescription");
+    const desc = descEl.value.trim();
+    const banner = document.getElementById("bugConfirmBanner");
+    const btn = document.getElementById("bugSubmitBtn");
+    banner.className = "bug-confirm-banner hidden";
+
+    if (desc.length < 5) {
+      showToast("Please describe the issue (min 5 characters)");
+      descEl.focus();
+      return;
+    }
+
+    const attName = (bugFileInp.files && bugFileInp.files[0]) ? bugFileInp.files[0].name : "";
+    btn.disabled = true;
+    btn.textContent = "Submitting...";
+    try {
+      const res = await fetch("/api/bugs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: cat,
+          description: desc,
+          attachment_name: attName,
+          diagnostics: {
+            version: "v2.4.0",
+            tab: state.currentTab,
+            viewport: `${window.innerWidth}x${window.innerHeight}`,
+            offlineMode: state.offlineMode
+          }
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showToast(data.error || "Failed to submit report");
+        return;
+      }
+      const t = data.ticket;
+      banner.innerHTML = `✅ Report submitted! Confirmation Ticket ID: <strong>${escapeHtml(t.ticket_id)}</strong>`;
+      banner.classList.remove("hidden");
+      descEl.value = "";
+      bugFileInp.value = "";
+      bugFileLbl.textContent = "No file selected · App diagnostics (v2.4.0) attach automatically";
+      showToast(`Ticket ${t.ticket_id} saved`);
+      refreshBugHistory();
+    } catch {
+      showToast("Could not submit bug report right now");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Submit Report";
+    }
+  });
+}
+
 bindAuthEvents();
+bindAccountEvents();
 bindEvents();
 checkAuthAndBoot();
