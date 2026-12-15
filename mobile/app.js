@@ -270,33 +270,110 @@ function updateBotTypingState(_mode, caption) {
 
 function playBotLaunchAnimation(userName) {
   return new Promise((resolve) => {
-    const overlay = document.getElementById("authOverlay");
-    const burstLayer = document.getElementById("celestialBurstLayer");
-    const whiteFlash = document.getElementById("celestialWhiteFlash");
+    const authOverlay = document.getElementById("authOverlay");
+    const appShell = document.getElementById("appShell");
+    const videoOverlay = document.getElementById("videoTransitionOverlay");
+    const video = document.getElementById("transitionVideo");
+    const skipBtn = document.getElementById("transitionSkipBtn");
+
     updateBotTypingState("", `✨ Welcome ${userName} — Entering Market Universe...`);
 
-    if (typeof window.__triggerCelestialBurst === "function") {
-      window.__triggerCelestialBurst();
-    }
-    if (burstLayer) {
-      burstLayer.classList.remove("hidden");
+    if (!videoOverlay || !video) {
+      if (authOverlay) authOverlay.classList.add("hidden");
+      cancelAnimationFrame(window.__celestialRaf);
+      if (appShell) appShell.classList.remove("hidden");
+      resolve();
+      return;
     }
 
-    setTimeout(() => {
-      if (whiteFlash) whiteFlash.classList.add("active");
-      setTimeout(() => {
-        overlay.classList.add("launching");
-        setTimeout(() => {
-          overlay.classList.add("hidden");
-          overlay.classList.remove("launching");
-          if (burstLayer) burstLayer.classList.add("hidden");
-          if (whiteFlash) whiteFlash.classList.remove("active");
-          cancelAnimationFrame(window.__celestialRaf);
-          document.getElementById("appShell").classList.remove("hidden");
-          resolve();
-        }, 280);
-      }, 380);
-    }, 520);
+    let settled = false;
+    let swapTimer = null;
+    let endTimer = null;
+    let fadeOutTimer = null;
+
+    const cleanup = () => {
+      if (swapTimer) clearTimeout(swapTimer);
+      if (endTimer) clearTimeout(endTimer);
+      if (fadeOutTimer) clearTimeout(fadeOutTimer);
+      if (skipBtn) skipBtn.removeEventListener("click", onSkip);
+      video.removeEventListener("error", onMediaIssue);
+      video.removeEventListener("ended", onMediaEnded);
+    };
+
+    const revealDashboardBehindOverlay = () => {
+      if (authOverlay) {
+        authOverlay.classList.add("hidden");
+        authOverlay.classList.remove("launching");
+      }
+      cancelAnimationFrame(window.__celestialRaf);
+      if (appShell) appShell.classList.remove("hidden");
+    };
+
+    const finishTransition = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      revealDashboardBehindOverlay();
+      videoOverlay.classList.remove("visible");
+      fadeOutTimer = setTimeout(() => {
+        videoOverlay.classList.add("hidden");
+        videoOverlay.setAttribute("aria-hidden", "true");
+        try {
+          video.pause();
+          video.currentTime = 0;
+        } catch {
+          // ignore media reset errors
+        }
+        resolve();
+      }, 300);
+    };
+
+    const onSkip = (e) => {
+      if (e) e.preventDefault();
+      finishTransition();
+    };
+
+    const onMediaIssue = () => {
+      // Fallback handled by the 5-second endTimer so dashboard still opens automatically
+    };
+
+    const onMediaEnded = () => {
+      // If video ends before 5 seconds, wait cleanly for endTimer to auto-redirect at 5 seconds
+    };
+
+    if (skipBtn) skipBtn.addEventListener("click", onSkip);
+    video.addEventListener("error", onMediaIssue);
+    video.addEventListener("ended", onMediaEnded);
+
+    videoOverlay.classList.remove("hidden");
+    videoOverlay.setAttribute("aria-hidden", "false");
+    videoOverlay.classList.remove("visible");
+
+    try {
+      video.muted = true;
+      video.playsInline = true;
+      video.currentTime = 0;
+    } catch {
+      // ignore if media not yet seekable
+    }
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        videoOverlay.classList.add("visible");
+      });
+    });
+
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Auto-play fallback handled by the 5-second endTimer
+      });
+    }
+
+    // Swap auth overlay -> dashboard underneath once 300ms fade-in completes
+    swapTimer = setTimeout(revealDashboardBehindOverlay, 320);
+    // Play full-screen video for 5 seconds, then fade out smoothly into dashboard
+    endTimer = setTimeout(finishTransition, 5000);
   });
 }
 
@@ -2255,7 +2332,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=21").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=22").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

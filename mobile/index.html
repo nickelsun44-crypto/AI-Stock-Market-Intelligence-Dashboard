@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=21" />
+  <link rel="stylesheet" href="/styles.css?v=22" />
 </head>
 <body>
   <!-- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN OVERLAY -->
@@ -23,12 +23,7 @@
     <div class="celestial-lens-flare" aria-hidden="true"></div>
     <canvas id="celestialLoginCanvas" class="celestial-canvas" aria-hidden="true"></canvas>
 
-    <!-- Radiant White-and-Gold Starlight Burst Rays & Flash (Triggered on Login Click) -->
-    <div id="celestialBurstLayer" class="celestial-burst-layer hidden" aria-hidden="true">
-      <div class="celestial-burst-rays"></div>
-      <div class="celestial-burst-core"></div>
-    </div>
-    <div id="celestialWhiteFlash" class="celestial-white-flash" aria-hidden="true"></div>
+
 
     <!-- Frosted Glassmorphic Login Card -->
     <div class="auth-card" id="authCard">
@@ -745,7 +740,13 @@
     </nav>
   </div>
 
+  <!-- Full-Screen 5-Second Video Transition Overlay -->
+  <div id="videoTransitionOverlay" class="video-transition-overlay hidden" aria-hidden="true">
+    <video id="transitionVideo" class="transition-video" src="/transition.mp4" muted playsinline preload="auto"></video>
+    <button type="button" id="transitionSkipBtn" class="transition-skip-btn">Skip</button>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
-  <script src="/app.js?v=21"></script>
+  <script src="/app.js?v=22"></script>
 </body>
 </html>

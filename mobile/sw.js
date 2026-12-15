@@ -1,9 +1,9 @@
-const CACHE_NAME = "stockai-pwa-v21";
+const CACHE_NAME = "stockai-pwa-v22";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=21",
-  "/app.js?v=21",
+  "/styles.css?v=22",
+  "/app.js?v=22",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -29,6 +29,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
+  if (url.pathname.endsWith(".mp4")) return;
 
   // Network-first for API requests with cache fallback when offline
   if (url.pathname.startsWith("/api/")) {
