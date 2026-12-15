@@ -12,216 +12,34 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=20" />
+  <link rel="stylesheet" href="/styles.css?v=21" />
 </head>
 <body>
-  <!-- LOGIN OVERLAY WITH STOCK DASHBOARD BACKDROP + HUMAN CHARACTER + TRAIN TUNNEL -->
+  <!-- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN OVERLAY -->
   <div id="authOverlay" class="auth-overlay">
-    <!-- Animated Stock Market Dashboard Backdrop -->
-    <div class="auth-market-bg" aria-hidden="true">
-      <svg class="bg-chart-svg" viewBox="0 0 1200 700" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="bgChartGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#10B981" stop-opacity="0.16" />
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-        <g stroke="#E2E8F0" stroke-width="1" opacity="0.7">
-          <line x1="0" y1="140" x2="1200" y2="140" /><line x1="0" y1="280" x2="1200" y2="280" />
-          <line x1="0" y1="420" x2="1200" y2="420" /><line x1="0" y1="560" x2="1200" y2="560" />
-        </g>
-        <g opacity="0.28">
-          <rect x="80" y="390" width="16" height="80" rx="3" fill="#059669" />
-          <rect x="130" y="420" width="16" height="65" rx="3" fill="#DC2626" />
-          <rect x="180" y="340" width="16" height="110" rx="3" fill="#059669" />
-          <rect x="230" y="360" width="16" height="75" rx="3" fill="#059669" />
-          <rect x="920" y="250" width="16" height="120" rx="3" fill="#059669" />
-          <rect x="970" y="290" width="16" height="90" rx="3" fill="#DC2626" />
-          <rect x="1020" y="210" width="16" height="135" rx="3" fill="#059669" />
-          <rect x="1070" y="180" width="16" height="145" rx="3" fill="#059669" />
-        </g>
-        <path d="M0 540 L120 490 L240 510 L360 410 L480 430 L620 330 L760 355 L900 240 L1040 265 L1200 150 L1200 700 L0 700 Z" fill="url(#bgChartGrad)" />
-        <path class="bg-trend-line" d="M0 540 L120 490 L240 510 L360 410 L480 430 L620 330 L760 355 L900 240 L1040 265 L1200 150" fill="none" stroke="#10B981" stroke-width="3.5" stroke-linecap="round" />
-      </svg>
-      <div class="bg-float-widget w1">📈 NIFTY 50 <span class="pos">+1.18%</span></div>
-      <div class="bg-float-widget w2">⚡ NVDA <span class="pos">+4.55%</span></div>
-      <div class="bg-float-widget w3">🪙 GOLD <span class="pos">$2,918</span></div>
-      <div class="bg-float-widget w4">🇮🇳 RELIANCE <span class="pos">₹1,398</span></div>
+    <!-- Animated Cosmic Nebula + Pulsing Center Aura + Lens Flare -->
+    <div class="celestial-nebula-bg" aria-hidden="true"></div>
+    <div class="celestial-center-aura" aria-hidden="true"></div>
+    <div class="celestial-lens-flare" aria-hidden="true"></div>
+    <canvas id="celestialLoginCanvas" class="celestial-canvas" aria-hidden="true"></canvas>
+
+    <!-- Radiant White-and-Gold Starlight Burst Rays & Flash (Triggered on Login Click) -->
+    <div id="celestialBurstLayer" class="celestial-burst-layer hidden" aria-hidden="true">
+      <div class="celestial-burst-rays"></div>
+      <div class="celestial-burst-core"></div>
     </div>
+    <div id="celestialWhiteFlash" class="celestial-white-flash" aria-hidden="true"></div>
 
-    <!-- HOYOVERSE-STYLE 3D CGI CELESTIAL INTRO -> TOUCHING STOCK LINE REVEALS LOGIN -->
-    <div id="girlIntroOverlay" class="girl-intro-stage hidden">
-      <div class="cine-viewport" id="cineViewport">
-        <!-- Shot 1: Interstellar Space Train -->
-        <img src="/images/celestial-train.jpg" alt="Interstellar Space Express" class="cine-shot cine-shot-train active" id="cineShot1" />
-        <!-- Shot 2: Slow-Motion Hand Touch / High-Five -->
-        <img src="/images/celestial-highfive.jpg" alt="Celestial Hand Touch" class="cine-shot cine-shot-touch" id="cineShot2" />
-        <!-- Shot 3: Pink-Haired Anime Elf Goddess Reaching for Market Line -->
-        <img src="/images/celestial-goddess.jpg" alt="Celestial Elf Goddess" class="cine-shot cine-shot-goddess" id="cineShot3" />
-
-        <!-- Dynamic Volumetric Bloom + Anamorphic Lens Flare + Rainbow God Rays -->
-        <div class="cine-anamorphic-flare" id="cineAnamorphicFlare"></div>
-        <div class="cine-god-rays"></div>
-        <canvas id="introFxCanvas" class="intro-fx-canvas"></canvas>
-
-        <!-- Glowing Stock Market Trend Line & Candlesticks Aligned to Goddess Star Spark -->
-        <svg class="cine-market-overlay hidden" id="cineMarketOverlay" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="cineLineGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#38BDF8" />
-              <stop offset="50%" stop-color="#F472B6" />
-              <stop offset="100%" stop-color="#FDE047" />
-            </linearGradient>
-            <radialGradient id="cineTouchGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
-              <stop offset="35%" stop-color="#F472B6" stop-opacity="0.9" />
-              <stop offset="75%" stop-color="#38BDF8" stop-opacity="0.45" />
-              <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
-            </radialGradient>
-          </defs>
-          <!-- Subtle Holographic Candlesticks -->
-          <g opacity="0.82">
-            <rect x="360" y="218" width="10" height="36" rx="2.5" fill="#34D399" />
-            <rect x="382" y="198" width="10" height="44" rx="2.5" fill="#38BDF8" />
-            <rect x="404" y="206" width="10" height="30" rx="2.5" fill="#F472B6" />
-            <rect x="426" y="176" width="10" height="52" rx="2.5" fill="#34D399" />
-            <rect x="448" y="152" width="10" height="58" rx="2.5" fill="#38BDF8" />
-            <rect x="470" y="132" width="10" height="62" rx="2.5" fill="#FDE047" />
-          </g>
-          <!-- Glowing Stock Trend Line Crossing Goddess's Star Touch Point (496, 126) -->
-          <path class="cine-stock-path" d="M 335 256 L 365 216 L 387 195 L 409 210 L 431 174 L 453 150 L 496 126 L 560 88 L 615 62" fill="none" stroke="url(#cineLineGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
-          <!-- Starlight Touch Explosion at (496, 126) -->
-          <g class="cine-touch-node" id="cineTouchNode">
-            <circle cx="496" cy="126" r="46" fill="url(#cineTouchGlow)" />
-            <circle cx="496" cy="126" r="22" fill="none" stroke="#F472B6" stroke-width="2.5" class="cine-ring-1" />
-            <circle cx="496" cy="126" r="36" fill="none" stroke="#38BDF8" stroke-width="2" class="cine-ring-2" />
-          </g>
-        </svg>
-
-        <!-- Blinding White/Iridescent Prism Flash right before Login Card appears -->
-        <div class="cine-whiteout-flash" id="cineWhiteFlash"></div>
-
-        <button type="button" class="intro-skip-btn" id="skipIntroBtn">Skip →</button>
-        <div class="cine-hud-bar">
-          <span class="cine-badge">✦ CELESTIAL MARKET OPENING</span>
-          <div class="girl-intro-caption" id="girlIntroCaption">Interstellar Express arriving...</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 1-Second Train Mountain Tunnel Loader -->
-    <div id="trainLoginLoader" class="train-loader-card hidden">
-      <svg class="train-scene-svg" viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <!-- Sky & Sun -->
-        <circle cx="275" cy="28" r="14" fill="#FDE047" opacity="0.85" />
-        <!-- Back Mountain -->
-        <polygon points="10,115 95,30 178,115" fill="#94A3B8" />
-        <polygon points="73,52 95,30 117,52 103,47 95,54 87,47" fill="#FFFFFF" />
-        <!-- Front Mountain Left Wing -->
-        <polygon points="90,115 168,24 252,115" fill="#475569" />
-        <polygon points="145,51 168,24 191,51 177,46 168,53 159,46" fill="#FFFFFF" />
-        <!-- Tunnel Opening Void -->
-        <path d="M135 115 L135 84 A22 20 0 0 1 179 84 L179 115 Z" fill="#0F172A" />
-
-        <!-- Express Train clipped cleanly at Mountain Tunnel Inside/Outside -->
-        <clipPath id="trainOutsideClip">
-          <rect x="0" y="75" width="136" height="44" />
-          <rect x="178" y="75" width="142" height="44" />
-        </clipPath>
-        <g clip-path="url(#trainOutsideClip)">
-          <g class="train-runner">
-            <!-- Train Coaches -->
-            <rect x="0" y="88" width="38" height="20" rx="4" fill="#1E293B" />
-            <rect x="5" y="92" width="10" height="7" rx="1.5" fill="#38BDF8" />
-            <rect x="20" y="92" width="10" height="7" rx="1.5" fill="#38BDF8" />
-            <rect x="42" y="86" width="46" height="22" rx="6" fill="#0284C7" />
-            <path d="M84 86 L98 96 L98 108 L84 108 Z" fill="#0EA5E9" />
-            <rect x="48" y="91" width="12" height="7" rx="1.5" fill="#E0F2FE" />
-            <rect x="65" y="91" width="12" height="7" rx="1.5" fill="#E0F2FE" />
-            <circle cx="96" cy="102" r="2.2" fill="#FDE047" />
-            <!-- Wheels -->
-            <circle cx="10" cy="110" r="3.5" fill="#0F172A" />
-            <circle cx="28" cy="110" r="3.5" fill="#0F172A" />
-            <circle cx="52" cy="110" r="3.5" fill="#0F172A" />
-            <circle cx="78" cy="110" r="3.5" fill="#0F172A" />
-          </g>
-        </g>
-
-        <!-- Tunnel Arch Rim & Track -->
-        <path d="M133 115 L133 83 A24 22 0 0 1 181 83 L181 115" fill="none" stroke="#334155" stroke-width="4" />
-        <line x1="8" y1="115" x2="312" y2="115" stroke="#1E293B" stroke-width="3" stroke-linecap="round" />
-      </svg>
-      <div class="train-loader-title">AI Stock Express</div>
-      <div class="train-loader-sub">Entering Live Market Dashboard...</div>
-    </div>
-
+    <!-- Frosted Glassmorphic Login Card -->
     <div class="auth-card" id="authCard">
-      <!-- Animated Human Trader at Laptop -->
-      <div class="bot-stage" id="botStage">
-        <svg class="bot-svg" viewBox="0 0 260 158" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <!-- Desk Glow -->
-          <ellipse cx="130" cy="142" rx="96" ry="10" fill="rgba(14,165,233,0.14)" />
-
-          <!-- Human Character Group (Clicks laptop & dives inside screen on Sign In) -->
-          <g class="human-character" id="humanCharacter">
-            <g class="bot-head-group">
-              <!-- Hair & Ears -->
-              <circle cx="104" cy="49" r="5" fill="#F1C27D" />
-              <circle cx="156" cy="49" r="5" fill="#F1C27D" />
-              <!-- Face -->
-              <rect x="107" y="24" width="46" height="46" rx="21" fill="#F6C89F" />
-              <!-- Styled Dark Hair -->
-              <path d="M105 42 C105 18, 155 18, 155 42 C151 29, 138 25, 128 28 C118 25, 108 31, 105 42 Z" fill="#1E293B" />
-              <!-- Expressive Eyes -->
-              <g class="bot-eyes" id="botEyes">
-                <circle cx="120" cy="47" r="3.4" fill="#0F172A" />
-                <circle cx="140" cy="47" r="3.4" fill="#0F172A" />
-                <circle cx="121.2" cy="45.8" r="1.1" fill="#FFFFFF" />
-                <circle cx="141.2" cy="45.8" r="1.1" fill="#FFFFFF" />
-              </g>
-              <!-- Stylish Eyeglasses -->
-              <rect x="112" y="41" width="16" height="12" rx="4" fill="none" stroke="#334155" stroke-width="1.8" />
-              <rect x="132" y="41" width="16" height="12" rx="4" fill="none" stroke="#334155" stroke-width="1.8" />
-              <line x1="128" y1="47" x2="132" y2="47" stroke="#334155" stroke-width="1.8" />
-              <!-- Privacy Glasses Shield while typing password -->
-              <rect class="bot-visor-shield" x="110" y="40" width="40" height="14" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="1.5" />
-              <!-- Smile -->
-              <path d="M123 58 Q130 63 137 58" fill="none" stroke="#9A3412" stroke-width="2" stroke-linecap="round" />
-            </g>
-
-            <!-- Neck & Blazer/Hoodie Torso -->
-            <rect x="124" y="67" width="12" height="12" rx="4" fill="#E5B287" />
-            <path d="M90 116 C90 73, 170 73, 170 116 Z" fill="#1D4ED8" />
-            <path d="M119 75 L130 92 L141 75 Z" fill="#FFFFFF" />
-
-            <!-- Left Hand on Keyboard -->
-            <path d="M97 86 Q82 100 94 118" fill="none" stroke="#1E40AF" stroke-width="8" stroke-linecap="round" />
-            <circle cx="94" cy="119" r="5" fill="#F6C89F" />
-
-            <!-- Right Clicking Hand onto Laptop -->
-            <g class="bot-click-arm">
-              <path d="M163 86 Q178 99 156 118" fill="none" stroke="#2563EB" stroke-width="8" stroke-linecap="round" />
-              <circle cx="155" cy="119" r="5" fill="#F6C89F" />
-            </g>
-          </g>
-
-          <!-- Glowing Stock Market Laptop in Front of Human -->
-          <g class="laptop-group">
-            <rect class="laptop-screen-glow" x="74" y="90" width="112" height="44" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="2" />
-            <rect x="86" y="106" width="6" height="16" rx="1.5" fill="#34D399" />
-            <rect x="97" y="111" width="6" height="11" rx="1.5" fill="#F87171" />
-            <rect x="108" y="100" width="6" height="22" rx="1.5" fill="#34D399" />
-            <rect x="119" y="96" width="6" height="26" rx="1.5" fill="#34D399" />
-            <polyline points="134,118 148,110 160,113 174,99" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" />
-            <path d="M62 134 L198 134 L208 144 L52 144 Z" fill="#1E293B" stroke="#475569" stroke-width="1.5" />
-            <circle cx="155" cy="137" r="7" fill="none" stroke="#34D399" stroke-width="2" class="click-ripple" />
-          </g>
-        </svg>
-        <div class="bot-caption" id="botCaption">Ready to trade — Sign in to enter dashboard</div>
+      <div class="celestial-crest-wrap" id="botStage">
+        <div class="celestial-crest-ring">
+          <img src="/icons/icon-192.png" alt="AI Stock Analysis" class="auth-logo-hero" />
+        </div>
+        <div class="bot-caption" id="botCaption">Celestial Market Intelligence Terminal</div>
       </div>
 
-      <div class="auth-brand-row">
-        <img src="/icons/icon-192.png" alt="AI Stock Analysis" class="auth-logo" />
+      <div class="auth-brand-row" style="justify-content:center;text-align:center;">
         <div>
           <h1 class="auth-title">AI Stock Analysis</h1>
           <p class="auth-sub">India 50 · US 100 · Gold, Silver &amp; Copper</p>
@@ -239,7 +57,7 @@
         <input type="text" id="authIdInput" class="search-input" placeholder="Login ID or Email" autocomplete="username" required />
         <input type="password" id="authPassInput" class="search-input" placeholder="Password" autocomplete="current-password" required />
         <div id="authError" class="auth-error hidden"></div>
-        <button type="submit" class="auth-submit-btn glow-btn" id="authSubmitBtn">Sign In</button>
+        <button type="submit" class="auth-submit-btn glow-btn" id="authSubmitBtn">Login / Enter</button>
       </form>
 
       <div class="auth-divider"><span>or continue with</span></div>
@@ -253,10 +71,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#FFFFFF" d="M15.1 13.4l.4-2.8h-2.7V8.8c0-.8.4-1.5 1.6-1.5h1.2V4.9s-1.1-.2-2.2-.2c-2.2 0-3.7 1.3-3.7 3.8v2.1H7.2v2.8h2.5V21h3.1v-7.6h2.3z"/></svg>
           <span>Facebook</span>
         </button>
-      </div>
-
-      <div style="text-align:center;margin-top:10px;">
-        <button type="button" class="chip" id="replayIntroBtn" style="font-size:0.7rem;">✨ Replay Line-Touch Intro</button>
       </div>
     </div>
   </div>
@@ -272,7 +86,7 @@
       <form id="socialForm" class="pf-form">
         <input type="text" id="socialNameInput" class="search-input" placeholder="Your Name" required />
         <input type="email" id="socialEmailInput" class="search-input" placeholder="yourname@gmail.com" required />
-        <button type="submit" class="auth-submit-btn glow-btn">Sign In</button>
+        <button type="submit" class="auth-submit-btn glow-btn">Login / Enter</button>
       </form>
     </div>
   </div>
@@ -932,6 +746,6 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=21"></script>
 </body>
 </html>

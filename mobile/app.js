@@ -126,177 +126,178 @@ async function apiGet(url) {
   return res.json();
 }
 
-/* ---------------- AUTHENTICATION & AI BOT ANIMATION ---------------- */
+/* ---------------- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN ---------------- */
 
-function updateBotTypingState(mode, caption) {
-  const stage = document.getElementById("botStage");
-  stage.classList.remove("typing-id", "typing-pass", "bot-clicking");
-  if (mode) stage.classList.add(mode);
-  document.getElementById("botCaption").textContent = caption;
+function startCelestialBackground() {
+  const canvas = document.getElementById("celestialLoginCanvas");
+  const overlay = document.getElementById("authOverlay");
+  if (!canvas || !overlay || overlay.classList.contains("hidden")) return;
+
+  cancelAnimationFrame(window.__celestialRaf);
+  const ctx = canvas.getContext("2d");
+
+  const resizeCanvas = () => {
+    canvas.width = window.innerWidth || 1280;
+    canvas.height = window.innerHeight || 800;
+  };
+  resizeCanvas();
+
+  // Upward-drifting glowing stardust + soft iridescent light orbs
+  const stardust = Array.from({ length: 68 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    r: 0.8 + Math.random() * 2.1,
+    vy: 0.18 + Math.random() * 0.45,
+    swayAmp: 0.25 + Math.random() * 0.4,
+    phase: Math.random() * Math.PI * 2,
+    alpha: 0.35 + Math.random() * 0.6,
+    hue: [48, 200, 265, 325][Math.floor(Math.random() * 4)],
+    sparkle: Math.random() > 0.72
+  }));
+
+  const orbs = Array.from({ length: 14 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    r: 18 + Math.random() * 42,
+    vy: 0.12 + Math.random() * 0.24,
+    phase: Math.random() * Math.PI * 2,
+    hue: [265, 198, 45, 320][Math.floor(Math.random() * 4)],
+    alpha: 0.08 + Math.random() * 0.12
+  }));
+
+  window.__celestialRays = [];
+  window.__triggerCelestialBurst = () => {
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    window.__celestialRays = Array.from({ length: 56 }, (_, i) => {
+      const angle = (Math.PI * 2 * i) / 56 + (Math.random() - 0.5) * 0.08;
+      return {
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * (5.5 + Math.random() * 11),
+        vy: Math.sin(angle) * (5.5 + Math.random() * 11),
+        r: 1.8 + Math.random() * 3.5,
+        gold: i % 2 === 0
+      };
+    });
+  };
+
+  let t = 0;
+  const renderFrame = () => {
+    if (overlay.classList.contains("hidden")) {
+      cancelAnimationFrame(window.__celestialRaf);
+      return;
+    }
+    t += 0.018;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. Soft iridescent light orbs drifting slowly upward
+    for (const o of orbs) {
+      o.y -= o.vy;
+      o.x += Math.sin(t + o.phase) * 0.22;
+      if (o.y + o.r < 0) {
+        o.y = canvas.height + o.r;
+        o.x = Math.random() * canvas.width;
+      }
+      const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
+      g.addColorStop(0, `hsla(${o.hue}, 90%, 78%, ${o.alpha})`);
+      g.addColorStop(1, `hsla(${o.hue}, 90%, 78%, 0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Floating glowing stardust particles drifting upward
+    for (const s of stardust) {
+      s.y -= s.vy;
+      s.x += Math.sin(t * 1.4 + s.phase) * s.swayAmp;
+      if (s.y < -6) {
+        s.y = canvas.height + 6;
+        s.x = Math.random() * canvas.width;
+      }
+      const twinkle = 0.65 + 0.35 * Math.sin(t * 2.5 + s.phase);
+      ctx.fillStyle = `hsla(${s.hue}, 95%, 82%, ${s.alpha * twinkle})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (s.sparkle) {
+        ctx.strokeStyle = `hsla(${s.hue}, 100%, 92%, ${0.55 * twinkle})`;
+        ctx.lineWidth = 1;
+        const arm = s.r * 3.1;
+        ctx.beginPath();
+        ctx.moveTo(s.x - arm, s.y);
+        ctx.lineTo(s.x + arm, s.y);
+        ctx.moveTo(s.x, s.y - arm);
+        ctx.lineTo(s.x, s.y + arm);
+        ctx.stroke();
+      }
+    }
+
+    // 3. White-and-gold outward starlight burst particles on login trigger
+    if (window.__celestialRays && window.__celestialRays.length) {
+      for (const ray of window.__celestialRays) {
+        ray.x += ray.vx;
+        ray.y += ray.vy;
+        ray.vx *= 1.03;
+        ray.vy *= 1.03;
+        ctx.strokeStyle = ray.gold ? "rgba(253, 224, 71, 0.95)" : "rgba(255, 255, 255, 0.95)";
+        ctx.lineWidth = ray.r;
+        ctx.beginPath();
+        ctx.moveTo(ray.x, ray.y);
+        ctx.lineTo(ray.x - ray.vx * 2.2, ray.y - ray.vy * 2.2);
+        ctx.stroke();
+      }
+    }
+
+    window.__celestialRaf = requestAnimationFrame(renderFrame);
+  };
+  renderFrame();
+
+  if (!window.__celestialResizeBound) {
+    window.__celestialResizeBound = true;
+    window.addEventListener("resize", () => {
+      if (!overlay.classList.contains("hidden")) resizeCanvas();
+    });
+  }
+}
+
+function updateBotTypingState(_mode, caption) {
+  const cap = document.getElementById("botCaption");
+  if (cap) cap.textContent = caption;
 }
 
 function playBotLaunchAnimation(userName) {
   return new Promise((resolve) => {
-    const stage = document.getElementById("botStage");
     const overlay = document.getElementById("authOverlay");
-    const authCard = document.getElementById("authCard");
-    const trainLoader = document.getElementById("trainLoginLoader");
-    stage.classList.remove("typing-id", "typing-pass");
-    stage.classList.add("bot-clicking");
-    document.getElementById("botCaption").textContent = `Clicking laptop · Entering terminal, ${userName}...`;
+    const burstLayer = document.getElementById("celestialBurstLayer");
+    const whiteFlash = document.getElementById("celestialWhiteFlash");
+    updateBotTypingState("", `✨ Welcome ${userName} — Entering Market Universe...`);
 
-    // Step 1: Human clicks laptop & dives into screen (~600ms)
+    if (typeof window.__triggerCelestialBurst === "function") {
+      window.__triggerCelestialBurst();
+    }
+    if (burstLayer) {
+      burstLayer.classList.remove("hidden");
+    }
+
     setTimeout(() => {
-      authCard.classList.add("hidden");
-      trainLoader.classList.remove("hidden");
-
-      // Step 2: Express train passes inside -> outside mountain tunnel (~1000ms)
+      if (whiteFlash) whiteFlash.classList.add("active");
       setTimeout(() => {
         overlay.classList.add("launching");
         setTimeout(() => {
           overlay.classList.add("hidden");
           overlay.classList.remove("launching");
-          trainLoader.classList.add("hidden");
-          authCard.classList.remove("hidden");
-          stage.classList.remove("bot-clicking");
+          if (burstLayer) burstLayer.classList.add("hidden");
+          if (whiteFlash) whiteFlash.classList.remove("active");
+          cancelAnimationFrame(window.__celestialRaf);
           document.getElementById("appShell").classList.remove("hidden");
           resolve();
         }, 280);
-      }, 1020);
-    }, 620);
+      }, 380);
+    }, 520);
   });
-}
-
-function playGirlLineTouchIntro() {
-  const introEl = document.getElementById("girlIntroOverlay");
-  const authCard = document.getElementById("authCard");
-  const canvas = document.getElementById("introFxCanvas");
-  const s1 = document.getElementById("cineShot1");
-  const s2 = document.getElementById("cineShot2");
-  const s3 = document.getElementById("cineShot3");
-  const flare = document.getElementById("cineAnamorphicFlare");
-  const marketSvg = document.getElementById("cineMarketOverlay");
-  const flashEl = document.getElementById("cineWhiteFlash");
-  const captionEl = document.getElementById("girlIntroCaption");
-  if (!introEl || !authCard) return;
-
-  (window.__introTimers || []).forEach(clearTimeout);
-  window.__introTimers = [];
-  cancelAnimationFrame(window.__introRaf);
-
-  // Reset all 3 cinematic shots
-  [s1, s2, s3].forEach((el) => el && el.classList.remove("active"));
-  if (s1) s1.classList.add("active");
-  if (flare) flare.classList.remove("burst");
-  if (marketSvg) marketSvg.classList.add("hidden");
-  if (flashEl) flashEl.classList.remove("active");
-  if (captionEl) captionEl.textContent = "Interstellar Express streaking through cosmos...";
-
-  authCard.classList.add("hidden");
-  authCard.classList.remove("login-bloom");
-  introEl.classList.remove("hidden");
-
-  // Celestial stardust & aurora particle system
-  const particles = Array.from({ length: 58 }, () => ({
-    x: Math.random() * 720,
-    y: Math.random() * 400,
-    r: 1 + Math.random() * 2.5,
-    vx: 0.4 + Math.random() * 0.9,
-    vy: -0.3 - Math.random() * 0.8,
-    hue: [325, 270, 198, 45][Math.floor(Math.random() * 4)],
-    burst: false
-  }));
-
-  const spawnStarburst = (cxRatio, cyRatio) => {
-    const w = canvas ? canvas.width : 640;
-    const h = canvas ? canvas.height : 360;
-    const cx = w * cxRatio;
-    const cy = h * cyRatio;
-    for (let i = 0; i < 48; i++) {
-      const ang = (Math.PI * 2 * i) / 48;
-      const spd = 1.8 + Math.random() * 4.2;
-      particles.push({
-        x: cx,
-        y: cy,
-        r: 1.5 + Math.random() * 3.2,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        hue: [325, 195, 45, 275][i % 4],
-        burst: true
-      });
-    }
-  };
-
-  if (canvas) {
-    const ctx = canvas.getContext("2d");
-    const rect = introEl.getBoundingClientRect();
-    canvas.width = Math.max(360, rect.width || 640);
-    canvas.height = Math.max(220, rect.height || 360);
-    const drawFx = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
-        if (!p.burst) {
-          if (p.x > canvas.width) p.x = 0;
-          if (p.y < 0) p.y = canvas.height;
-        }
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `hsla(${p.hue}, 95%, 72%, 0.85)`;
-        ctx.fill();
-      }
-      window.__introRaf = requestAnimationFrame(drawFx);
-    };
-    drawFx();
-  }
-
-  const revealLogin = () => {
-    (window.__introTimers || []).forEach(clearTimeout);
-    window.__introTimers = [];
-    cancelAnimationFrame(window.__introRaf);
-    introEl.classList.add("hidden");
-    authCard.classList.remove("hidden");
-    authCard.classList.add("login-bloom");
-  };
-
-  // Shot 2 (~0.95s): Intimate Slow-Motion Hand Touch / High-Five + Anamorphic Flare
-  window.__introTimers.push(setTimeout(() => {
-    if (s1) s1.classList.remove("active");
-    if (s2) s2.classList.add("active");
-    if (flare) flare.classList.add("burst");
-    spawnStarburst(0.5, 0.5);
-    if (captionEl) captionEl.textContent = "Celestial Encounter — Starlight Spark!";
-  }, 950));
-
-  // Shot 3 (~1.9s): Pink-Haired Elf Goddess Reaching for Glowing Stock Market Line
-  window.__introTimers.push(setTimeout(() => {
-    if (s2) s2.classList.remove("active");
-    if (s3) s3.classList.add("active");
-    if (flare) {
-      flare.classList.remove("burst");
-      void flare.offsetWidth;
-    }
-    if (marketSvg) marketSvg.classList.remove("hidden");
-    if (captionEl) captionEl.textContent = "Goddess touching the Stock Market Line...";
-  }, 1900));
-
-  // Touch Explosion (~2.45s): Starburst right on Stock Line Touch Point (77%, 35%)
-  window.__introTimers.push(setTimeout(() => {
-    if (flare) flare.classList.add("burst");
-    spawnStarburst(0.77, 0.35);
-    if (captionEl) captionEl.textContent = "✨ Market Line Touched — Opening Sign In!";
-  }, 2450));
-
-  // Whiteout Light Bloom (~3.05s) -> Login Card Reveals (~3.35s)
-  window.__introTimers.push(setTimeout(() => {
-    if (flashEl) flashEl.classList.add("active");
-  }, 3020));
-
-  window.__introTimers.push(setTimeout(revealLogin, 3380));
-
-  const skipBtn = document.getElementById("skipIntroBtn");
-  if (skipBtn) skipBtn.onclick = revealLogin;
 }
 
 async function checkAuthAndBoot() {
@@ -322,7 +323,7 @@ async function checkAuthAndBoot() {
   }
   document.getElementById("authOverlay").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
-  playGirlLineTouchIntro();
+  startCelestialBackground();
 }
 
 function bindAuthEvents() {
@@ -339,7 +340,7 @@ function bindAuthEvents() {
     modeLoginBtn.classList.add("active");
     modeRegBtn.classList.remove("active");
     nameInp.classList.add("hidden");
-    submitBtn.textContent = "Sign In";
+    submitBtn.textContent = "Login / Enter";
     errEl.classList.add("hidden");
   });
 
@@ -430,16 +431,14 @@ function bindAuthEvents() {
     }
   });
 
-  document.getElementById("replayIntroBtn").addEventListener("click", playGirlLineTouchIntro);
-
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
     state.user = null;
     localStorage.removeItem("aistock_user");
     document.getElementById("appShell").classList.add("hidden");
     document.getElementById("authOverlay").classList.remove("hidden");
-    updateBotTypingState("", "Ready to trade — Sign in to enter dashboard");
-    playGirlLineTouchIntro();
+    updateBotTypingState("", "Celestial Market Intelligence Terminal");
+    startCelestialBackground();
   });
 }
 
@@ -2256,7 +2255,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=20").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=21").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
