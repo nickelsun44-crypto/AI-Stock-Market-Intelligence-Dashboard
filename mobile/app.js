@@ -167,6 +167,99 @@ function playBotLaunchAnimation(userName) {
   });
 }
 
+function playGirlLineTouchIntro() {
+  const introEl = document.getElementById("girlIntroOverlay");
+  const authCard = document.getElementById("authCard");
+  const canvas = document.getElementById("introFxCanvas");
+  const captionEl = document.getElementById("girlIntroCaption");
+  if (!introEl || !authCard) return;
+
+  clearTimeout(window.__introTimer1);
+  clearTimeout(window.__introTimer2);
+  cancelAnimationFrame(window.__introRaf);
+
+  // Restart CSS animations cleanly on replay
+  const svgWrap = introEl.querySelector(".girl-scene-wrap");
+  if (svgWrap) {
+    const clone = svgWrap.cloneNode(true);
+    svgWrap.parentNode.replaceChild(clone, svgWrap);
+  }
+  const freshCaption = document.getElementById("girlIntroCaption");
+  if (freshCaption) freshCaption.textContent = "Reaching for the Market Trend Line...";
+
+  authCard.classList.add("hidden");
+  authCard.classList.remove("login-bloom");
+  introEl.classList.remove("hidden");
+
+  // Cosmic rainbow sparkle particles on canvas
+  const particles = Array.from({ length: 46 }, () => ({
+    x: Math.random() * 480,
+    y: Math.random() * 340,
+    r: 1 + Math.random() * 2.4,
+    vx: (Math.random() - 0.5) * 0.6,
+    vy: -0.3 - Math.random() * 0.7,
+    hue: [325, 270, 198, 45][Math.floor(Math.random() * 4)],
+    burst: false
+  }));
+
+  const spawnTouchBurst = () => {
+    for (let i = 0; i < 36; i++) {
+      const ang = (Math.PI * 2 * i) / 36;
+      const spd = 1.6 + Math.random() * 3.4;
+      particles.push({
+        x: 300,
+        y: 165,
+        r: 1.5 + Math.random() * 3,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        hue: [325, 195, 45, 155][i % 4],
+        burst: true
+      });
+    }
+  };
+
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+    const rect = introEl.getBoundingClientRect();
+    canvas.width = Math.max(320, rect.width || 420);
+    canvas.height = Math.max(240, rect.height || 320);
+    const drawFx = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (!p.burst && p.y < 0) p.y = canvas.height;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${p.hue}, 90%, 66%, 0.75)`;
+        ctx.fill();
+      }
+      window.__introRaf = requestAnimationFrame(drawFx);
+    };
+    drawFx();
+  }
+
+  const revealLogin = () => {
+    clearTimeout(window.__introTimer1);
+    clearTimeout(window.__introTimer2);
+    cancelAnimationFrame(window.__introRaf);
+    introEl.classList.add("hidden");
+    authCard.classList.remove("hidden");
+    authCard.classList.add("login-bloom");
+  };
+
+  window.__introTimer1 = setTimeout(() => {
+    spawnTouchBurst();
+    const cap = document.getElementById("girlIntroCaption");
+    if (cap) cap.textContent = "✨ Market Line Touched — Opening Sign In!";
+  }, 1300);
+
+  window.__introTimer2 = setTimeout(revealLogin, 2250);
+
+  const skipBtn = document.getElementById("skipIntroBtn");
+  if (skipBtn) skipBtn.onclick = revealLogin;
+}
+
 async function checkAuthAndBoot() {
   try {
     const me = await apiGet("/api/auth/me");
@@ -190,6 +283,7 @@ async function checkAuthAndBoot() {
   }
   document.getElementById("authOverlay").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
+  playGirlLineTouchIntro();
 }
 
 function bindAuthEvents() {
@@ -297,13 +391,16 @@ function bindAuthEvents() {
     }
   });
 
+  document.getElementById("replayIntroBtn").addEventListener("click", playGirlLineTouchIntro);
+
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
     state.user = null;
     localStorage.removeItem("aistock_user");
     document.getElementById("appShell").classList.add("hidden");
     document.getElementById("authOverlay").classList.remove("hidden");
-    updateBotTypingState("", "Signed out — AI Bot ready for next login");
+    updateBotTypingState("", "Ready to trade — Sign in to enter dashboard");
+    playGirlLineTouchIntro();
   });
 }
 
@@ -2120,7 +2217,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=17").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=18").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

@@ -1835,6 +1835,134 @@ html, body {
   filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.75));
 }
 
+/* Anime Girl Touching Stock Line -> Login Reveal Stage */
+.girl-intro-stage {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  max-width: 480px;
+  background: radial-gradient(circle at 65% 45%, rgba(244, 114, 182, 0.14), rgba(56, 189, 248, 0.1) 50%, rgba(255, 255, 255, 0.96) 85%);
+  border: 1px solid rgba(196, 181, 253, 0.6);
+  border-radius: 24px;
+  padding: 20px 16px 18px 16px;
+  box-shadow: 0 24px 64px rgba(124, 58, 237, 0.16);
+  overflow: hidden;
+  text-align: center;
+  animation: fadeInUp 0.28s ease-out;
+}
+
+.intro-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.intro-skip-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.girl-scene-wrap {
+  position: relative;
+  z-index: 5;
+}
+
+.girl-stage-svg {
+  width: 100%;
+  max-width: 380px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.girl-halo {
+  transform-origin: 110px 70px;
+  animation: orbSpin 14s linear infinite;
+}
+
+.girl-hair-flow {
+  transform-origin: 110px 86px;
+  animation: hairBreeze 3s ease-in-out infinite alternate;
+}
+
+@keyframes hairBreeze {
+  from { transform: rotate(-1.5deg); }
+  to { transform: rotate(2deg); }
+}
+
+.intro-ribbon {
+  stroke-dasharray: 480;
+  stroke-dashoffset: 480;
+  animation: drawRibbon 1.4s ease-out forwards;
+}
+
+.intro-ribbon.r2 { animation-delay: 0.15s; }
+
+@keyframes drawRibbon {
+  to { stroke-dashoffset: 0; }
+}
+
+.intro-stock-line {
+  stroke-dasharray: 300;
+  stroke-dashoffset: 300;
+  animation: drawRibbon 1.2s ease-out forwards;
+}
+
+.girl-reach-arm {
+  transform-origin: 126px 116px;
+  transform: rotate(26deg) translate(-12px, 14px);
+  animation: armReachToLine 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes armReachToLine {
+  0% { transform: rotate(26deg) translate(-12px, 14px); }
+  65% { transform: rotate(-3deg) translate(2px, -2px); }
+  100% { transform: rotate(0deg) translate(0px, 0px); }
+}
+
+.touch-flash-group {
+  opacity: 0;
+  transform-origin: 242px 152px;
+  animation: touchBloom 0.9s ease-out 1.25s forwards;
+}
+
+@keyframes touchBloom {
+  0% { opacity: 0; transform: scale(0.2); }
+  35% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 0.9; transform: scale(1); }
+}
+
+.touch-ring-1 { animation: ripplePulse 1.1s ease-out 1.25s infinite; transform-origin: 242px 152px; }
+.touch-ring-2 { animation: ripplePulse 1.1s ease-out 1.45s infinite; transform-origin: 242px 152px; }
+
+.girl-intro-caption {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #6D28D9;
+  margin-top: 6px;
+}
+
+.auth-card.login-bloom {
+  animation: loginBloomIn 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes loginBloomIn {
+  from { opacity: 0; transform: scale(0.92) translateY(14px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
 /* 1-Second Mountain Tunnel Train Loader */
 .train-loader-card {
   position: relative;
