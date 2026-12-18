@@ -76,7 +76,10 @@
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      throw new Error(data.error || "Failed to send OTP.");
+      const err = new Error(data.error || "Failed to send OTP.");
+      if (data.code) err.code = data.code;
+      if (data.phone) err.phone = data.phone;
+      throw err;
     }
     if (data.demo_otp) {
       showSmsNotificationBanner(data.phone, data.demo_otp, onAutoFill);
@@ -85,9 +88,12 @@
   }
 
   async function verifyOtp({ phone, countryCode = "+91", code, purpose = "login", fullName = "" }) {
+    const token = localStorage.getItem("aistock_token") || "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch("/api/auth/otp/verify", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         phone: String(phone || "").trim(),
         country_code: countryCode,
@@ -98,7 +104,10 @@
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      throw new Error(data.error || "OTP verification failed.");
+      const err = new Error(data.error || "OTP verification failed.");
+      if (data.code) err.code = data.code;
+      if (data.phone) err.phone = data.phone;
+      throw err;
     }
     dismissSmsBanner();
     return data;

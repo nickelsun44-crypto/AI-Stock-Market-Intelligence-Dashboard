@@ -1,5 +1,7 @@
 const state = {
   user: null,
+  token: localStorage.getItem("aistock_token") || "",
+  profileLoading: false,
   authMode: "login",
   authMethod: "otp",
   otpSession: null,
@@ -118,48 +120,124 @@ function applyUserSettings(incomingSettings) {
   });
 }
 
-function syncUserProfileUI() {
-  const u = state.user;
-  if (!u) return;
-  const fullName = u.full_name || "Trader Demo";
-  const handle = `@${(u.username || "trader_demo").replace(/^@/, "")}`;
-  const initials = getInitials(fullName);
-  const avatarStyle = u.avatar_style || "celestial-gold";
-  const phoneLabel = u.phone ? `📱 ${u.phone}` : "📱 Phone not linked";
-
+function setProfileLoadingState(isLoading) {
+  state.profileLoading = Boolean(isLoading);
   const hdrAvatar = document.getElementById("headerAvatarBadge");
   const hdrName = document.getElementById("headerUserName");
   const hdrHandle = document.getElementById("headerUsername");
+  const hName = document.getElementById("acctHeaderName");
+  const hHandle = document.getElementById("acctHeaderHandle");
+  const hPhone = document.getElementById("acctHeaderPhone");
+  const saveBtn = document.getElementById("acctSaveProfileBtn");
+
+  if (isLoading) {
+    if (hdrAvatar) hdrAvatar.textContent = "⏳";
+    if (hdrName) hdrName.textContent = "Loading...";
+    if (hdrHandle) hdrHandle.textContent = "fetching DB";
+    if (hName) hName.textContent = "Loading profile...";
+    if (hHandle) hHandle.textContent = "syncing record";
+    if (hPhone) hPhone.textContent = "📱 --";
+    if (saveBtn) saveBtn.disabled = true;
+  } else if (saveBtn) {
+    saveBtn.disabled = false;
+  }
+}
+
+function syncUserProfileUI() {
+  const u = state.user;
+  const hdrAvatar = document.getElementById("headerAvatarBadge");
+  const hdrName = document.getElementById("headerUserName");
+  const hdrHandle = document.getElementById("headerUsername");
+  const lgAvatar = document.getElementById("acctHeroAvatar");
+  const hName = document.getElementById("acctHeaderName");
+  const hHandle = document.getElementById("acctHeaderHandle");
+  const hPhone = document.getElementById("acctHeaderPhone");
+  const inpName = document.getElementById("acctFullName");
+  const inpUser = document.getElementById("acctUsername");
+  const dispPhone = document.getElementById("acctPhoneDisplay");
+
+  if (!u) {
+    if (hdrAvatar) {
+      hdrAvatar.textContent = "--";
+      hdrAvatar.className = "hdr-avatar ring-celestial-gold";
+    }
+    if (hdrName) hdrName.textContent = "Sign In";
+    if (hdrHandle) hdrHandle.textContent = "";
+    if (lgAvatar) lgAvatar.textContent = "--";
+    if (hName) hName.textContent = "Not Signed In";
+    if (hHandle) hHandle.textContent = "";
+    if (hPhone) hPhone.textContent = "📱 --";
+    if (inpName) inpName.value = "";
+    if (inpUser) inpUser.value = "";
+    if (dispPhone) dispPhone.textContent = "Not linked";
+    return;
+  }
+
+  const fullName = String(u.full_name || "").trim();
+  const rawUname = String(u.username || "").replace(/^@/, "").trim();
+  const handle = rawUname ? `@${rawUname}` : "";
+  const initials = fullName ? getInitials(fullName) : "--";
+  const avatarStyle = u.avatar_style || "celestial-gold";
+  const phoneLabel = u.phone ? `📱 ${u.phone}` : "📱 Phone not linked";
+
   if (hdrAvatar) {
     hdrAvatar.textContent = initials;
     hdrAvatar.className = `hdr-avatar ring-${avatarStyle}`;
   }
-  if (hdrName) hdrName.textContent = fullName;
+  if (hdrName) hdrName.textContent = fullName || u.phone || u.email || "Profile";
   if (hdrHandle) hdrHandle.textContent = handle;
 
-  const lgAvatar = document.getElementById("acctHeroAvatar");
   if (lgAvatar) {
     lgAvatar.textContent = initials;
     lgAvatar.className = `acct-avatar-lg ring-${avatarStyle}`;
   }
-  const hName = document.getElementById("acctHeaderName");
-  const hHandle = document.getElementById("acctHeaderHandle");
-  const hPhone = document.getElementById("acctHeaderPhone");
-  if (hName) hName.textContent = fullName;
+  if (hName) hName.textContent = fullName || u.phone || u.email || "Profile";
   if (hHandle) hHandle.textContent = handle;
   if (hPhone) hPhone.textContent = phoneLabel;
 
-  const inpName = document.getElementById("acctFullName");
-  const inpUser = document.getElementById("acctUsername");
-  const dispPhone = document.getElementById("acctPhoneDisplay");
   if (inpName) inpName.value = fullName;
-  if (inpUser) inpUser.value = (u.username || "trader_demo").replace(/^@/, "");
+  if (inpUser) inpUser.value = rawUname;
   if (dispPhone) dispPhone.textContent = u.phone ? `${u.phone} ✓ Verified` : "Not linked yet";
 
   document.querySelectorAll("#avatarPickerRow .avatar-style-chip").forEach((c) => {
     c.classList.toggle("active", c.dataset.avatarStyle === avatarStyle);
   });
   if (u.settings) applyUserSettings(u.settings);
+}
+
+async function fetchRealUserProfile({ phone = "", countryCode = "+91", token = "" } = {}) {
+  const activeToken = token || state.token || localStorage.getItem("aistock_token") || "";
+  if (activeToken) {
+    state.token = activeToken;
+    localStorage.setItem("aistock_token", activeToken);
+  }
+  setProfileLoadingState(true);
+  try {
+    const params = new URLSearchParams();
+    if (phone) params.set("phone", phone);
+    if (countryCode) params.set("country_code", countryCode);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const headers = {};
+    if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
+    const res = await fetch(`/api/user/profile${qs}`, { headers });
+    const data = await res.json();
+    if (res.status === 404 || data.code === "USER_NOT_FOUND") {
+      const nf = new Error(data.error || "User not found");
+      nf.code = "USER_NOT_FOUND";
+      nf.phone = phone;
+      throw nf;
+    }
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    state.user = data.user;
+    localStorage.setItem("aistock_user", JSON.stringify(data.user));
+    localStorage.setItem("aistock_user_id", String(data.user.id || ""));
+    syncUserProfileUI();
+    return data.user;
+  } finally {
+    setProfileLoadingState(false);
+  }
 }
 
 function fmtVol(v) {
@@ -223,7 +301,9 @@ function speakText(text, langHint, onDone) {
 }
 
 async function apiGet(url) {
-  const res = await fetch(url);
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -425,6 +505,7 @@ function playBotLaunchAnimation(userName, onReadyToBoot) {
 
 async function checkAuthAndBoot() {
   applyUserSettings();
+  syncUserProfileUI();
   if (window.CelestialOtpService) {
     window.CelestialOtpService.getConfig().then((cfg) => {
       const hint = document.getElementById("smsModeHint");
@@ -435,17 +516,25 @@ async function checkAuthAndBoot() {
     }).catch(() => {});
   }
   try {
+    setProfileLoadingState(true);
     const me = await apiGet("/api/auth/me");
     if (me.authenticated && me.user) {
-      state.user = me.user;
-      syncUserProfileUI();
+      await fetchRealUserProfile({
+        phone: me.user.phone || "",
+        token: state.token
+      });
       document.getElementById("authOverlay").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
       await bootstrap();
       return;
     }
+    state.user = null;
+    state.token = "";
+    localStorage.removeItem("aistock_user");
+    localStorage.removeItem("aistock_user_id");
+    localStorage.removeItem("aistock_token");
+    syncUserProfileUI();
   } catch {
-    // Offline or first load -> show login if no local session
     const savedUser = localStorage.getItem("aistock_user");
     if (savedUser && state.offlineMode) {
       state.user = JSON.parse(savedUser);
@@ -455,6 +544,8 @@ async function checkAuthAndBoot() {
       await bootstrap();
       return;
     }
+  } finally {
+    setProfileLoadingState(false);
   }
   document.getElementById("authOverlay").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
@@ -517,9 +608,15 @@ function startOtpCountdown(seconds = 30) {
 }
 
 async function performLogout() {
-  try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  try { await fetch("/api/auth/logout", { method: "POST", headers }); } catch {}
   state.user = null;
+  state.token = "";
   localStorage.removeItem("aistock_user");
+  localStorage.removeItem("aistock_user_id");
+  localStorage.removeItem("aistock_token");
+  syncUserProfileUI();
   const acctModal = document.getElementById("accountModal");
   if (acctModal) acctModal.classList.add("hidden");
   document.getElementById("appShell").classList.add("hidden");
@@ -666,11 +763,22 @@ function bindAuthEvents() {
         startOtpCountdown(30);
         if (otpBoxes[0]) otpBoxes[0].focus();
       } catch (err) {
+        if (err && err.code === "USER_NOT_FOUND") {
+          state.authMode = "register";
+          state.authMethod = "otp";
+          updateAuthFormUI();
+          errEl.textContent = "User not found for this phone number. Enter your Full Name below to set up your profile.";
+          errEl.classList.remove("hidden");
+          showToast("User not found — redirecting to registration");
+          nameInp.focus();
+          return;
+        }
         errEl.textContent = err.message || "Could not send OTP.";
         errEl.classList.remove("hidden");
       } finally {
         submitBtn.disabled = false;
-        updateAuthFormUI();
+        if (errEl.classList.contains("hidden")) updateAuthFormUI();
+        else submitBtn.textContent = state.authMethod === "otp" ? "Send OTP / Continue" : (state.authMode === "register" ? "Create Account" : "Login / Enter");
       }
       return;
     }
@@ -702,11 +810,13 @@ function bindAuthEvents() {
         submitBtn.disabled = false;
         return;
       }
-      state.user = data.user;
-      localStorage.setItem("aistock_user", JSON.stringify(data.user));
-      syncUserProfileUI();
+      const realUser = await fetchRealUserProfile({
+        phone: (data.user && data.user.phone) || "",
+        countryCode: ccSelect.value,
+        token: data.token || ""
+      });
       let bootPromise = null;
-      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+      await playBotLaunchAnimation(realUser.full_name || realUser.phone || "User", () => {
         bootPromise = bootstrap();
       });
       if (bootPromise) await bootPromise;
@@ -737,7 +847,7 @@ function bindAuthEvents() {
     }
 
     verifyBtn.disabled = true;
-    verifyBtn.textContent = "Verifying...";
+    verifyBtn.textContent = "Fetching profile...";
     try {
       const data = await window.CelestialOtpService.verifyOtp({
         phone: state.otpSession.rawPhone || state.otpSession.phone,
@@ -757,17 +867,30 @@ function bindAuthEvents() {
         return;
       }
 
-      // Sign In / Register verified -> launch 4-second video transition
-      state.user = data.user;
-      localStorage.setItem("aistock_user", JSON.stringify(data.user));
-      syncUserProfileUI();
+      // Sign In / Register verified -> explicitly query DB by phone number & bind UI
+      const realUser = await fetchRealUserProfile({
+        phone: state.otpSession.rawPhone || state.otpSession.phone,
+        countryCode: state.otpSession.countryCode,
+        token: data.token || ""
+      });
       showAuthStep("authMainStep");
       let bootPromise = null;
-      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+      await playBotLaunchAnimation(realUser.full_name || realUser.phone || "User", () => {
         bootPromise = bootstrap();
       });
       if (bootPromise) await bootPromise;
     } catch (err) {
+      if (err && err.code === "USER_NOT_FOUND") {
+        showAuthStep("authMainStep");
+        state.authMode = "register";
+        state.authMethod = "otp";
+        updateAuthFormUI();
+        errEl.textContent = "User not found for this phone number. Enter your Full Name to register.";
+        errEl.classList.remove("hidden");
+        showToast("User not found — redirecting to registration");
+        nameInp.focus();
+        return;
+      }
       clearOtpBoxes(true);
       otpErr.textContent = err.message || "Invalid OTP code.";
       otpErr.classList.remove("hidden");
@@ -935,11 +1058,12 @@ function bindAuthEvents() {
     const data = await res.json();
     if (res.ok && data.user) {
       document.getElementById("socialModal").classList.add("hidden");
-      state.user = data.user;
-      localStorage.setItem("aistock_user", JSON.stringify(data.user));
-      syncUserProfileUI();
+      const realUser = await fetchRealUserProfile({
+        phone: data.user.phone || "",
+        token: data.token || ""
+      });
       let bootPromise = null;
-      await playBotLaunchAnimation(data.user.full_name || "Trader", () => {
+      await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
         bootPromise = bootstrap();
       });
       if (bootPromise) await bootPromise;
@@ -2880,7 +3004,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=27").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=28").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -3014,9 +3138,11 @@ function bindAccountEvents() {
     btn.disabled = true;
     btn.textContent = "Saving...";
     try {
+      const hdrs = { "Content-Type": "application/json" };
+      if (state.token) hdrs.Authorization = `Bearer ${state.token}`;
       const res = await fetch("/api/user/profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: hdrs,
         body: JSON.stringify({
           full_name: fullName,
           username: rawUser,
@@ -3125,9 +3251,11 @@ function bindAccountEvents() {
   const persistSettings = async (patch) => {
     applyUserSettings({ ...state.settings, ...patch });
     try {
+      const hdrs = { "Content-Type": "application/json" };
+      if (state.token) hdrs.Authorization = `Bearer ${state.token}`;
       const res = await fetch("/api/user/settings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: hdrs,
         body: JSON.stringify({ settings: state.settings })
       });
       const data = await res.json();

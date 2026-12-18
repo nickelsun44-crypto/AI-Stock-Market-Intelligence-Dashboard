@@ -124,26 +124,12 @@ class UserPortfolioStore:
                 """
             )
 
-            if count_u == 0:
-                now = dt.datetime.now().isoformat(timespec="seconds")
-                demo_hash = self._hash_password("stock123")
-                conn.execute(
-                    """
-                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    ("demo@aistock.in", "demo@aistock.in", "Trader Demo", "local", demo_hash, "+919876543210", "trader_demo", "celestial-gold", "{}", now),
-                )
-            else:
-                # Ensure legacy demo user and existing rows have linked phone/username defaults
-                conn.execute(
-                    "UPDATE users SET phone = '+919876543210' WHERE login_id = 'demo@aistock.in' AND (phone IS NULL OR phone = '')"
-                )
-                missing_u = conn.execute("SELECT id, login_id, full_name FROM users WHERE username IS NULL OR username = ''").fetchall()
-                for row in missing_u:
-                    seed = row["login_id"].split("@")[0] if "@" in (row["login_id"] or "") else (row["full_name"] or f"trader_{row['id']}")
-                    uname = self._make_unique_username(conn, seed, exclude_user_id=row["id"])
-                    conn.execute("UPDATE users SET username = ? WHERE id = ?", (uname, row["id"]))
+            # Backfill usernames only for any legacy accounts missing a handle
+            missing_u = conn.execute("SELECT id, login_id, full_name FROM users WHERE username IS NULL OR username = ''").fetchall()
+            for row in missing_u:
+                seed = row["login_id"].split("@")[0] if "@" in (row["login_id"] or "") else (row["full_name"] or f"user_{row['id']}")
+                uname = self._make_unique_username(conn, seed, exclude_user_id=row["id"])
+                conn.execute("UPDATE users SET username = ? WHERE id = ?", (uname, row["id"]))
             count_w = conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0]
             if count_w == 0:
                 now = dt.datetime.now().isoformat(timespec="seconds")
@@ -268,7 +254,9 @@ class UserPortfolioStore:
         clean_id = (login_id or "").strip().lower() or norm_phone
         if not clean_id or len(password) < 4:
             return {"error": "Enter a valid Login ID / Phone and password (min 4 chars)."}
-        display_name = full_name.strip() or (clean_id.split("@")[0].title() if "@" in clean_id else f"Trader {clean_id[-4:]}")
+        display_name = full_name.strip() or (clean_id.split("@")[0].title() if "@" in clean_id else "")
+        if len(display_name) < 2:
+            return {"error": "Please enter your Full Name (min 2 characters)."}
         now = dt.datetime.now().isoformat(timespec="seconds")
         pw_hash = self._hash_password(password)
         with self._lock, self._connect() as conn:
@@ -349,16 +337,39 @@ class UserPortfolioStore:
                 return None
             return self._serialize_user(row)
 
+    def get_user_by_phone(self, phone_raw: str, country_code: str = "+91") -> Optional[Dict[str, Any]]:
+        phone = self.normalize_phone(phone_raw, country_code)
+        if not phone:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE phone = ? OR login_id = ? LIMIT 1",
+                (phone, phone),
+            ).fetchone()
+            return self._serialize_user(row) if row is not None else None
+
     def create_otp(self, phone_raw: str, country_code: str = "+91", purpose: str = "login") -> Dict[str, Any]:
         phone = self.normalize_phone(phone_raw, country_code)
         if not phone:
             return {"error": "Enter a valid 10-digit mobile number."}
         clean_purpose = purpose if purpose in ("login", "register", "reset", "link_phone") else "login"
         with self._lock, self._connect() as conn:
-            if clean_purpose == "reset":
+            if clean_purpose in ("login", "reset"):
                 hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
                 if hit is None:
-                    return {"error": f"No registered account found for {phone}. Try Create Account or demo +91 9876543210."}
+                    return {
+                        "error": f"User not found for {phone}. Redirecting to profile setup.",
+                        "code": "USER_NOT_FOUND",
+                        "phone": phone,
+                    }
+            elif clean_purpose == "register":
+                hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
+                if hit is not None:
+                    return {
+                        "error": f"An account already exists for {phone}. Please Sign In instead.",
+                        "code": "USER_EXISTS",
+                        "phone": phone,
+                    }
             code = f"{secrets.randbelow(900000) + 100000}"
             code_hash = self._hash_password(code)
             now = dt.datetime.now()
@@ -425,20 +436,35 @@ class UserPortfolioStore:
                 "SELECT * FROM users WHERE phone = ? OR login_id = ?",
                 (phone, phone),
             ).fetchone()
-            if user_row is None:
-                display_name = full_name.strip() or f"Celestial Trader {phone[-4:]}"
-                uname = self._make_unique_username(conn, full_name or f"trader_{phone[-4:]}")
+            if clean_purpose == "login":
+                if user_row is None:
+                    conn.commit()
+                    return {
+                        "error": f"User not found for {phone}. Please complete registration.",
+                        "code": "USER_NOT_FOUND",
+                        "phone": phone,
+                    }
+            else:  # clean_purpose == "register"
+                if user_row is not None:
+                    conn.commit()
+                    return {
+                        "error": f"Account already registered for {phone}. Please Sign In.",
+                        "code": "USER_EXISTS",
+                        "phone": phone,
+                    }
+                clean_name = full_name.strip()
+                if len(clean_name) < 2:
+                    conn.commit()
+                    return {"error": "Please enter your Full Name (min 2 characters) to create your profile."}
+                uname = self._make_unique_username(conn, clean_name)
                 cur = conn.execute(
                     """
                     INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
                     VALUES (?, '', ?, 'phone', '', ?, ?, 'celestial-gold', '{}', ?)
                     """,
-                    (phone, display_name, phone, uname, now_iso),
+                    (phone, clean_name, phone, uname, now_iso),
                 )
                 user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
-            elif full_name.strip() and clean_purpose == "register":
-                conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name.strip(), user_row["id"]))
-                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
 
             sess = self._create_session(conn, user_row)
             return {"verified": True, "purpose": clean_purpose, **sess}

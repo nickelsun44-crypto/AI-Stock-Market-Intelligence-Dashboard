@@ -652,6 +652,24 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/user/profile":
+            token = self._get_session_token()
+            current_user = PORTFOLIO_STORE.get_session_user(token)
+            if current_user is None:
+                self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            phone_q = qs.get("phone", [""])[0].strip()
+            cc_q = qs.get("country_code", ["+91"])[0].strip()
+            if phone_q:
+                matched = PORTFOLIO_STORE.get_user_by_phone(phone_q, cc_q)
+                if matched is None or matched["id"] != current_user["id"]:
+                    self._send_json({"found": False, "error": "User not found", "code": "USER_NOT_FOUND"}, status=HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json({"found": True, "user": matched})
+                return
+            self._send_json({"found": True, "user": current_user})
+            return
+
         if path == "/api/bugs":
             token = self._get_session_token()
             user = PORTFOLIO_STORE.get_session_user(token)
@@ -732,7 +750,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             country_code = str(body.get("country_code", "+91")).strip()
             res = PORTFOLIO_STORE.register_user(login_id, password, full_name, phone=phone, country_code=country_code)
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
             self._send_json({"authenticated": True, **res}, set_cookie=cookie)
@@ -756,7 +775,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             purpose = str(body.get("purpose", "login")).strip().lower()
             res = PORTFOLIO_STORE.create_otp(phone, country_code=country_code, purpose=purpose)
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             delivery = _dispatch_live_sms(res["phone"], res["code"])
             payload: Dict[str, Any] = {
@@ -787,7 +807,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 current_user_id=current_user["id"] if current_user else None,
             )
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             if "token" in res:
                 cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
@@ -808,7 +829,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 country_code=country_code,
             )
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             self._send_json(res)
             return
@@ -825,7 +847,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 avatar_style=str(body.get("avatar_style", "celestial-gold")),
             )
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             self._send_json(res)
             return
@@ -838,7 +861,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             settings = body.get("settings") if isinstance(body.get("settings"), dict) else body
             res = PORTFOLIO_STORE.update_user_settings(user_id=user["id"], settings=settings)
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             self._send_json(res)
             return
@@ -853,7 +877,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 diagnostics=body.get("diagnostics") if isinstance(body.get("diagnostics"), dict) else {},
             )
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             self._send_json(res)
             return
@@ -864,7 +889,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             full_name = str(body.get("full_name", "")).strip()
             res = PORTFOLIO_STORE.social_login(provider, email, full_name)
             if "error" in res:
-                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
                 return
             cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
             self._send_json({"authenticated": True, **res}, set_cookie=cookie)
