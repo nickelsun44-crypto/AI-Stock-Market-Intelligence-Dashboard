@@ -484,14 +484,42 @@ def _daily_auto_sync_loop() -> None:
             pass
 
 
+def _firebase_web_config() -> Dict[str, str]:
+    api_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+    auth_domain = (os.getenv("FIREBASE_AUTH_DOMAIN") or os.getenv("VITE_FIREBASE_AUTH_DOMAIN") or "").strip()
+    project_id = (os.getenv("FIREBASE_PROJECT_ID") or os.getenv("VITE_FIREBASE_PROJECT_ID") or "").strip()
+    app_id = (os.getenv("FIREBASE_APP_ID") or os.getenv("VITE_FIREBASE_APP_ID") or "").strip()
+    if api_key and auth_domain and project_id:
+        return {"apiKey": api_key, "authDomain": auth_domain, "projectId": project_id, "appId": app_id}
+    return {}
+
+
+def _sms_provider_status() -> Dict[str, Any]:
+    twilio_ok = bool(os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
+    msg91_ok = bool(os.getenv("MSG91_AUTH_KEY") and os.getenv("MSG91_TEMPLATE_ID"))
+    fast_ok = bool((os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY") or "").strip())
+    fb_cfg = _firebase_web_config()
+    fb_ok = bool(fb_cfg)
+    provider = "twilio" if twilio_ok else ("msg91" if msg91_ok else ("fast2sms" if fast_ok else ("firebase" if fb_ok else "unconfigured")))
+    return {
+        "provider": provider,
+        "live_sms_configured": twilio_ok or msg91_ok or fast_ok or fb_ok,
+        "server_sms_configured": twilio_ok or msg91_ok or fast_ok,
+        "firebase_configured": fb_ok,
+        "firebase_config": fb_cfg if fb_ok else None,
+    }
+
+
 def _dispatch_live_sms(phone: str, code: str) -> Dict[str, Any]:
-    """Send live SMS via Twilio or Fast2SMS when configured; else return demo-sms."""
+    """Dispatch real OTP SMS directly to recipient SIM via Twilio, MSG91, or Fast2SMS. Never returns the OTP."""
     twilio_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
     twilio_tok = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
     twilio_from = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+    msg91_key = os.getenv("MSG91_AUTH_KEY", "").strip()
+    msg91_tpl = os.getenv("MSG91_TEMPLATE_ID", "").strip()
     fast_key = (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY") or "").strip()
 
-    msg = f"Your Celestial Terminal verification code is {code}. Valid for 5 minutes."
+    msg = f"Your Celestial Terminal verification code is {code}. Valid for 5 minutes. Do not share this code."
 
     if twilio_sid and twilio_tok and twilio_from:
         try:
@@ -504,31 +532,85 @@ def _dispatch_live_sms(phone: str, code: str) -> Dict[str, Any]:
                 headers={"Authorization": f"Basic {auth_b64}", "Content-Type": "application/x-www-form-urlencoded"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 if 200 <= resp.status < 300:
                     return {"mode": "live-twilio", "delivered": True}
-        except Exception:
-            pass
+        except Exception as exc:
+            return {"mode": "live-twilio", "delivered": False, "error": f"Twilio SMS delivery failed: {exc}"}
+
+    if msg91_key and msg91_tpl:
+        try:
+            mobile_no = phone.lstrip("+")
+            payload = json.dumps({"template_id": msg91_tpl, "mobile": mobile_no, "otp": code}).encode("utf-8")
+            req = urllib.request.Request(
+                "https://control.msg91.com/api/v5/otp",
+                data=payload,
+                headers={"authkey": msg91_key, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return {"mode": "live-msg91", "delivered": True}
+        except Exception as exc:
+            return {"mode": "live-msg91", "delivered": False, "error": f"MSG91 SMS delivery failed: {exc}"}
 
     if fast_key:
         try:
             digits = phone.lstrip("+")
             if digits.startswith("91") and len(digits) == 12:
                 digits = digits[2:]
-            payload = json.dumps({"route": "q", "message": msg, "language": "english", "numbers": digits}).encode("utf-8")
+            sender_id = os.getenv("FAST2SMS_SENDER_ID", "").strip()
+            tpl_id = os.getenv("FAST2SMS_TEMPLATE_ID", "").strip()
+            if sender_id and tpl_id:
+                body_dict: Dict[str, Any] = {
+                    "route": "dlt",
+                    "sender_id": sender_id,
+                    "message": tpl_id,
+                    "variables_values": code,
+                    "numbers": digits,
+                }
+            else:
+                body_dict = {"route": "otp", "variables_values": code, "numbers": digits}
+            payload = json.dumps(body_dict).encode("utf-8")
             req = urllib.request.Request(
                 "https://www.fast2sms.com/dev/bulkV2",
                 data=payload,
                 headers={"authorization": fast_key, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 if 200 <= resp.status < 300:
                     return {"mode": "live-fast2sms", "delivered": True}
-        except Exception:
-            pass
+        except Exception as exc:
+            return {"mode": "live-fast2sms", "delivered": False, "error": f"Fast2SMS delivery failed: {exc}"}
 
-    return {"mode": "demo-sms", "delivered": False}
+    return {
+        "mode": "unconfigured",
+        "delivered": False,
+        "error": "Real SMS gateway is not configured on this server. Set Firebase Phone Auth, Twilio, MSG91, or Fast2SMS keys in .env to deliver SMS OTPs.",
+    }
+
+
+def _verify_firebase_phone_id_token(id_token: str) -> Dict[str, Any]:
+    api_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+    if not api_key or not id_token:
+        return {"error": "Firebase Phone Auth is not configured on this server."}
+    payload = json.dumps({"idToken": id_token}).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={api_key}",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            users = data.get("users") or []
+            if not users or not users[0].get("phoneNumber"):
+                return {"error": "Firebase token has no verified phone number."}
+            return {"ok": True, "phone": str(users[0]["phoneNumber"])}
+    except Exception as exc:
+        return {"error": f"Firebase token verification failed: {exc}"}
 
 
 class MobilePWAHandler(BaseHTTPRequestHandler):
@@ -622,34 +704,13 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                         "google_configured": bool(os.getenv("GOOGLE_CLIENT_ID")),
                         "facebook_configured": bool(os.getenv("FACEBOOK_APP_ID")),
                     },
-                    "sms": {
-                        "provider": (
-                            "twilio"
-                            if (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
-                            else ("fast2sms" if (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY")) else "demo-sms")
-                        ),
-                        "firebase_configured": bool(os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY")),
-                    },
+                    "sms": _sms_provider_status(),
                 }
             )
             return
 
         if path == "/api/auth/otp/config":
-            self._send_json(
-                {
-                    "provider": (
-                        "twilio"
-                        if (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
-                        else ("fast2sms" if (os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY")) else "demo-sms")
-                    ),
-                    "live_sms_configured": bool(
-                        (os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
-                        or os.getenv("FAST2SMS_API_KEY")
-                        or os.getenv("VITE_SMS_API_KEY")
-                    ),
-                    "firebase_configured": bool(os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY")),
-                }
-            )
+            self._send_json(_sms_provider_status())
             return
 
         if path == "/api/user/profile":
@@ -775,20 +836,73 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             purpose = str(body.get("purpose", "login")).strip().lower()
             res = PORTFOLIO_STORE.create_otp(phone, country_code=country_code, purpose=purpose)
             if "error" in res:
-                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                if res.get("code") == "USER_NOT_FOUND":
+                    status = HTTPStatus.NOT_FOUND
+                elif res.get("code") == "RATE_LIMITED":
+                    status = HTTPStatus.TOO_MANY_REQUESTS
+                else:
+                    status = HTTPStatus.BAD_REQUEST
                 self._send_json(res, status=status)
                 return
             delivery = _dispatch_live_sms(res["phone"], res["code"])
-            payload: Dict[str, Any] = {
-                "ok": True,
-                "phone": res["phone"],
-                "purpose": res["purpose"],
-                "expires_in": res["expires_in"],
-                "delivery_mode": delivery["mode"],
-            }
-            if delivery["mode"] == "demo-sms":
-                payload["demo_otp"] = res["code"]
-            self._send_json(payload)
+            if not delivery.get("delivered"):
+                PORTFOLIO_STORE.invalidate_otp(int(res["otp_id"]))
+                self._send_json(
+                    {
+                        "error": delivery.get("error") or "Real SMS delivery unavailable.",
+                        "code": "SMS_GATEWAY_NOT_CONFIGURED",
+                    },
+                    status=HTTPStatus.SERVICE_UNAVAILABLE,
+                )
+                return
+            # Strictly never include the OTP code in the HTTP response
+            self._send_json(
+                {
+                    "ok": True,
+                    "phone": res["phone"],
+                    "purpose": res["purpose"],
+                    "expires_in": res["expires_in"],
+                    "delivery_mode": delivery["mode"],
+                }
+            )
+            return
+
+        if parsed.path == "/api/auth/firebase/precheck":
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            purpose = str(body.get("purpose", "login")).strip().lower()
+            res = PORTFOLIO_STORE.precheck_phone_purpose(phone, country_code=country_code, purpose=purpose)
+            if "error" in res:
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/auth/firebase/verify":
+            id_token = str(body.get("id_token", "")).strip()
+            purpose = str(body.get("purpose", "login")).strip().lower()
+            full_name = str(body.get("full_name", "")).strip()
+            fb = _verify_firebase_phone_id_token(id_token)
+            if "error" in fb:
+                self._send_json(fb, status=HTTPStatus.UNAUTHORIZED)
+                return
+            current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            res = PORTFOLIO_STORE.complete_firebase_phone_auth(
+                verified_phone=fb["phone"],
+                purpose=purpose,
+                full_name=full_name,
+                current_user_id=current_user["id"] if current_user else None,
+            )
+            if "error" in res:
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+            if "token" in res:
+                cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+                self._send_json({"authenticated": True, **res}, set_cookie=cookie)
+            else:
+                self._send_json(res)
             return
 
         if parsed.path == "/api/auth/otp/verify":

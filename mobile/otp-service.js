@@ -1,70 +1,97 @@
 /**
- * Celestial Terminal OTP & SMS Delivery Service
- * Supports live SMS providers (Twilio / Fast2SMS / Firebase via backend .env or VITE_SMS_API_KEY)
- * with an automatic realistic mobile SMS notification banner in Demo Mode.
+ * Celestial Terminal Real SMS & Firebase Phone Authentication Service
+ * Strictly dispatches OTPs to the recipient's SIM device via server-side SMS gateways
+ * (Twilio, MSG91, Fast2SMS) or Firebase Phone Auth. Never displays or exposes OTPs in the UI/API.
  */
 (function (global) {
   "use strict";
 
-  const SMS_ENV_CONFIG = {
-    viteSmsApiKey: (global.CELESTIAL_OTP_CONFIG && global.CELESTIAL_OTP_CONFIG.VITE_SMS_API_KEY) || "",
-    firebaseApiKey: (global.CELESTIAL_OTP_CONFIG && global.CELESTIAL_OTP_CONFIG.FIREBASE_API_KEY) || "",
-  };
+  let cachedConfig = null;
+  let firebaseConfirmation = null;
+  let recaptchaInstance = null;
 
-  let bannerTimer = null;
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) {
+        resolve();
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(`Failed to load ${src}`));
+      document.head.appendChild(s);
+    });
+  }
 
-  async function getConfig() {
+  async function getConfig(force = false) {
+    if (cachedConfig && !force) return cachedConfig;
     try {
       const res = await fetch("/api/auth/otp/config");
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        cachedConfig = await res.json();
+        return cachedConfig;
+      }
     } catch {
-      // Fallback to client env config
+      // ignore network check error
     }
     return {
-      provider: SMS_ENV_CONFIG.viteSmsApiKey ? "vite-sms" : (SMS_ENV_CONFIG.firebaseApiKey ? "firebase" : "demo-sms"),
-      live_sms_configured: Boolean(SMS_ENV_CONFIG.viteSmsApiKey || SMS_ENV_CONFIG.firebaseApiKey),
-      firebase_configured: Boolean(SMS_ENV_CONFIG.firebaseApiKey),
+      provider: "unconfigured",
+      live_sms_configured: false,
+      server_sms_configured: false,
+      firebase_configured: false,
+      firebase_config: null,
     };
   }
 
-  function dismissSmsBanner() {
-    const banner = document.getElementById("smsPushBanner");
-    if (!banner) return;
-    banner.classList.remove("show");
-    clearTimeout(bannerTimer);
-    setTimeout(() => {
-      if (!banner.classList.contains("show")) banner.classList.add("hidden");
-    }, 280);
+  async function ensureFirebaseAuth(fbConfig) {
+    await loadScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js");
+    await loadScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js");
+    if (!global.firebase.apps.length) {
+      global.firebase.initializeApp(fbConfig);
+    }
+    if (!recaptchaInstance) {
+      recaptchaInstance = new global.firebase.auth.RecaptchaVerifier("recaptchaContainer", {
+        size: "invisible",
+      });
+    }
+    return global.firebase.auth();
   }
 
-  function showSmsNotificationBanner(phone, otpCode, onAutoFill) {
-    const banner = document.getElementById("smsPushBanner");
-    const bodyEl = document.getElementById("smsBannerText");
-    const phoneEl = document.getElementById("smsBannerPhone");
-    const autoBtn = document.getElementById("smsBannerFillBtn");
-    const closeBtn = document.getElementById("smsBannerCloseBtn");
-    if (!banner || !bodyEl) return;
+  async function sendOtp({ phone, countryCode = "+91", purpose = "login" }) {
+    const cfg = await getConfig();
 
-    if (phoneEl) phoneEl.textContent = `To ${phone}`;
-    bodyEl.innerHTML = `Your Celestial Terminal verification code is <strong>${otpCode}</strong>`;
-
-    if (autoBtn) {
-      autoBtn.onclick = () => {
-        if (typeof onAutoFill === "function") onAutoFill(otpCode);
-        dismissSmsBanner();
+    // Prefer Firebase Phone Auth when configured without server SMS gateway
+    if (!cfg.server_sms_configured && cfg.firebase_configured && cfg.firebase_config) {
+      const pre = await fetch("/api/auth/firebase/precheck", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: String(phone || "").trim(),
+          country_code: countryCode,
+          purpose,
+        }),
+      });
+      const preData = await pre.json();
+      if (!pre.ok || preData.error) {
+        const err = new Error(preData.error || "Phone check failed.");
+        if (preData.code) err.code = preData.code;
+        if (preData.phone) err.phone = preData.phone;
+        throw err;
+      }
+      const auth = await ensureFirebaseAuth(cfg.firebase_config);
+      firebaseConfirmation = await auth.signInWithPhoneNumber(preData.phone, recaptchaInstance);
+      return {
+        ok: true,
+        phone: preData.phone,
+        purpose,
+        delivery_mode: "firebase-phone-auth",
+        expires_in: 300,
       };
     }
-    if (closeBtn) {
-      closeBtn.onclick = dismissSmsBanner;
-    }
 
-    clearTimeout(bannerTimer);
-    banner.classList.remove("hidden");
-    requestAnimationFrame(() => banner.classList.add("show"));
-    bannerTimer = setTimeout(dismissSmsBanner, 12000);
-  }
-
-  async function sendOtp({ phone, countryCode = "+91", purpose = "login", onAutoFill = null }) {
+    firebaseConfirmation = null;
     const res = await fetch("/api/auth/otp/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -76,13 +103,10 @@
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      const err = new Error(data.error || "Failed to send OTP.");
+      const err = new Error(data.error || "Failed to send SMS OTP.");
       if (data.code) err.code = data.code;
       if (data.phone) err.phone = data.phone;
       throw err;
-    }
-    if (data.demo_otp) {
-      showSmsNotificationBanner(data.phone, data.demo_otp, onAutoFill);
     }
     return data;
   }
@@ -91,6 +115,30 @@
     const token = localStorage.getItem("aistock_token") || "";
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
+
+    if (firebaseConfirmation) {
+      const cred = await firebaseConfirmation.confirm(String(code || "").trim());
+      const idToken = await cred.user.getIdToken();
+      const res = await fetch("/api/auth/firebase/verify", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id_token: idToken,
+          purpose,
+          full_name: fullName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "Firebase verification failed.");
+        if (data.code) err.code = data.code;
+        if (data.phone) err.phone = data.phone;
+        throw err;
+      }
+      firebaseConfirmation = null;
+      return data;
+    }
+
     const res = await fetch("/api/auth/otp/verify", {
       method: "POST",
       headers,
@@ -109,7 +157,6 @@
       if (data.phone) err.phone = data.phone;
       throw err;
     }
-    dismissSmsBanner();
     return data;
   }
 
@@ -136,7 +183,5 @@
     sendOtp,
     verifyOtp,
     resetPassword,
-    showSmsNotificationBanner,
-    dismissSmsBanner,
   };
 })(window);

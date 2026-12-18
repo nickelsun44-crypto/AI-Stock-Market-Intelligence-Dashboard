@@ -101,12 +101,19 @@ class UserPortfolioStore:
                     code_hash TEXT NOT NULL,
                     purpose TEXT NOT NULL,
                     verified INTEGER DEFAULT 0,
+                    attempts INTEGER DEFAULT 0,
+                    max_attempts INTEGER DEFAULT 5,
                     reset_token TEXT DEFAULT '',
                     expires_at TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            otp_cols = {r[1] for r in conn.execute("PRAGMA table_info(otp_codes)").fetchall()}
+            if "attempts" not in otp_cols:
+                conn.execute("ALTER TABLE otp_codes ADD COLUMN attempts INTEGER DEFAULT 0")
+            if "max_attempts" not in otp_cols:
+                conn.execute("ALTER TABLE otp_codes ADD COLUMN max_attempts INTEGER DEFAULT 5")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS bug_reports (
@@ -348,38 +355,135 @@ class UserPortfolioStore:
             ).fetchone()
             return self._serialize_user(row) if row is not None else None
 
-    def create_otp(self, phone_raw: str, country_code: str = "+91", purpose: str = "login") -> Dict[str, Any]:
+    def invalidate_otp(self, otp_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM otp_codes WHERE id = ? AND verified = 0", (otp_id,))
+            conn.commit()
+
+    def precheck_phone_purpose(self, phone_raw: str, country_code: str = "+91", purpose: str = "login") -> Dict[str, Any]:
         phone = self.normalize_phone(phone_raw, country_code)
         if not phone:
             return {"error": "Enter a valid 10-digit mobile number."}
         clean_purpose = purpose if purpose in ("login", "register", "reset", "link_phone") else "login"
         with self._lock, self._connect() as conn:
-            if clean_purpose in ("login", "reset"):
-                hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
-                if hit is None:
-                    return {
-                        "error": f"User not found for {phone}. Redirecting to profile setup.",
-                        "code": "USER_NOT_FOUND",
-                        "phone": phone,
-                    }
-            elif clean_purpose == "register":
-                hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
-                if hit is not None:
-                    return {
-                        "error": f"An account already exists for {phone}. Please Sign In instead.",
-                        "code": "USER_EXISTS",
-                        "phone": phone,
-                    }
+            hit = conn.execute("SELECT id FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
+            if clean_purpose in ("login", "reset") and hit is None:
+                return {
+                    "error": f"User not found for {phone}. Redirecting to profile setup.",
+                    "code": "USER_NOT_FOUND",
+                    "phone": phone,
+                }
+            if clean_purpose == "register" and hit is not None:
+                return {
+                    "error": f"An account already exists for {phone}. Please Sign In instead.",
+                    "code": "USER_EXISTS",
+                    "phone": phone,
+                }
+        return {"ok": True, "phone": phone, "purpose": clean_purpose}
+
+    def create_otp(self, phone_raw: str, country_code: str = "+91", purpose: str = "login") -> Dict[str, Any]:
+        check = self.precheck_phone_purpose(phone_raw, country_code=country_code, purpose=purpose)
+        if "error" in check:
+            return check
+        phone = check["phone"]
+        clean_purpose = check["purpose"]
+        now = dt.datetime.now()
+        cutoff_15m = (now - dt.timedelta(minutes=15)).isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            latest = conn.execute(
+                "SELECT created_at FROM otp_codes WHERE phone = ? AND purpose = ? ORDER BY id DESC LIMIT 1",
+                (phone, clean_purpose),
+            ).fetchone()
+            if latest is not None:
+                try:
+                    elapsed = (now - dt.datetime.fromisoformat(latest["created_at"])).total_seconds()
+                    if 0 <= elapsed < 30:
+                        wait_s = int(30 - elapsed) + 1
+                        return {"error": f"Please wait {wait_s}s before requesting another SMS OTP.", "code": "RATE_LIMITED"}
+                except Exception:
+                    pass
+
+            recent_count = conn.execute(
+                "SELECT COUNT(*) FROM otp_codes WHERE phone = ? AND created_at >= ?",
+                (phone, cutoff_15m),
+            ).fetchone()[0]
+            if recent_count >= 5:
+                return {"error": "Too many OTP requests for this number. Please wait 15 minutes.", "code": "RATE_LIMITED"}
+
+            # Invalidate any previously unverified OTPs for this phone & purpose
+            conn.execute(
+                "UPDATE otp_codes SET verified = -1 WHERE phone = ? AND purpose = ? AND verified = 0",
+                (phone, clean_purpose),
+            )
             code = f"{secrets.randbelow(900000) + 100000}"
             code_hash = self._hash_password(code)
-            now = dt.datetime.now()
             expires = (now + dt.timedelta(minutes=5)).isoformat(timespec="seconds")
-            conn.execute(
-                "INSERT INTO otp_codes (phone, code_hash, purpose, verified, reset_token, expires_at, created_at) VALUES (?, ?, ?, 0, '', ?, ?)",
+            cur = conn.execute(
+                "INSERT INTO otp_codes (phone, code_hash, purpose, verified, attempts, max_attempts, reset_token, expires_at, created_at) VALUES (?, ?, ?, 0, 0, 5, '', ?, ?)",
                 (phone, code_hash, clean_purpose, expires, now.isoformat(timespec="seconds")),
             )
             conn.commit()
-        return {"ok": True, "phone": phone, "purpose": clean_purpose, "code": code, "expires_in": 300}
+            otp_id = cur.lastrowid
+        return {"ok": True, "otp_id": otp_id, "phone": phone, "purpose": clean_purpose, "code": code, "expires_in": 300}
+
+    def _complete_verified_phone_action(
+        self,
+        conn: sqlite3.Connection,
+        phone: str,
+        clean_purpose: str,
+        full_name: str = "",
+        current_user_id: Optional[int] = None,
+        reset_token: str = "",
+    ) -> Dict[str, Any]:
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        if clean_purpose == "reset":
+            conn.commit()
+            return {"verified": True, "purpose": "reset", "phone": phone, "reset_token": reset_token}
+
+        if clean_purpose == "link_phone":
+            if not current_user_id:
+                return {"error": "Sign in required to link a phone number."}
+            conflict = conn.execute("SELECT id FROM users WHERE phone = ? AND id != ?", (phone, current_user_id)).fetchone()
+            if conflict is not None:
+                return {"error": "This phone number is already linked to another account."}
+            conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, current_user_id))
+            user_row = conn.execute("SELECT * FROM users WHERE id = ?", (current_user_id,)).fetchone()
+            conn.commit()
+            return {"verified": True, "purpose": "link_phone", "phone": phone, "user": self._serialize_user(user_row)}
+
+        user_row = conn.execute("SELECT * FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
+        if clean_purpose == "login":
+            if user_row is None:
+                conn.commit()
+                return {
+                    "error": f"User not found for {phone}. Please complete registration.",
+                    "code": "USER_NOT_FOUND",
+                    "phone": phone,
+                }
+        else:  # clean_purpose == "register"
+            if user_row is not None:
+                conn.commit()
+                return {
+                    "error": f"Account already registered for {phone}. Please Sign In.",
+                    "code": "USER_EXISTS",
+                    "phone": phone,
+                }
+            clean_name = full_name.strip()
+            if len(clean_name) < 2:
+                conn.commit()
+                return {"error": "Please enter your Full Name (min 2 characters) to create your profile."}
+            uname = self._make_unique_username(conn, clean_name)
+            cur = conn.execute(
+                """
+                INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                VALUES (?, '', ?, 'phone', '', ?, ?, 'celestial-gold', '{}', ?)
+                """,
+                (phone, clean_name, phone, uname, now_iso),
+            )
+            user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+
+        sess = self._create_session(conn, user_row)
+        return {"verified": True, "purpose": clean_purpose, **sess}
 
     def verify_otp(
         self,
@@ -405,69 +509,74 @@ class UserPortfolioStore:
                 """,
                 (phone, clean_purpose),
             ).fetchone()
-            if row is None or row["expires_at"] < now_iso:
-                return {"error": "OTP expired or not requested. Please tap Resend OTP."}
+            if row is None:
+                return {"error": "No active OTP request found. Please request a fresh SMS OTP."}
+            if row["expires_at"] < now_iso:
+                conn.execute("UPDATE otp_codes SET verified = -1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return {"error": "OTP expired after 5 minutes. Please request a new SMS OTP."}
+
+            attempts = int(row["attempts"] or 0)
+            max_attempts = int(row["max_attempts"] or 5)
+            if attempts >= max_attempts:
+                conn.execute("UPDATE otp_codes SET verified = -1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return {"error": "Maximum OTP retry attempts reached. Please request a new SMS OTP.", "code": "OTP_LOCKED"}
+
             if not self._verify_password(clean_code, row["code_hash"]):
-                return {"error": "Invalid 6-digit OTP. Please check and try again."}
+                new_attempts = attempts + 1
+                if new_attempts >= max_attempts:
+                    conn.execute("UPDATE otp_codes SET attempts = ?, verified = -1 WHERE id = ?", (new_attempts, row["id"]))
+                    conn.commit()
+                    return {"error": "Too many wrong attempts. This OTP is now invalidated — request a new SMS OTP.", "code": "OTP_LOCKED"}
+                conn.execute("UPDATE otp_codes SET attempts = ? WHERE id = ?", (new_attempts, row["id"]))
+                conn.commit()
+                rem = max_attempts - new_attempts
+                return {"error": f"Invalid 6-digit OTP ({rem} attempt{'s' if rem != 1 else ''} remaining)."}
 
             reset_token = secrets.token_urlsafe(24) if clean_purpose == "reset" else ""
             conn.execute(
                 "UPDATE otp_codes SET verified = 1, reset_token = ? WHERE id = ?",
                 (reset_token, row["id"]),
             )
+            return self._complete_verified_phone_action(
+                conn,
+                phone=phone,
+                clean_purpose=clean_purpose,
+                full_name=full_name,
+                current_user_id=current_user_id,
+                reset_token=reset_token,
+            )
 
+    def complete_firebase_phone_auth(
+        self,
+        verified_phone: str,
+        purpose: str = "login",
+        full_name: str = "",
+        current_user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        phone = self.normalize_phone(verified_phone, "+91")
+        if not phone:
+            return {"error": "Firebase token did not contain a valid phone number."}
+        clean_purpose = purpose if purpose in ("login", "register", "reset", "link_phone") else "login"
+        now = dt.datetime.now()
+        with self._lock, self._connect() as conn:
+            reset_token = ""
             if clean_purpose == "reset":
-                conn.commit()
-                return {"verified": True, "purpose": "reset", "phone": phone, "reset_token": reset_token}
-
-            if clean_purpose == "link_phone":
-                if not current_user_id:
-                    return {"error": "Sign in required to link a phone number."}
-                conflict = conn.execute("SELECT id FROM users WHERE phone = ? AND id != ?", (phone, current_user_id)).fetchone()
-                if conflict is not None:
-                    return {"error": "This phone number is already linked to another account."}
-                conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, current_user_id))
-                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (current_user_id,)).fetchone()
-                conn.commit()
-                return {"verified": True, "purpose": "link_phone", "phone": phone, "user": self._serialize_user(user_row)}
-
-            # Login / Register via verified mobile OTP
-            user_row = conn.execute(
-                "SELECT * FROM users WHERE phone = ? OR login_id = ?",
-                (phone, phone),
-            ).fetchone()
-            if clean_purpose == "login":
-                if user_row is None:
-                    conn.commit()
-                    return {
-                        "error": f"User not found for {phone}. Please complete registration.",
-                        "code": "USER_NOT_FOUND",
-                        "phone": phone,
-                    }
-            else:  # clean_purpose == "register"
-                if user_row is not None:
-                    conn.commit()
-                    return {
-                        "error": f"Account already registered for {phone}. Please Sign In.",
-                        "code": "USER_EXISTS",
-                        "phone": phone,
-                    }
-                clean_name = full_name.strip()
-                if len(clean_name) < 2:
-                    conn.commit()
-                    return {"error": "Please enter your Full Name (min 2 characters) to create your profile."}
-                uname = self._make_unique_username(conn, clean_name)
-                cur = conn.execute(
-                    """
-                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
-                    VALUES (?, '', ?, 'phone', '', ?, ?, 'celestial-gold', '{}', ?)
-                    """,
-                    (phone, clean_name, phone, uname, now_iso),
+                reset_token = secrets.token_urlsafe(24)
+                expires = (now + dt.timedelta(minutes=5)).isoformat(timespec="seconds")
+                conn.execute(
+                    "INSERT INTO otp_codes (phone, code_hash, purpose, verified, attempts, max_attempts, reset_token, expires_at, created_at) VALUES (?, '', 'reset', 1, 0, 5, ?, ?, ?)",
+                    (phone, reset_token, expires, now.isoformat(timespec="seconds")),
                 )
-                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
-
-            sess = self._create_session(conn, user_row)
-            return {"verified": True, "purpose": clean_purpose, **sess}
+            return self._complete_verified_phone_action(
+                conn,
+                phone=phone,
+                clean_purpose=clean_purpose,
+                full_name=full_name,
+                current_user_id=current_user_id,
+                reset_token=reset_token,
+            )
 
     def reset_password_with_otp(
         self,

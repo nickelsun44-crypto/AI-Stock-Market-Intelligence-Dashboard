@@ -511,8 +511,8 @@ async function checkAuthAndBoot() {
       const hint = document.getElementById("smsModeHint");
       if (!hint) return;
       hint.textContent = cfg.live_sms_configured
-        ? `Live SMS active (${cfg.provider})`
-        : "Demo SMS banner active (no API key needed)";
+        ? `Real SMS OTP active (${cfg.provider})`
+        : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)";
     }).catch(() => {});
   }
   try {
@@ -536,7 +536,8 @@ async function checkAuthAndBoot() {
     syncUserProfileUI();
   } catch {
     const savedUser = localStorage.getItem("aistock_user");
-    if (savedUser && state.offlineMode) {
+    const savedToken = localStorage.getItem("aistock_token");
+    if (savedUser && savedToken && state.offlineMode && navigator.onLine === false) {
       state.user = JSON.parse(savedUser);
       syncUserProfileUI();
       document.getElementById("authOverlay").classList.add("hidden");
@@ -559,7 +560,6 @@ function showAuthStep(stepId) {
   });
   if (stepId !== "otpVerifyStep") {
     clearInterval(state.otpCountdownTimer);
-    if (window.CelestialOtpService) window.CelestialOtpService.dismissSmsBanner();
   }
 }
 
@@ -744,8 +744,7 @@ function bindAuthEvents() {
         const data = await window.CelestialOtpService.sendOtp({
           phone: digits,
           countryCode: ccSelect.value,
-          purpose,
-          onAutoFill: (code) => fillOtpBoxes(code)
+          purpose
         });
         state.otpSession = {
           phone: data.phone,
@@ -908,8 +907,7 @@ function bindAuthEvents() {
       const data = await window.CelestialOtpService.sendOtp({
         phone: state.otpSession.rawPhone || state.otpSession.phone,
         countryCode: state.otpSession.countryCode,
-        purpose: state.otpSession.purpose,
-        onAutoFill: (code) => fillOtpBoxes(code)
+        purpose: state.otpSession.purpose
       });
       clearOtpBoxes(false);
       startOtpCountdown(30);
@@ -960,8 +958,7 @@ function bindAuthEvents() {
       const data = await window.CelestialOtpService.sendOtp({
         phone: digits,
         countryCode: forgotCc.value,
-        purpose: "reset",
-        onAutoFill: (code) => fillOtpBoxes(code)
+        purpose: "reset"
       });
       state.otpSession = {
         phone: data.phone,
@@ -3004,7 +3001,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=28").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=29").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -3202,8 +3199,7 @@ function bindAccountEvents() {
       const data = await window.CelestialOtpService.sendOtp({
         phone: digits,
         countryCode: cc,
-        purpose: "link_phone",
-        onAutoFill: (code) => { linkOtpInp.value = code; }
+        purpose: "link_phone"
       });
       document.getElementById("linkVerifyRow").classList.remove("hidden");
       linkMsg.textContent = `6-digit OTP sent to ${data.phone}. Enter it below to link.`;

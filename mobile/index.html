@@ -12,24 +12,11 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=28" />
+  <link rel="stylesheet" href="/styles.css?v=29" />
 </head>
 <body>
-  <!-- REALISTIC TOP MOBILE SMS NOTIFICATION BANNER (Demo Fallback Mode) -->
-  <div id="smsPushBanner" class="sms-push-banner hidden" role="status" aria-live="polite">
-    <div class="sms-banner-icon" aria-hidden="true">💬</div>
-    <div class="sms-banner-body">
-      <div class="sms-banner-head">
-        <span class="sms-banner-app">Messages • Now</span>
-        <span class="sms-banner-phone" id="smsBannerPhone">+91</span>
-      </div>
-      <div class="sms-banner-msg" id="smsBannerText">Your Celestial Terminal verification code is ------</div>
-    </div>
-    <div class="sms-banner-actions">
-      <button type="button" class="sms-fill-btn" id="smsBannerFillBtn">Auto-Fill</button>
-      <button type="button" class="sms-close-btn" id="smsBannerCloseBtn" aria-label="Dismiss SMS">✕</button>
-    </div>
-  </div>
+  <!-- Invisible reCAPTCHA mount for optional Firebase Phone Auth -->
+  <div id="recaptchaContainer" aria-hidden="true"></div>
 
   <!-- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN OVERLAY -->
   <div id="authOverlay" class="auth-overlay">
@@ -1061,7 +1048,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=28"></script>
-  <script src="/app.js?v=28"></script>
+  <script src="/otp-service.js?v=29"></script>
+  <script src="/app.js?v=29"></script>
 </body>
 </html>
