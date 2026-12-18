@@ -118,11 +118,20 @@ class DataStore:
             parsed[key] = float(row[key])
         return parsed
 
-    def reload(self) -> None:
+    def reload(self, sync_today: bool = False) -> None:
         with self._lock:
-            ensure_today_dataset(market=os.getenv("STOCK_MARKET", "all"))
+            if sync_today:
+                ensure_today_dataset(
+                    market=os.getenv("STOCK_MARKET", "all"),
+                    use_finbert=_allow_finbert(),
+                )
             if not MARKET_CSV_PATH.exists() or not SENTIMENT_CSV_PATH.exists():
-                run_pipeline(mode="auto", market=os.getenv("STOCK_MARKET", "all"))
+                run_pipeline(
+                    mode="synthetic",
+                    market=os.getenv("STOCK_MARKET", "all"),
+                    use_finbert=False,
+                    include_rss=False,
+                )
 
             by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             sectors_set = set()
@@ -462,8 +471,27 @@ def refresh_daily_hf_brief(force: bool = False) -> None:
         pass
 
 
+def _allow_finbert() -> bool:
+    """Disable heavy PyTorch FinBERT on constrained cloud hosts (e.g. Render 512MB) unless opted in."""
+    if os.getenv("DISABLE_FINBERT", "0") == "1":
+        return False
+    if os.getenv("RENDER") and os.getenv("ENABLE_FINBERT", "0") != "1":
+        return False
+    return True
+
+
 def _daily_auto_sync_loop() -> None:
     """Keeps dataset synced with calendar date & refreshes Hugging Face daily briefing."""
+    try:
+        target_d = latest_trading_date().isoformat()
+        if DATA_STORE.latest_market_date < target_d:
+            ensure_today_dataset(
+                market=os.getenv("STOCK_MARKET", "all"),
+                use_finbert=_allow_finbert(),
+            )
+            DATA_STORE.reload(sync_today=False)
+    except Exception:
+        pass
     AI_ASSISTANT.warmup()
     refresh_daily_hf_brief(force=True)
     last_fast_sync = time.time()
@@ -472,11 +500,16 @@ def _daily_auto_sync_loop() -> None:
         try:
             target_d = latest_trading_date().isoformat()
             if DATA_STORE.latest_market_date < target_d:
-                DATA_STORE.reload()
+                DATA_STORE.reload(sync_today=True)
                 refresh_daily_hf_brief(force=True)
                 last_fast_sync = time.time()
             elif time.time() - last_fast_sync >= 1800:
-                fast_incremental_refresh(focus_ticker=None, market=os.getenv("STOCK_MARKET", "all"), include_rss=True)
+                fast_incremental_refresh(
+                    focus_ticker=None,
+                    market=os.getenv("STOCK_MARKET", "all"),
+                    use_finbert=_allow_finbert(),
+                    include_rss=True,
+                )
                 DATA_STORE.touch_synced()
                 refresh_daily_hf_brief(force=True)
                 last_fast_sync = time.time()
@@ -650,6 +683,19 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.end_headers()
+
+    def do_HEAD(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/health":
+            payload = json.dumps({**DATA_STORE.health(), "assistant": AI_ASSISTANT.status()}).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
 
     def _read_json_body(self) -> Dict[str, Any]:
@@ -1032,9 +1078,10 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 run_pipeline(
                     mode=mode if mode in ("auto", "live", "synthetic") else "auto",
                     market=os.getenv("STOCK_MARKET", "all"),
+                    use_finbert=_allow_finbert(),
                     include_rss=include_rss,
                 )
-                DATA_STORE.reload()
+                DATA_STORE.reload(sync_today=False)
                 self._send_json({"refreshed": True, "mode": mode, **DATA_STORE.health()})
                 return
 
@@ -1042,10 +1089,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             fast_info = fast_incremental_refresh(
                 focus_ticker=str(focus_ticker) if focus_ticker else None,
                 market=os.getenv("STOCK_MARKET", "all"),
+                use_finbert=_allow_finbert(),
                 include_rss=include_rss,
             )
             if fast_info.get("rolled_to_today"):
-                DATA_STORE.reload()
+                DATA_STORE.reload(sync_today=False)
             else:
                 DATA_STORE.touch_synced()
             threading.Thread(target=refresh_daily_hf_brief, kwargs={"force": True}, daemon=True).start()
@@ -1175,13 +1223,18 @@ def get_lan_ip() -> str:
         return "127.0.0.1"
 
 
+class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="AI Stock Analysis — Mobile-First PWA Server")
     parser.add_argument("--host", default=os.getenv("HOST", "0.0.0.0"), help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")), help="Port (default: 8000)")
     args = parser.parse_args()
 
-    server = ThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
+    server = _ReusableThreadingHTTPServer((args.host, args.port), MobilePWAHandler)
     threading.Thread(target=_daily_auto_sync_loop, daemon=True).start()
     lan_ip = get_lan_ip()
     print("=" * 68)

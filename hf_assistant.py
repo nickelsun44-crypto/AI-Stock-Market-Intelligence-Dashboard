@@ -27,30 +27,57 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    from google import genai as google_genai  # type: ignore
-except ImportError:
-    google_genai = None
+google_genai = None
+_GOOGLE_GENAI_TRIED = False
+Llama = None
+_LLAMA_TRIED = False
+InferenceClient = None
+hf_hub_download = None
+list_repo_files = None
+_HF_HUB_TRIED = False
 
-try:
-    from llama_cpp import Llama  # type: ignore
-except ImportError:
-    Llama = None
 
-try:
-    from huggingface_hub import InferenceClient, hf_hub_download, list_repo_files  # type: ignore
-except ImportError:
-    InferenceClient = None
-    hf_hub_download = None
-    list_repo_files = None
+def _get_google_genai():
+    global google_genai, _GOOGLE_GENAI_TRIED
+    if not _GOOGLE_GENAI_TRIED:
+        _GOOGLE_GENAI_TRIED = True
+        try:
+            from google import genai as _genai  # type: ignore
 
-try:
-    import torch  # type: ignore
-    from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
-except ImportError:
-    torch = None
-    AutoModelForCausalLM = None
-    AutoTokenizer = None
+            google_genai = _genai
+        except ImportError:
+            google_genai = None
+    return google_genai
+
+
+def _get_hf_hub():
+    global InferenceClient, hf_hub_download, list_repo_files, _HF_HUB_TRIED
+    if not _HF_HUB_TRIED:
+        _HF_HUB_TRIED = True
+        try:
+            from huggingface_hub import InferenceClient as _IC, hf_hub_download as _dl, list_repo_files as _ls  # type: ignore
+
+            InferenceClient = _IC
+            hf_hub_download = _dl
+            list_repo_files = _ls
+        except ImportError:
+            InferenceClient = None
+            hf_hub_download = None
+            list_repo_files = None
+    return InferenceClient, hf_hub_download, list_repo_files
+
+
+def _get_llama_cls():
+    global Llama, _LLAMA_TRIED
+    if not _LLAMA_TRIED:
+        _LLAMA_TRIED = True
+        try:
+            from llama_cpp import Llama as _Llama  # type: ignore
+
+            Llama = _Llama
+        except ImportError:
+            Llama = None
+    return Llama
 
 
 def _load_local_env_files() -> None:
@@ -217,8 +244,9 @@ class HuggingFaceStockAssistant:
         active_key = self._get_gemini_api_key()
         gemini_present = bool(active_key)
         using_custom_key = bool(DEFAULT_GEMINI_API_KEY and active_key and active_key != DEFAULT_GEMINI_API_KEY)
-        gguf_cached = self._find_cached_gguf() is not None
-        server_exe = self._find_llama_server_exe() is not None
+        local_disabled = os.getenv("HF_DISABLE_LOCAL", "0") == "1"
+        gguf_cached = False if local_disabled else (self._find_cached_gguf() is not None)
+        server_exe = False if local_disabled else (self._find_llama_server_exe() is not None)
         return {
             "app_name": "AI Stock Analysis",
             "primary_llm": f"Google Gemini ({self.gemini_model})",
@@ -239,9 +267,10 @@ class HuggingFaceStockAssistant:
         }
 
     def _find_cached_gguf(self) -> Optional[str]:
-        if hf_hub_download is not None:
+        _, dl_fn, _ = _get_hf_hub()
+        if dl_fn is not None:
             try:
-                return hf_hub_download(
+                return dl_fn(
                     repo_id=self.gguf_repo,
                     filename=self.gguf_file,
                     local_files_only=True,
@@ -339,7 +368,8 @@ class HuggingFaceStockAssistant:
             return True
         if self._llama_attempted:
             return False
-        if Llama is None or os.getenv("HF_DISABLE_LOCAL", "0") == "1":
+        llama_cls = _get_llama_cls()
+        if llama_cls is None or os.getenv("HF_DISABLE_LOCAL", "0") == "1":
             self._llama_attempted = True
             return False
 
@@ -687,9 +717,10 @@ class HuggingFaceStockAssistant:
         full_input = f"{chr(10).join(prompt_parts)}\nUser: {latest_txt}".strip() if prompt_parts else latest_txt
 
         # Prefer official @google / google-genai SDK Interactions API if installed
-        if google_genai is not None:
+        genai_mod = _get_google_genai()
+        if genai_mod is not None:
             try:
-                client = google_genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "headers": {"X-goog-api-key": api_key}})
+                client = genai_mod.Client(api_key=api_key, http_options={"api_version": "v1beta", "headers": {"X-goog-api-key": api_key}})
                 kwargs: Dict[str, Any] = {
                     "model": model_name,
                     "input": full_input,
@@ -896,10 +927,11 @@ class HuggingFaceStockAssistant:
 
     def _generate_hf_cloud(self, messages: List[Dict[str, str]]) -> Optional[str]:
         token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN")
-        if not token or InferenceClient is None:
+        ic_cls, _, _ = _get_hf_hub()
+        if not token or ic_cls is None:
             return None
         try:
-            client = InferenceClient(model=self.cloud_model, token=token)
+            client = ic_cls(model=self.cloud_model, token=token)
             resp = client.chat_completion(messages=messages, max_tokens=420, temperature=0.35)
             return resp.choices[0].message.content.strip()
         except Exception:
@@ -1077,11 +1109,12 @@ class HuggingFaceStockAssistant:
 
 def download_models() -> None:
     """Downloads Google Gemma-3-4B-it GGUF + ProsusAI/finbert locally."""
-    from transformers import AutoModelForSequenceClassification  # type: ignore
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
 
-    if hf_hub_download is not None:
+    _, dl_fn, _ = _get_hf_hub()
+    if dl_fn is not None:
         print(f"[hf_assistant] Caching Google Gemma 3 4B GGUF: {DEFAULT_GGUF_REPO}/{DEFAULT_GGUF_FILE}")
-        hf_hub_download(repo_id=DEFAULT_GGUF_REPO, filename=DEFAULT_GGUF_FILE)
+        dl_fn(repo_id=DEFAULT_GGUF_REPO, filename=DEFAULT_GGUF_FILE)
 
     print(f"[hf_assistant] Caching FinBERT: {DEFAULT_FINBERT_MODEL}")
     AutoTokenizer.from_pretrained(DEFAULT_FINBERT_MODEL)

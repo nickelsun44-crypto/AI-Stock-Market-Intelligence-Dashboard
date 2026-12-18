@@ -34,15 +34,22 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from market_universes import COMMODITIES_UNIVERSE, US_TOP100_UNIVERSE
 
-try:
-    import yfinance as yf  # type: ignore
-except ImportError:
-    yf = None
+_YF_MOD = None
+_YF_TRIED = False
 
-try:
-    from transformers import pipeline as hf_pipeline  # type: ignore
-except ImportError:
-    hf_pipeline = None
+
+def _get_yf():
+    """Lazy-import yfinance so app startup binds the HTTP port immediately."""
+    global _YF_MOD, _YF_TRIED
+    if not _YF_TRIED:
+        _YF_TRIED = True
+        try:
+            import yfinance as _yf  # type: ignore
+
+            _YF_MOD = _yf
+        except ImportError:
+            _YF_MOD = None
+    return _YF_MOD
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -278,10 +285,14 @@ def get_finbert_pipeline():
     if _FINBERT_TRIED:
         return _FINBERT_PIPE
     _FINBERT_TRIED = True
-    if hf_pipeline is None:
+    if os.getenv("DISABLE_FINBERT", "0") == "1" or (os.getenv("RENDER") and os.getenv("ENABLE_FINBERT", "0") != "1"):
         return None
     try:
-        from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
+        from transformers import (  # type: ignore
+            AutoModelForSequenceClassification,
+            AutoTokenizer,
+            pipeline as hf_pipeline,
+        )
 
         try:
             tok = AutoTokenizer.from_pretrained("ProsusAI/finbert", local_files_only=True)
@@ -389,11 +400,12 @@ def generate_trading_dates(end_date: dt.date, num_days: int = 180) -> List[dt.da
 
 def fetch_batch_live_ohlcv(tickers: List[str], days: int = 180) -> Dict[str, List[Dict[str, Any]]]:
     """Batch-downloads OHLCV for all tickers concurrently using yfinance."""
-    if yf is None or not tickers:
+    yf_mod = _get_yf()
+    if yf_mod is None or not tickers:
         return {}
     results: Dict[str, List[Dict[str, Any]]] = {}
     try:
-        df = yf.download(
+        df = yf_mod.download(
             tickers=tickers,
             period="9mo",
             interval="1d",
@@ -433,10 +445,11 @@ def fetch_batch_live_ohlcv(tickers: List[str], days: int = 180) -> Dict[str, Lis
 
 
 def fetch_live_ohlcv(ticker: str, days: int = 180) -> Optional[List[Dict[str, Any]]]:
-    if yf is None:
+    yf_mod = _get_yf()
+    if yf_mod is None:
         return None
     try:
-        hist = yf.Ticker(ticker).history(period="9mo", interval="1d", auto_adjust=False)
+        hist = yf_mod.Ticker(ticker).history(period="9mo", interval="1d", auto_adjust=False)
         if hist is None or hist.empty:
             return None
         rows: List[Dict[str, Any]] = []
@@ -881,9 +894,10 @@ def fast_incremental_refresh(
             targets.append(b)
 
     live_updated = 0
-    if yf is not None and targets:
+    yf_mod = _get_yf()
+    if yf_mod is not None and targets:
         try:
-            df = yf.download(
+            df = yf_mod.download(
                 tickers=targets,
                 period="5d",
                 interval="1d",
