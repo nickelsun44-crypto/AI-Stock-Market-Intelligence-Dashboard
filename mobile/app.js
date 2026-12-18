@@ -61,12 +61,31 @@ function curSym(currency) {
   return (currency || "INR").toUpperCase() === "INR" ? "₹" : "$";
 }
 
-function showToast(message) {
+function showToast(message, durationMs = 2600) {
   const el = document.getElementById("toast");
   el.textContent = message;
   el.classList.remove("hidden");
   clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), durationMs);
+}
+
+function renderDevOtpAlert(data) {
+  const banner = document.getElementById("devOtpBanner");
+  if (!banner) return;
+  const code = data && data.dev_otp ? String(data.dev_otp).trim() : "";
+  if (!code) {
+    banner.textContent = "";
+    banner.classList.add("hidden");
+    return;
+  }
+  banner.textContent = "";
+  const prefix = document.createTextNode("DEV TESTING MODE (no SMS keys in .env) — OTP: ");
+  const codeEl = document.createElement("strong");
+  codeEl.textContent = code;
+  banner.appendChild(prefix);
+  banner.appendChild(codeEl);
+  banner.classList.remove("hidden");
+  showToast(`Dev Testing OTP: ${code}`, 6500);
 }
 
 function fmtSigned(val, suffix = "%") {
@@ -512,7 +531,9 @@ async function checkAuthAndBoot() {
       if (!hint) return;
       hint.textContent = cfg.live_sms_configured
         ? `Real SMS OTP active (${cfg.provider})`
-        : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)";
+        : cfg.dev_otp_enabled
+          ? "Dev Testing OTP mode active (.env SMS keys optional)"
+          : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)";
     }).catch(() => {});
   }
   try {
@@ -757,6 +778,7 @@ function bindAuthEvents() {
           purpose === "register" ? "Verify Account Mobile" : "6-Digit Sign In OTP";
         document.getElementById("otpTargetLabel").textContent = data.phone;
         document.getElementById("otpError").classList.add("hidden");
+        renderDevOtpAlert(data);
         clearOtpBoxes(false);
         showAuthStep("otpVerifyStep");
         startOtpCountdown(30);
@@ -855,6 +877,7 @@ function bindAuthEvents() {
         purpose: state.otpSession.purpose,
         fullName: state.otpSession.fullName || ""
       });
+      renderDevOtpAlert(null);
 
       if (state.otpSession.purpose === "reset") {
         state.otpSession.resetToken = data.reset_token;
@@ -911,7 +934,12 @@ function bindAuthEvents() {
       });
       clearOtpBoxes(false);
       startOtpCountdown(30);
-      showToast(`New OTP sent to ${data.phone}`);
+      if (data && data.dev_otp) {
+        renderDevOtpAlert(data);
+      } else {
+        renderDevOtpAlert(null);
+        showToast(`New OTP sent to ${data.phone}`);
+      }
     } catch (err) {
       otpErr.textContent = err.message || "Could not resend OTP.";
       otpErr.classList.remove("hidden");
@@ -919,6 +947,7 @@ function bindAuthEvents() {
   });
 
   document.getElementById("otpBackBtn").addEventListener("click", () => {
+    renderDevOtpAlert(null);
     const dest = state.otpSession && state.otpSession.purpose === "reset" ? "forgotPhoneStep" : "authMainStep";
     showAuthStep(dest);
   });
@@ -969,6 +998,7 @@ function bindAuthEvents() {
       document.getElementById("otpPurposeBadge").textContent = "Password Reset OTP";
       document.getElementById("otpTargetLabel").textContent = data.phone;
       document.getElementById("otpError").classList.add("hidden");
+      renderDevOtpAlert(data);
       clearOtpBoxes(false);
       showAuthStep("otpVerifyStep");
       startOtpCountdown(30);
@@ -3202,7 +3232,12 @@ function bindAccountEvents() {
         purpose: "link_phone"
       });
       document.getElementById("linkVerifyRow").classList.remove("hidden");
-      linkMsg.textContent = `6-digit OTP sent to ${data.phone}. Enter it below to link.`;
+      if (data && data.dev_otp) {
+        linkMsg.textContent = `Dev OTP for ${data.phone}: ${data.dev_otp}`;
+        showToast(`Dev OTP: ${data.dev_otp}`, 6500);
+      } else {
+        linkMsg.textContent = `6-digit OTP sent to ${data.phone}. Enter it below to link.`;
+      }
       linkMsg.className = "acct-inline-msg ok";
     } catch (err) {
       linkMsg.textContent = err.message || "Failed to send OTP.";

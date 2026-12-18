@@ -527,19 +527,36 @@ def _firebase_web_config() -> Dict[str, str]:
     return {}
 
 
+def _dev_otp_fallback_enabled() -> bool:
+    """Allow temporary dev/testing OTP fallback when no live SMS keys exist unless production disables it."""
+    if os.getenv("ALLOW_DEV_OTP", "").strip() == "0":
+        return False
+    env_mode = (os.getenv("APP_ENV") or os.getenv("NODE_ENV") or "").strip().lower()
+    if env_mode == "production" and os.getenv("ALLOW_DEV_OTP", "").strip() != "1":
+        return False
+    return True
+
+
 def _sms_provider_status() -> Dict[str, Any]:
     twilio_ok = bool(os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_FROM_NUMBER"))
     msg91_ok = bool(os.getenv("MSG91_AUTH_KEY") and os.getenv("MSG91_TEMPLATE_ID"))
     fast_ok = bool((os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY") or "").strip())
     fb_cfg = _firebase_web_config()
     fb_ok = bool(fb_cfg)
-    provider = "twilio" if twilio_ok else ("msg91" if msg91_ok else ("fast2sms" if fast_ok else ("firebase" if fb_ok else "unconfigured")))
+    live_configured = twilio_ok or msg91_ok or fast_ok or fb_ok
+    dev_fallback = (not live_configured) and _dev_otp_fallback_enabled()
+    provider = (
+        "twilio"
+        if twilio_ok
+        else ("msg91" if msg91_ok else ("fast2sms" if fast_ok else ("firebase" if fb_ok else ("dev-mock" if dev_fallback else "unconfigured"))))
+    )
     return {
         "provider": provider,
-        "live_sms_configured": twilio_ok or msg91_ok or fast_ok or fb_ok,
+        "live_sms_configured": live_configured,
         "server_sms_configured": twilio_ok or msg91_ok or fast_ok,
         "firebase_configured": fb_ok,
         "firebase_config": fb_cfg if fb_ok else None,
+        "dev_otp_enabled": dev_fallback,
     }
 
 
@@ -892,6 +909,23 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 return
             delivery = _dispatch_live_sms(res["phone"], res["code"])
             if not delivery.get("delivered"):
+                if delivery.get("mode") == "unconfigured" and _dev_otp_fallback_enabled():
+                    print(
+                        f"[DEV OTP] No SMS gateway configured in .env — testing OTP for {res['phone']} ({res['purpose']}): {res['code']}",
+                        flush=True,
+                    )
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "phone": res["phone"],
+                            "purpose": res["purpose"],
+                            "expires_in": res["expires_in"],
+                            "delivery_mode": "dev-mock-otp",
+                            "dev_otp": res["code"],
+                            "dev_notice": f"Dev Testing Mode: Verification code for {res['phone']} is {res['code']}",
+                        }
+                    )
+                    return
                 PORTFOLIO_STORE.invalidate_otp(int(res["otp_id"]))
                 self._send_json(
                     {
@@ -901,7 +935,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                     status=HTTPStatus.SERVICE_UNAVAILABLE,
                 )
                 return
-            # Strictly never include the OTP code in the HTTP response
+            # Strictly never include the OTP code in the HTTP response for live SMS
             self._send_json(
                 {
                     "ok": True,

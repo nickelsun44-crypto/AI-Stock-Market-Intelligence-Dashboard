@@ -1,7 +1,7 @@
 /**
- * Celestial Terminal Real SMS & Firebase Phone Authentication Service
- * Strictly dispatches OTPs to the recipient's SIM device via server-side SMS gateways
- * (Twilio, MSG91, Fast2SMS) or Firebase Phone Auth. Never displays or exposes OTPs in the UI/API.
+ * Celestial Terminal Phone OTP Service
+ * Supports real SMS gateways (Twilio, MSG91, Fast2SMS, Firebase Phone Auth)
+ * with a clean dev/testing fallback when SMS keys are not yet set in .env.
  */
 (function (global) {
   "use strict";
