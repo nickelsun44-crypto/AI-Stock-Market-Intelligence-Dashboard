@@ -69,23 +69,47 @@ function showToast(message, durationMs = 2600) {
   window.__toastTimer = setTimeout(() => el.classList.add("hidden"), durationMs);
 }
 
-function renderDevOtpAlert(data) {
-  const banner = document.getElementById("devOtpBanner");
-  if (!banner) return;
-  const code = data && data.dev_otp ? String(data.dev_otp).trim() : "";
+function showFakeSmsBanner(code) {
+  const notif = document.getElementById("fakeSmsNotification");
+  const txt = document.getElementById("fakeSmsText");
+  if (!notif || !txt) return;
   if (!code) {
-    banner.textContent = "";
-    banner.classList.add("hidden");
+    notif.classList.add("hidden");
     return;
   }
-  banner.textContent = "";
-  const prefix = document.createTextNode("DEV TESTING MODE (no SMS keys in .env) — OTP: ");
-  const codeEl = document.createElement("strong");
-  codeEl.textContent = code;
-  banner.appendChild(prefix);
-  banner.appendChild(codeEl);
-  banner.classList.remove("hidden");
-  showToast(`Dev Testing OTP: ${code}`, 6500);
+  txt.textContent = "";
+  txt.appendChild(document.createTextNode("Your Celestial Terminal verification code is "));
+  const strong = document.createElement("strong");
+  strong.textContent = code;
+  txt.appendChild(strong);
+  notif.classList.remove("hidden");
+  notif.onclick = () => notif.classList.add("hidden");
+  clearTimeout(window.__fakeSmsTimer);
+  window.__fakeSmsTimer = setTimeout(() => notif.classList.add("hidden"), 10000);
+}
+
+function renderDevOtpAlert(data) {
+  const banner = document.getElementById("devOtpBanner");
+  const code = data && data.dev_otp ? String(data.dev_otp).trim() : "";
+  if (!code) {
+    if (banner) {
+      banner.textContent = "";
+      banner.classList.add("hidden");
+    }
+    showFakeSmsBanner("");
+    return;
+  }
+  if (banner) {
+    banner.textContent = "";
+    const prefix = document.createTextNode("Messages • Now: Your verification OTP is ");
+    const codeEl = document.createElement("strong");
+    codeEl.textContent = code;
+    banner.appendChild(prefix);
+    banner.appendChild(codeEl);
+    banner.classList.remove("hidden");
+  }
+  showFakeSmsBanner(code);
+  showToast(`Messages • Now: OTP ${code}`, 6500);
 }
 
 function fmtSigned(val, suffix = "%") {
@@ -532,7 +556,7 @@ async function checkAuthAndBoot() {
       hint.textContent = cfg.live_sms_configured
         ? `Real SMS OTP active (${cfg.provider})`
         : cfg.dev_otp_enabled
-          ? "Dev Testing OTP mode active (.env SMS keys optional)"
+          ? "Instant Message OTP active"
           : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)";
     }).catch(() => {});
   }
@@ -3233,8 +3257,9 @@ function bindAccountEvents() {
       });
       document.getElementById("linkVerifyRow").classList.remove("hidden");
       if (data && data.dev_otp) {
-        linkMsg.textContent = `Dev OTP for ${data.phone}: ${data.dev_otp}`;
-        showToast(`Dev OTP: ${data.dev_otp}`, 6500);
+        showFakeSmsBanner(data.dev_otp);
+        linkMsg.textContent = `Messages • OTP for ${data.phone}: ${data.dev_otp}`;
+        showToast(`Messages • Now: OTP ${data.dev_otp}`, 6500);
       } else {
         linkMsg.textContent = `6-digit OTP sent to ${data.phone}. Enter it below to link.`;
       }

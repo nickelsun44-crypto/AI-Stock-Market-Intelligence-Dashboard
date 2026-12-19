@@ -15,6 +15,18 @@
   <link rel="stylesheet" href="/styles.css?v=29" />
 </head>
 <body>
+  <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
+  <div id="fakeSmsNotification" class="fake-sms-notif hidden" role="status" aria-live="polite" title="Tap to dismiss">
+    <div class="fake-sms-icon" aria-hidden="true">💬</div>
+    <div class="fake-sms-body">
+      <div class="fake-sms-head">
+        <span class="fake-sms-app">Messages</span>
+        <span class="fake-sms-time">Now</span>
+      </div>
+      <div class="fake-sms-msg" id="fakeSmsText">Your Celestial Terminal verification code is ------</div>
+    </div>
+  </div>
+
   <!-- Invisible reCAPTCHA mount for optional Firebase Phone Auth -->
   <div id="recaptchaContainer" aria-hidden="true"></div>
 

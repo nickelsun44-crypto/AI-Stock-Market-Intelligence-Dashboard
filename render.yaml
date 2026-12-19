@@ -19,3 +19,5 @@ services:
         value: "1"
       - key: DISABLE_FINBERT
         value: "1"
+      - key: ALLOW_DEV_OTP
+        value: "1"

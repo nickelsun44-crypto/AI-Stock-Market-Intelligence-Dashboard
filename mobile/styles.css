@@ -1546,6 +1546,83 @@ html, body {
   letter-spacing: 0.14em;
 }
 
+.fake-sms-notif {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 390px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.55);
+  color: #F8FAFC;
+  z-index: 260;
+  cursor: pointer;
+  animation: smsSlideDown 0.28s ease-out;
+}
+
+@keyframes smsSlideDown {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -18px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.fake-sms-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #22C55E, #16A34A);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.fake-sms-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.fake-sms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: #94A3B8;
+  margin-bottom: 2px;
+}
+
+.fake-sms-app {
+  font-weight: 700;
+  color: #E2E8F0;
+  letter-spacing: 0.02em;
+}
+
+.fake-sms-msg {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: #F8FAFC;
+}
+
+.fake-sms-msg strong {
+  color: #FDE047;
+  font-size: 0.92rem;
+  letter-spacing: 0.1em;
+}
+
 /* Gemini / Gemma-3 Voice AI Assistant */
 .ask-cta-btn {
   margin-top: 10px;
