@@ -853,24 +853,45 @@ function bindAuthEvents() {
   });
 
   // VIEW 1: LOGIN SUBMIT
+  const loginSpinner = document.getElementById("loginSpinner");
+  const googleSignBtnRef = document.getElementById("googleSignBtn");
+  const googleInlineErr = document.getElementById("googleInlineError");
+
+  const setLoginLoading = (loading) => {
+    if (loginBtn) {
+      loginBtn.disabled = loading;
+      loginBtn.setAttribute("aria-busy", loading ? "true" : "false");
+      const lbl = loginBtn.querySelector(".liquid-btn-label");
+      if (lbl) lbl.textContent = loading ? "Signing in..." : "Login";
+    }
+    if (loginSpinner) loginSpinner.classList.toggle("hidden", !loading);
+    if (googleSignBtnRef) googleSignBtnRef.disabled = loading;
+  };
+
   if (loginForm) {
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (loginErr) loginErr.classList.add("hidden");
+      if (googleInlineErr) googleInlineErr.classList.add("hidden");
       const email = (loginEmailInp ? loginEmailInp.value : "").trim();
       const pass = loginPassInp ? loginPassInp.value : "";
-      if (!email || pass.length < 4) {
+      if (!email || !email.includes("@")) {
         if (loginErr) {
-          loginErr.textContent = "Please enter your Email Address and Password (min 4 characters).";
+          loginErr.textContent = "Please enter a valid Email Address.";
           loginErr.classList.remove("hidden");
         }
+        if (loginEmailInp) loginEmailInp.focus();
         return;
       }
-      if (loginBtn) {
-        loginBtn.disabled = true;
-        const lbl = loginBtn.querySelector(".liquid-btn-label");
-        if (lbl) lbl.textContent = "Signing in...";
+      if (pass.length < 4) {
+        if (loginErr) {
+          loginErr.textContent = "Password must be at least 4 characters.";
+          loginErr.classList.remove("hidden");
+        }
+        if (loginPassInp) loginPassInp.focus();
+        return;
       }
+      setLoginLoading(true);
       try {
         const res = await fetch("/api/auth/login", {
           method: "POST",
@@ -906,15 +927,11 @@ function bindAuthEvents() {
         if (bootPromise) await bootPromise;
       } catch {
         if (loginErr) {
-          loginErr.textContent = "Network error while signing in.";
+          loginErr.textContent = "Network error while signing in. Please try again.";
           loginErr.classList.remove("hidden");
         }
       } finally {
-        if (loginBtn) {
-          loginBtn.disabled = false;
-          const lbl = loginBtn.querySelector(".liquid-btn-label");
-          if (lbl) lbl.textContent = "Login";
-        }
+        setLoginLoading(false);
       }
     });
   }
@@ -1220,15 +1237,42 @@ function bindAuthEvents() {
     }
   });
 
+  const setGoogleLoading = (loading) => {
+    const gTrigger = document.getElementById("googleSignBtn");
+    const gSpin = document.getElementById("googleSpinner");
+    const gLbl = document.getElementById("googleBtnLabel");
+    const sBtn = document.getElementById("socialSubmitBtn");
+    const sSpin = document.getElementById("socialSpinner");
+    const sLbl = document.getElementById("socialBtnLabel");
+    if (gTrigger) {
+      gTrigger.disabled = loading;
+      gTrigger.setAttribute("aria-busy", loading ? "true" : "false");
+    }
+    if (gSpin) gSpin.classList.toggle("hidden", !loading);
+    if (gLbl) gLbl.textContent = loading ? "Signing in with Google..." : "Continue with Google";
+    if (sBtn) {
+      sBtn.disabled = loading;
+      sBtn.setAttribute("aria-busy", loading ? "true" : "false");
+    }
+    if (sSpin) sSpin.classList.toggle("hidden", !loading);
+    if (sLbl) sLbl.textContent = loading ? "Signing in..." : "Continue with Google";
+  };
+
   const openSocialModal = (provider) => {
     state.socialProvider = provider;
     const modal = document.getElementById("socialModal");
+    const sErr = document.getElementById("socialError");
+    if (googleInlineErr) googleInlineErr.classList.add("hidden");
+    if (loginErr) loginErr.classList.add("hidden");
+    if (sErr) sErr.classList.add("hidden");
     if (!modal) return;
     document.getElementById("socialModalTitle").textContent =
-      provider === "google" ? "Sign in with Google" : "Continue with Facebook";
+      provider === "google" ? "Continue with Google" : "Continue with Facebook";
     document.getElementById("socialEmailInput").placeholder =
       provider === "google" ? "yourname@gmail.com" : "facebook.email@example.com";
     modal.classList.remove("hidden");
+    const nameEl = document.getElementById("socialNameInput");
+    if (nameEl) nameEl.focus();
   };
 
   const gBtn = document.getElementById("googleSignBtn");
@@ -1237,19 +1281,53 @@ function bindAuthEvents() {
   if (fBtn) fBtn.addEventListener("click", () => openSocialModal("facebook"));
   document.getElementById("socialCloseBtn").addEventListener("click", () => {
     document.getElementById("socialModal").classList.add("hidden");
+    setGoogleLoading(false);
   });
 
   document.getElementById("socialForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const name = document.getElementById("socialNameInput").value;
-    const email = document.getElementById("socialEmailInput").value;
-    const res = await fetch("/api/auth/social", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider: state.socialProvider, email, full_name: name })
-    });
-    const data = await res.json();
-    if (res.ok && data.user) {
+    const sErr = document.getElementById("socialError");
+    if (sErr) sErr.classList.add("hidden");
+    if (googleInlineErr) googleInlineErr.classList.add("hidden");
+    const name = document.getElementById("socialNameInput").value.trim();
+    const email = document.getElementById("socialEmailInput").value.trim();
+    if (name.length < 2) {
+      if (sErr) {
+        sErr.textContent = "Please enter your full name (min 2 characters).";
+        sErr.classList.remove("hidden");
+      }
+      document.getElementById("socialNameInput").focus();
+      return;
+    }
+    if (!email || !email.includes("@")) {
+      if (sErr) {
+        sErr.textContent = "Please enter a valid Google email address.";
+        sErr.classList.remove("hidden");
+      }
+      document.getElementById("socialEmailInput").focus();
+      return;
+    }
+
+    setGoogleLoading(true);
+    try {
+      const res = await fetch("/api/auth/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: state.socialProvider, email, full_name: name })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.user) {
+        const msg = data.error || "Google sign-in failed. Please try again.";
+        if (sErr) {
+          sErr.textContent = msg;
+          sErr.classList.remove("hidden");
+        }
+        if (googleInlineErr) {
+          googleInlineErr.textContent = msg;
+          googleInlineErr.classList.remove("hidden");
+        }
+        return;
+      }
       document.getElementById("socialModal").classList.add("hidden");
       const realUser = await fetchRealUserProfile({
         phone: data.user.phone || "",
@@ -1260,8 +1338,18 @@ function bindAuthEvents() {
         bootPromise = bootstrap();
       });
       if (bootPromise) await bootPromise;
-    } else {
-      showToast(data.error || "Social sign-in failed");
+    } catch {
+      const msg = "Network error during Google sign-in. Please try again.";
+      if (sErr) {
+        sErr.textContent = msg;
+        sErr.classList.remove("hidden");
+      }
+      if (googleInlineErr) {
+        googleInlineErr.textContent = msg;
+        googleInlineErr.classList.remove("hidden");
+      }
+    } finally {
+      setGoogleLoading(false);
     }
   });
 
