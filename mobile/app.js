@@ -351,7 +351,7 @@ async function apiGet(url) {
   return res.json();
 }
 
-/* ---------------- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN ---------------- */
+/* ---------------- ANIMATED LIVE STOCK MARKET CHART BACKGROUND ---------------- */
 
 function startCelestialBackground() {
   const canvas = document.getElementById("celestialLoginCanvas");
@@ -362,90 +362,231 @@ function startCelestialBackground() {
   const ctx = canvas.getContext("2d");
 
   const resizeCanvas = () => {
-    canvas.width = window.innerWidth || 1280;
-    canvas.height = window.innerHeight || 800;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 800;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.__cssW = w;
+    canvas.__cssH = h;
   };
   resizeCanvas();
 
-  // Upward-drifting glowing stardust + soft iridescent light orbs
-  const stardust = Array.from({ length: 68 }, () => ({
-    x: Math.random() * canvas.width,
-    y: Math.random() * canvas.height,
-    r: 0.8 + Math.random() * 2.1,
-    vy: 0.18 + Math.random() * 0.45,
-    swayAmp: 0.25 + Math.random() * 0.4,
-    phase: Math.random() * Math.PI * 2,
-    alpha: 0.35 + Math.random() * 0.6,
-    hue: [195, 208, 250, 285][Math.floor(Math.random() * 4)],
-    sparkle: Math.random() > 0.72
-  }));
-
-  const orbs = Array.from({ length: 14 }, () => ({
-    x: Math.random() * canvas.width,
-    y: Math.random() * canvas.height,
-    r: 18 + Math.random() * 42,
-    vy: 0.12 + Math.random() * 0.24,
-    phase: Math.random() * Math.PI * 2,
-    hue: [195, 212, 252, 288][Math.floor(Math.random() * 4)],
-    alpha: 0.08 + Math.random() * 0.12
-  }));
-
+  // Seed continuous market wave history with realistic uptrend & pullback swings
+  const MAX_POINTS = 150;
+  const series = [];
   let t = 0;
-  const renderFrame = () => {
+  let priceVal = 100;
+  const nextSample = (phase) => {
+    const trendWave = Math.sin(phase * 0.042) * 1.45 + Math.cos(phase * 0.019) * 0.85;
+    const microTick = Math.sin(phase * 0.27) * 0.68 + Math.cos(phase * 0.14) * 0.52;
+    const impulse = Math.sin(phase * 0.085) * 0.72;
+    priceVal = Math.max(55, Math.min(165, priceVal + trendWave * 0.26 + microTick * 0.42 + impulse * 0.28));
+    // Mean-reverting elastic anchor so curve stays comfortably centered on screen
+    priceVal += (102 - priceVal) * 0.015;
+    const o = series.length ? series[series.length - 1].c : priceVal;
+    const c = priceVal;
+    const spread = 1.2 + Math.abs(Math.sin(phase * 0.31)) * 2.4;
+    const h = Math.max(o, c) + spread * 0.65;
+    const l = Math.min(o, c) - spread * 0.65;
+    return { o, h, l, c };
+  };
+
+  for (let i = 0; i < MAX_POINTS; i += 1) {
+    t += 1;
+    series.push(nextSample(t));
+  }
+
+  let tickAccum = 0;
+  let lastTs = performance.now();
+
+  const renderFrame = (now) => {
     if (overlay.classList.contains("hidden")) {
       cancelAnimationFrame(window.__celestialRaf);
       return;
     }
-    t += 0.018;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const dt = Math.min((now - lastTs) / 1000, 0.1);
+    lastTs = now;
+    tickAccum += dt;
 
-    // 1. Soft iridescent light orbs drifting slowly upward
-    for (const o of orbs) {
-      o.y -= o.vy;
-      o.x += Math.sin(t + o.phase) * 0.22;
-      if (o.y + o.r < 0) {
-        o.y = canvas.height + o.r;
-        o.x = Math.random() * canvas.width;
-      }
-      const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
-      g.addColorStop(0, `hsla(${o.hue}, 90%, 78%, ${o.alpha})`);
-      g.addColorStop(1, `hsla(${o.hue}, 90%, 78%, 0)`);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
-      ctx.fill();
+    // Advance live stock feed smoothly (~14 ticks/sec for continuous fluid growth & dips)
+    while (tickAccum >= 0.072) {
+      tickAccum -= 0.072;
+      t += 1;
+      series.push(nextSample(t));
+      if (series.length > MAX_POINTS) series.shift();
     }
 
-    // 2. Floating glowing stardust particles drifting upward
-    for (const s of stardust) {
-      s.y -= s.vy;
-      s.x += Math.sin(t * 1.4 + s.phase) * s.swayAmp;
-      if (s.y < -6) {
-        s.y = canvas.height + 6;
-        s.x = Math.random() * canvas.width;
-      }
-      const twinkle = 0.65 + 0.35 * Math.sin(t * 2.5 + s.phase);
-      ctx.fillStyle = `hsla(${s.hue}, 95%, 82%, ${s.alpha * twinkle})`;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
+    const w = canvas.__cssW || window.innerWidth || 1280;
+    const h = canvas.__cssH || window.innerHeight || 800;
+    ctx.clearRect(0, 0, w, h);
 
-      if (s.sparkle) {
-        ctx.strokeStyle = `hsla(${s.hue}, 100%, 92%, ${0.55 * twinkle})`;
-        ctx.lineWidth = 1;
-        const arm = s.r * 3.1;
-        ctx.beginPath();
-        ctx.moveTo(s.x - arm, s.y);
-        ctx.lineTo(s.x + arm, s.y);
-        ctx.moveTo(s.x, s.y - arm);
-        ctx.lineTo(s.x, s.y + arm);
-        ctx.stroke();
+    // 1. Subtle financial terminal gridlines
+    ctx.save();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
+    ctx.lineWidth = 1;
+    const rows = 7;
+    const cols = w < 600 ? 6 : 11;
+    for (let r = 1; r < rows; r += 1) {
+      const gy = (h / rows) * r;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
+      ctx.stroke();
+    }
+    for (let c = 1; c < cols; c += 1) {
+      const gx = (w / cols) * c;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, h);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Compute visible price range mapped comfortably across middle 68% of viewport
+    let minP = Infinity;
+    let maxP = -Infinity;
+    for (const pt of series) {
+      if (pt.l < minP) minP = pt.l;
+      if (pt.h > maxP) maxP = pt.h;
+    }
+    const padRange = Math.max(8, (maxP - minP) * 0.25);
+    minP -= padRange;
+    maxP += padRange;
+    const span = Math.max(1, maxP - minP);
+
+    const chartTop = h * 0.14;
+    const chartBottom = h * 0.86;
+    const mapY = (val) => chartBottom - ((val - minP) / span) * (chartBottom - chartTop);
+    const liveEndX = w * 0.94;
+    const stepX = liveEndX / Math.max(1, series.length - 1);
+
+    // 2. Subtle translucent OHLC candlesticks along the path
+    const candleW = Math.max(2, stepX * 0.42);
+    for (let i = 0; i < series.length; i += 2) {
+      const pt = series[i];
+      const cx = i * stepX;
+      const up = pt.c >= pt.o;
+      const color = up ? "rgba(16, 185, 129, 0.26)" : "rgba(244, 63, 94, 0.24)";
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, mapY(pt.h));
+      ctx.lineTo(cx, mapY(pt.l));
+      ctx.stroke();
+      const topY = mapY(Math.max(pt.o, pt.c));
+      const botY = mapY(Math.min(pt.o, pt.c));
+      ctx.fillRect(cx - candleW / 2, topY, candleW, Math.max(2, botY - topY));
+    }
+
+    // Determine overall recent momentum (uptrend green vs pullback coral/red)
+    const lookbackIdx = Math.max(0, series.length - 12);
+    const latest = series[series.length - 1];
+    const recentRef = series[lookbackIdx];
+    const isUp = latest.c >= recentRef.c;
+
+    // 3. Soft area fill under the main continuous curve
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < series.length; i += 1) {
+      const x = i * stepX;
+      const y = mapY(series[i].c);
+      if (i === 0) ctx.moveTo(x, y);
+      else {
+        const px = (i - 1) * stepX;
+        const py = mapY(series[i - 1].c);
+        const mx = (px + x) * 0.5;
+        ctx.quadraticCurveTo(px, py, mx, (py + y) * 0.5);
       }
     }
+    const lastX = (series.length - 1) * stepX;
+    const lastY = mapY(latest.c);
+    ctx.lineTo(lastX, lastY);
+    ctx.lineTo(lastX, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    const areaGrad = ctx.createLinearGradient(0, chartTop, 0, h);
+    if (isUp) {
+      areaGrad.addColorStop(0, "rgba(16, 185, 129, 0.24)");
+      areaGrad.addColorStop(0.55, "rgba(16, 185, 129, 0.08)");
+      areaGrad.addColorStop(1, "rgba(6, 11, 22, 0)");
+    } else {
+      areaGrad.addColorStop(0, "rgba(244, 63, 94, 0.22)");
+      areaGrad.addColorStop(0.55, "rgba(244, 63, 94, 0.07)");
+      areaGrad.addColorStop(1, "rgba(6, 11, 22, 0)");
+    }
+    ctx.fillStyle = areaGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Segment-colored glowing trend line (emerald for rising segments, coral/red for dips)
+    ctx.save();
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (let i = 1; i < series.length; i += 1) {
+      const segUp = series[i].c >= series[i - 1].c;
+      const x1 = (i - 1) * stepX;
+      const y1 = mapY(series[i - 1].c);
+      const x2 = i * stepX;
+      const y2 = mapY(series[i].c);
+      ctx.strokeStyle = segUp ? "rgba(52, 211, 153, 0.92)" : "rgba(251, 113, 133, 0.90)";
+      ctx.shadowColor = segUp ? "rgba(16, 185, 129, 0.65)" : "rgba(244, 63, 94, 0.62)";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 5. Horizontal dashed live price level line + subtle price/delta badge
+    ctx.save();
+    ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = isUp ? "rgba(52, 211, 153, 0.35)" : "rgba(251, 113, 133, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, lastY);
+    ctx.lineTo(w, lastY);
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Glowing live price marker + pulsing halo ring at leading edge
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 8 + pulse * 9, 0, Math.PI * 2);
+    ctx.fillStyle = isUp ? `rgba(52, 211, 153, ${0.28 - pulse * 0.16})` : `rgba(251, 113, 133, ${0.28 - pulse * 0.16})`;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 4.8, 0, Math.PI * 2);
+    ctx.fillStyle = isUp ? "#34D399" : "#FB7185";
+    ctx.shadowColor = isUp ? "#10B981" : "#F43F5E";
+    ctx.shadowBlur = 16;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle corner live tick readout so stock motion feels alive without crowding form
+    const pctDelta = ((latest.c - series[0].c) / Math.max(1, series[0].c)) * 100;
+    const tickTxt = `${(2400 + latest.c * 4.2).toFixed(2)}  ${pctDelta >= 0 ? "+" : ""}${pctDelta.toFixed(2)}%`;
+    ctx.save();
+    ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = isUp ? "rgba(110, 231, 183, 0.72)" : "rgba(253, 164, 175, 0.72)";
+    ctx.textAlign = "right";
+    ctx.fillText(tickTxt, Math.max(110, lastX - 10), Math.max(20, lastY - 12));
+    ctx.restore();
 
     window.__celestialRaf = requestAnimationFrame(renderFrame);
   };
-  renderFrame();
+  window.__celestialRaf = requestAnimationFrame(renderFrame);
 
   if (!window.__celestialResizeBound) {
     window.__celestialResizeBound = true;
