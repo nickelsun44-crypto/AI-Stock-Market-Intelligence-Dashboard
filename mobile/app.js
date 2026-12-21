@@ -376,7 +376,7 @@ function startCelestialBackground() {
     swayAmp: 0.25 + Math.random() * 0.4,
     phase: Math.random() * Math.PI * 2,
     alpha: 0.35 + Math.random() * 0.6,
-    hue: [48, 200, 265, 325][Math.floor(Math.random() * 4)],
+    hue: [195, 208, 250, 285][Math.floor(Math.random() * 4)],
     sparkle: Math.random() > 0.72
   }));
 
@@ -386,7 +386,7 @@ function startCelestialBackground() {
     r: 18 + Math.random() * 42,
     vy: 0.12 + Math.random() * 0.24,
     phase: Math.random() * Math.PI * 2,
-    hue: [265, 198, 45, 320][Math.floor(Math.random() * 4)],
+    hue: [195, 212, 252, 288][Math.floor(Math.random() * 4)],
     alpha: 0.08 + Math.random() * 0.12
   }));
 
@@ -667,79 +667,101 @@ async function performLogout() {
   document.getElementById("appShell").classList.add("hidden");
   document.getElementById("authOverlay").classList.remove("hidden");
   showAuthStep("authMainStep");
-  updateBotTypingState("", "Celestial Market Intelligence Terminal");
+  const lv = document.getElementById("loginView");
+  const rv = document.getElementById("registerView");
+  if (lv && rv) {
+    lv.classList.remove("hidden");
+    rv.classList.add("hidden");
+  }
+  const lp = document.getElementById("loginPassInput");
+  if (lp) lp.value = "";
   startCelestialBackground();
 }
 
+function wireEyeToggle(btnId, inputId) {
+  const btn = document.getElementById(btnId);
+  const inp = document.getElementById(inputId);
+  if (!btn || !inp) return;
+  btn.addEventListener("click", () => {
+    const show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    btn.setAttribute("aria-pressed", show ? "true" : "false");
+    const openIcon = btn.querySelector(".eye-icon-open");
+    const closedIcon = btn.querySelector(".eye-icon-closed");
+    if (openIcon) openIcon.classList.toggle("hidden", show);
+    if (closedIcon) closedIcon.classList.toggle("hidden", !show);
+  });
+}
+
 function bindAuthEvents() {
-  const modeLoginBtn = document.getElementById("modeLoginBtn");
-  const modeRegBtn = document.getElementById("modeRegisterBtn");
-  const methodOtpBtn = document.getElementById("authMethodOtpBtn");
-  const methodPassBtn = document.getElementById("authMethodPassBtn");
-  const nameInp = document.getElementById("authNameInput");
-  const phoneRow = document.getElementById("authPhoneRow");
-  const ccSelect = document.getElementById("authCountryCode");
-  const phoneInp = document.getElementById("authPhoneInput");
-  const passGroup = document.getElementById("authPasswordGroup");
-  const idInp = document.getElementById("authIdInput");
-  const passInp = document.getElementById("authPassInput");
-  const submitBtn = document.getElementById("authSubmitBtn");
-  const errEl = document.getElementById("authError");
+  const loginView = document.getElementById("loginView");
+  const registerView = document.getElementById("registerView");
+  const loginForm = document.getElementById("loginForm");
+  const registerForm = document.getElementById("registerForm");
+  const loginEmailInp = document.getElementById("loginEmailInput");
+  const loginPassInp = document.getElementById("loginPassInput");
+  const rememberCheck = document.getElementById("rememberMeCheck");
+  const loginErr = document.getElementById("loginError");
+  const loginBtn = document.getElementById("loginSubmitBtn");
 
-  const updateAuthFormUI = () => {
-    const isReg = state.authMode === "register";
-    const isOtp = state.authMethod === "otp";
-    modeLoginBtn.classList.toggle("active", !isReg);
-    modeRegBtn.classList.toggle("active", isReg);
-    methodOtpBtn.classList.toggle("active", isOtp);
-    methodPassBtn.classList.toggle("active", !isOtp);
+  const regNameInp = document.getElementById("regNameInput");
+  const regEmailInp = document.getElementById("regEmailInput");
+  const regPassInp = document.getElementById("regPassInput");
+  const regConfirmInp = document.getElementById("regConfirmPassInput");
+  const regConfirmWrap = document.getElementById("regConfirmWrap");
+  const regConfirmWarn = document.getElementById("regConfirmWarn");
+  const regErr = document.getElementById("registerError");
+  const regBtn = document.getElementById("regSubmitBtn");
 
-    nameInp.classList.toggle("hidden", !isReg);
-    phoneRow.classList.toggle("hidden", !isOtp && !isReg);
-    passGroup.classList.toggle("hidden", isOtp);
-    errEl.classList.add("hidden");
+  wireEyeToggle("loginEyeBtn", "loginPassInput");
+  wireEyeToggle("regEyeBtn", "regPassInput");
+  wireEyeToggle("regConfirmEyeBtn", "regConfirmPassInput");
 
-    if (isOtp) {
-      submitBtn.textContent = "Send OTP / Continue";
-      passInp.placeholder = "Password";
-    } else {
-      submitBtn.textContent = isReg ? "Create Account" : "Login / Enter";
-      idInp.placeholder = isReg ? "Email or Login ID (e.g. name@aistock.in)" : "Email, Login ID, or Mobile Number";
-      passInp.placeholder = isReg ? "Create Password (min 4 chars)" : "Password";
+  // Restore Remember Me email cleanly
+  const rememberedEmail = localStorage.getItem("aistock_remember_email") || "";
+  if (rememberedEmail && loginEmailInp) {
+    loginEmailInp.value = rememberedEmail;
+    if (rememberCheck) rememberCheck.checked = true;
+  }
+
+  const switchAuthPane = (target) => {
+    const toRegister = target === "register";
+    state.authMode = toRegister ? "register" : "login";
+    if (loginErr) loginErr.classList.add("hidden");
+    if (regErr) regErr.classList.add("hidden");
+    if (loginView && registerView) {
+      loginView.classList.toggle("hidden", toRegister);
+      registerView.classList.toggle("hidden", !toRegister);
+      if (toRegister) {
+        registerView.classList.remove("auth-pane-active");
+        void registerView.offsetWidth;
+        registerView.classList.add("auth-pane-active");
+        if (regNameInp) regNameInp.focus();
+      } else {
+        loginView.classList.remove("auth-pane-active");
+        void loginView.offsetWidth;
+        loginView.classList.add("auth-pane-active");
+        if (loginEmailInp) loginEmailInp.focus();
+      }
     }
   };
 
-  modeLoginBtn.addEventListener("click", () => {
-    state.authMode = "login";
-    updateAuthFormUI();
-  });
-  modeRegBtn.addEventListener("click", () => {
-    state.authMode = "register";
-    updateAuthFormUI();
-  });
-  methodOtpBtn.addEventListener("click", () => {
-    state.authMethod = "otp";
-    updateAuthFormUI();
-  });
-  methodPassBtn.addEventListener("click", () => {
-    state.authMethod = "password";
-    if (phoneInp.value && !idInp.value) idInp.value = phoneInp.value;
-    updateAuthFormUI();
-  });
+  const switchToRegBtn = document.getElementById("switchToRegisterBtn");
+  const switchToLoginBtn = document.getElementById("switchToLoginBtn");
+  if (switchToRegBtn) switchToRegBtn.addEventListener("click", () => switchAuthPane("register"));
+  if (switchToLoginBtn) switchToLoginBtn.addEventListener("click", () => switchAuthPane("login"));
 
-  phoneInp.addEventListener("input", () => {
-    phoneInp.value = phoneInp.value.replace(/\D/g, "").slice(0, 10);
-  });
+  // Real-time Confirm Password match feedback (exclamation badge like reference video 2)
+  const syncConfirmMismatch = () => {
+    if (!regPassInp || !regConfirmInp || !regConfirmWrap || !regConfirmWarn) return;
+    const mismatch = Boolean(regConfirmInp.value) && regPassInp.value !== regConfirmInp.value;
+    regConfirmWrap.classList.toggle("input-invalid", mismatch);
+    regConfirmWarn.classList.toggle("hidden", !mismatch);
+  };
+  if (regPassInp) regPassInp.addEventListener("input", syncConfirmMismatch);
+  if (regConfirmInp) regConfirmInp.addEventListener("input", syncConfirmMismatch);
 
-  idInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Reading your Login ID..."));
-  phoneInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Enter 10-digit mobile for instant 6-digit OTP"));
-  nameInp.addEventListener("focus", () => updateBotTypingState("typing-id", "Setting up your trader profile..."));
-  passInp.addEventListener("focus", () => updateBotTypingState("typing-pass", "Privacy Shield ON while typing password"));
-  [idInp, phoneInp, passInp, nameInp].forEach((el) =>
-    el.addEventListener("blur", () => updateBotTypingState("", "Celestial Market Intelligence Terminal"))
-  );
-
-  // OTP Box typing, Backspace, and Paste UX
+  // OTP Box typing, Backspace, and Paste UX (used by Forgot Password recovery)
   const otpBoxes = getOtpInputs();
   otpBoxes.forEach((box, idx) => {
     box.addEventListener("input", () => {
@@ -763,115 +785,166 @@ function bindAuthEvents() {
     });
   });
 
-  // Main Sign In / Create Account submit
-  document.getElementById("authForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    errEl.classList.add("hidden");
-
-    if (state.authMethod === "otp") {
-      const digits = phoneInp.value.replace(/\D/g, "");
-      if (digits.length !== 10) {
-        errEl.textContent = "Please enter a valid 10-digit mobile number.";
-        errEl.classList.remove("hidden");
-        phoneInp.focus();
+  // VIEW 1: LOGIN SUBMIT
+  if (loginForm) {
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (loginErr) loginErr.classList.add("hidden");
+      const email = (loginEmailInp ? loginEmailInp.value : "").trim();
+      const pass = loginPassInp ? loginPassInp.value : "";
+      if (!email || pass.length < 4) {
+        if (loginErr) {
+          loginErr.textContent = "Please enter your Email Address and Password (min 4 characters).";
+          loginErr.classList.remove("hidden");
+        }
         return;
       }
-      if (state.authMode === "register" && nameInp.value.trim().length < 2) {
-        errEl.textContent = "Please enter your Full Name to create an account.";
-        errEl.classList.remove("hidden");
-        nameInp.focus();
-        return;
+      if (loginBtn) {
+        loginBtn.disabled = true;
+        const lbl = loginBtn.querySelector(".liquid-btn-label");
+        if (lbl) lbl.textContent = "Signing in...";
       }
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Sending OTP...";
       try {
-        const purpose = state.authMode === "register" ? "register" : "login";
-        const data = await window.CelestialOtpService.sendOtp({
-          phone: digits,
-          countryCode: ccSelect.value,
-          purpose
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            login_id: email,
+            password: pass,
+            country_code: "+91"
+          })
         });
-        state.otpSession = {
-          phone: data.phone,
-          rawPhone: digits,
-          countryCode: ccSelect.value,
-          purpose,
-          fullName: nameInp.value.trim()
-        };
-        document.getElementById("otpPurposeBadge").textContent =
-          purpose === "register" ? "Verify Account Mobile" : "6-Digit Sign In OTP";
-        document.getElementById("otpTargetLabel").textContent = data.phone;
-        document.getElementById("otpError").classList.add("hidden");
-        renderDevOtpAlert(data);
-        clearOtpBoxes(false);
-        showAuthStep("otpVerifyStep");
-        startOtpCountdown(30);
-        if (otpBoxes[0]) otpBoxes[0].focus();
-      } catch (err) {
-        if (err && err.code === "USER_NOT_FOUND") {
-          state.authMode = "register";
-          state.authMethod = "otp";
-          updateAuthFormUI();
-          errEl.textContent = "User not found for this phone number. Enter your Full Name below to set up your profile.";
-          errEl.classList.remove("hidden");
-          showToast("User not found — redirecting to registration");
-          nameInp.focus();
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          if (loginErr) {
+            loginErr.textContent = data.error || "Invalid Email Address or Password.";
+            loginErr.classList.remove("hidden");
+          }
           return;
         }
-        errEl.textContent = err.message || "Could not send OTP.";
-        errEl.classList.remove("hidden");
+        if (rememberCheck && rememberCheck.checked) {
+          localStorage.setItem("aistock_remember_email", email);
+        } else {
+          localStorage.removeItem("aistock_remember_email");
+        }
+        const realUser = await fetchRealUserProfile({
+          phone: (data.user && data.user.phone) || "",
+          countryCode: "+91",
+          token: data.token || ""
+        });
+        let bootPromise = null;
+        await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
+          bootPromise = bootstrap();
+        });
+        if (bootPromise) await bootPromise;
+      } catch {
+        if (loginErr) {
+          loginErr.textContent = "Network error while signing in.";
+          loginErr.classList.remove("hidden");
+        }
       } finally {
-        submitBtn.disabled = false;
-        if (errEl.classList.contains("hidden")) updateAuthFormUI();
-        else submitBtn.textContent = state.authMethod === "otp" ? "Send OTP / Continue" : (state.authMode === "register" ? "Create Account" : "Login / Enter");
+        if (loginBtn) {
+          loginBtn.disabled = false;
+          const lbl = loginBtn.querySelector(".liquid-btn-label");
+          if (lbl) lbl.textContent = "Login";
+        }
       }
-      return;
-    }
+    });
+  }
 
-    // Standard Password Sign In / Create Account
-    if (!idInp.value.trim() || passInp.value.length < 4) {
-      errEl.textContent = "Enter your Login ID / Phone and Password (min 4 chars).";
-      errEl.classList.remove("hidden");
-      return;
-    }
-    submitBtn.disabled = true;
-    const endpoint = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          login_id: idInp.value.trim(),
-          password: passInp.value,
-          full_name: nameInp.value.trim(),
-          phone: phoneInp.value.replace(/\D/g, ""),
-          country_code: ccSelect.value
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        errEl.textContent = data.error || "Authentication failed";
-        errEl.classList.remove("hidden");
-        submitBtn.disabled = false;
+  // VIEW 2: CREATE ACCOUNT SUBMIT
+  if (registerForm) {
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (regErr) regErr.classList.add("hidden");
+      const fullName = (regNameInp ? regNameInp.value : "").trim();
+      const email = (regEmailInp ? regEmailInp.value : "").trim();
+      const pass = regPassInp ? regPassInp.value : "";
+      const confirmPass = regConfirmInp ? regConfirmInp.value : "";
+
+      if (fullName.length < 2) {
+        if (regErr) {
+          regErr.textContent = "Please enter your Full Name (min 2 characters).";
+          regErr.classList.remove("hidden");
+        }
+        if (regNameInp) regNameInp.focus();
         return;
       }
-      const realUser = await fetchRealUserProfile({
-        phone: (data.user && data.user.phone) || "",
-        countryCode: ccSelect.value,
-        token: data.token || ""
-      });
-      let bootPromise = null;
-      await playBotLaunchAnimation(realUser.full_name || realUser.phone || "User", () => {
-        bootPromise = bootstrap();
-      });
-      if (bootPromise) await bootPromise;
-    } catch {
-      errEl.textContent = "Network error while signing in.";
-      errEl.classList.remove("hidden");
-    } finally {
-      submitBtn.disabled = false;
-    }
-  });
+      if (!email || !email.includes("@")) {
+        if (regErr) {
+          regErr.textContent = "Please enter a valid Email Address.";
+          regErr.classList.remove("hidden");
+        }
+        if (regEmailInp) regEmailInp.focus();
+        return;
+      }
+      if (pass.length < 4) {
+        if (regErr) {
+          regErr.textContent = "Password must be at least 4 characters.";
+          regErr.classList.remove("hidden");
+        }
+        if (regPassInp) regPassInp.focus();
+        return;
+      }
+      if (pass !== confirmPass) {
+        syncConfirmMismatch();
+        if (regErr) {
+          regErr.textContent = "Passwords do not match. Please confirm your password.";
+          regErr.classList.remove("hidden");
+        }
+        if (regConfirmInp) regConfirmInp.focus();
+        return;
+      }
+
+      if (regBtn) {
+        regBtn.disabled = true;
+        const lbl = regBtn.querySelector(".liquid-btn-label");
+        if (lbl) lbl.textContent = "Creating Account...";
+      }
+      try {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            login_id: email,
+            password: pass,
+            full_name: fullName
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          if (regErr) {
+            regErr.textContent = data.error || "Could not create account.";
+            regErr.classList.remove("hidden");
+          }
+          return;
+        }
+        localStorage.setItem("aistock_remember_email", email);
+        if (loginEmailInp) loginEmailInp.value = email;
+        const realUser = await fetchRealUserProfile({
+          phone: (data.user && data.user.phone) || "",
+          countryCode: "+91",
+          token: data.token || ""
+        });
+        let bootPromise = null;
+        await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
+          bootPromise = bootstrap();
+        });
+        if (bootPromise) await bootPromise;
+      } catch {
+        if (regErr) {
+          regErr.textContent = "Network error while creating account.";
+          regErr.classList.remove("hidden");
+        }
+      } finally {
+        if (regBtn) {
+          regBtn.disabled = false;
+          const lbl = regBtn.querySelector(".liquid-btn-label");
+          if (lbl) lbl.textContent = "Create Account";
+        }
+      }
+    });
+  }
 
   // Verify 6-Digit OTP Form Submit (Login, Register, or Password Reset)
   document.getElementById("otpVerifyForm").addEventListener("submit", async (e) => {
@@ -892,7 +965,8 @@ function bindAuthEvents() {
     }
 
     verifyBtn.disabled = true;
-    verifyBtn.textContent = "Fetching profile...";
+    const vLbl = verifyBtn.querySelector(".liquid-btn-label");
+    if (vLbl) vLbl.textContent = "Verifying...";
     try {
       const data = await window.CelestialOtpService.verifyOtp({
         phone: state.otpSession.rawPhone || state.otpSession.phone,
@@ -928,13 +1002,12 @@ function bindAuthEvents() {
     } catch (err) {
       if (err && err.code === "USER_NOT_FOUND") {
         showAuthStep("authMainStep");
-        state.authMode = "register";
-        state.authMethod = "otp";
-        updateAuthFormUI();
-        errEl.textContent = "User not found for this phone number. Enter your Full Name to register.";
-        errEl.classList.remove("hidden");
-        showToast("User not found — redirecting to registration");
-        nameInp.focus();
+        switchAuthPane("register");
+        if (regErr) {
+          regErr.textContent = "User not found. Complete Create Account below.";
+          regErr.classList.remove("hidden");
+        }
+        showToast("User not found — redirecting to Create Account");
         return;
       }
       clearOtpBoxes(true);
@@ -942,7 +1015,8 @@ function bindAuthEvents() {
       otpErr.classList.remove("hidden");
     } finally {
       verifyBtn.disabled = false;
-      verifyBtn.textContent = "Verify & Continue";
+      const vLbl = verifyBtn.querySelector(".liquid-btn-label");
+      if (vLbl) vLbl.textContent = "Verify & Continue";
     }
   });
 
@@ -984,9 +1058,9 @@ function bindAuthEvents() {
   });
 
   document.getElementById("forgotPassLink").addEventListener("click", () => {
-    const prefill = phoneInp.value.replace(/\D/g, "") || idInp.value.replace(/\D/g, "").slice(-10);
-    forgotCc.value = ccSelect.value;
-    if (prefill.length === 10) forgotPhone.value = prefill;
+    const rawLogin = loginEmailInp ? loginEmailInp.value.replace(/\D/g, "").slice(-10) : "";
+    forgotCc.value = "+91";
+    if (rawLogin.length === 10) forgotPhone.value = rawLogin;
     document.getElementById("forgotError").classList.add("hidden");
     showAuthStep("forgotPhoneStep");
   });
@@ -1006,7 +1080,8 @@ function bindAuthEvents() {
       return;
     }
     btn.disabled = true;
-    btn.textContent = "Sending OTP...";
+    const fLbl = btn.querySelector(".liquid-btn-label");
+    if (fLbl) fLbl.textContent = "Sending OTP...";
     try {
       const data = await window.CelestialOtpService.sendOtp({
         phone: digits,
@@ -1031,7 +1106,8 @@ function bindAuthEvents() {
       errF.classList.remove("hidden");
     } finally {
       btn.disabled = false;
-      btn.textContent = "Send Reset OTP";
+      const fLbl = btn.querySelector(".liquid-btn-label");
+      if (fLbl) fLbl.textContent = "Send Reset OTP";
     }
   });
 
@@ -1062,12 +1138,9 @@ function bindAuthEvents() {
         resetToken: state.otpSession.resetToken,
         newPassword: np
       });
-      state.authMode = "login";
-      state.authMethod = "password";
-      ccSelect.value = state.otpSession.countryCode || "+91";
-      idInp.value = state.otpSession.rawPhone || "";
-      passInp.value = "";
-      updateAuthFormUI();
+      if (loginEmailInp) loginEmailInp.value = state.otpSession.rawPhone || "";
+      if (loginPassInp) loginPassInp.value = "";
+      switchAuthPane("login");
       showAuthStep("authMainStep");
       showToast("Password updated! Sign in with your new password.");
     } catch (err) {
@@ -1075,15 +1148,15 @@ function bindAuthEvents() {
       errR.classList.remove("hidden");
     } finally {
       btn.disabled = false;
-      btn.textContent = "Update Password";
+      const lbl = btn.querySelector(".liquid-btn-label");
+      if (lbl) lbl.textContent = "Update Password";
     }
   });
-
-  updateAuthFormUI();
 
   const openSocialModal = (provider) => {
     state.socialProvider = provider;
     const modal = document.getElementById("socialModal");
+    if (!modal) return;
     document.getElementById("socialModalTitle").textContent =
       provider === "google" ? "Sign in with Google" : "Continue with Facebook";
     document.getElementById("socialEmailInput").placeholder =
@@ -1091,8 +1164,10 @@ function bindAuthEvents() {
     modal.classList.remove("hidden");
   };
 
-  document.getElementById("googleSignBtn").addEventListener("click", () => openSocialModal("google"));
-  document.getElementById("fbSignBtn").addEventListener("click", () => openSocialModal("facebook"));
+  const gBtn = document.getElementById("googleSignBtn");
+  const fBtn = document.getElementById("fbSignBtn");
+  if (gBtn) gBtn.addEventListener("click", () => openSocialModal("google"));
+  if (fBtn) fBtn.addEventListener("click", () => openSocialModal("facebook"));
   document.getElementById("socialCloseBtn").addEventListener("click", () => {
     document.getElementById("socialModal").classList.add("hidden");
   });

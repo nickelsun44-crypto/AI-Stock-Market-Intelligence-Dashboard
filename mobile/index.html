@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=29" />
+  <link rel="stylesheet" href="/styles.css?v=31" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -30,98 +30,171 @@
   <!-- Invisible reCAPTCHA mount for optional Firebase Phone Auth -->
   <div id="recaptchaContainer" aria-hidden="true"></div>
 
-  <!-- CELESTIAL STARLIGHT & COSMIC BLOOM LOGIN OVERLAY -->
+  <!-- LIQUID CRYSTAL / GLASS AUTH OVERLAY -->
   <div id="authOverlay" class="auth-overlay">
-    <!-- Animated Cosmic Nebula + Pulsing Center Aura + Lens Flare -->
-    <div class="celestial-nebula-bg" aria-hidden="true"></div>
-    <div class="celestial-center-aura" aria-hidden="true"></div>
-    <div class="celestial-lens-flare" aria-hidden="true"></div>
+    <!-- Moody Ambient Depth & Soft Refractive Light Caustics -->
+    <div class="liquid-caustic-bg" aria-hidden="true"></div>
+    <div class="liquid-caustic-sheen" aria-hidden="true"></div>
     <canvas id="celestialLoginCanvas" class="celestial-canvas" aria-hidden="true"></canvas>
 
+    <!-- Floating 3D-like Translucent Liquid Crystal Spheres (Match video_2 layout in Liquid Crystal style) -->
+    <div class="liquid-orbs-layer" aria-hidden="true">
+      <span class="liquid-orb orb-1"></span>
+      <span class="liquid-orb orb-2"></span>
+      <span class="liquid-orb orb-3"></span>
+      <span class="liquid-orb orb-4"></span>
+      <span class="liquid-orb orb-5"></span>
+    </div>
 
+    <!-- Frosted Refractive Liquid Glass Auth Card -->
+    <div class="auth-card liquid-glass-card" id="authCard">
+      <div class="liquid-card-specular" aria-hidden="true"></div>
 
-    <!-- Frosted Glassmorphic Login Card -->
-    <div class="auth-card" id="authCard">
-      <div class="celestial-crest-wrap" id="botStage">
-        <div class="celestial-crest-ring">
-          <img src="/icons/icon-192.png" alt="AI Stock Analysis" class="auth-logo-hero" />
-        </div>
-        <div class="bot-caption" id="botCaption">Celestial Market Intelligence Terminal</div>
-      </div>
-
-      <div class="auth-brand-row" style="justify-content:center;text-align:center;">
-        <div>
-          <h1 class="auth-title">AI Stock Analysis</h1>
-          <p class="auth-sub">India 50 · US 100 · Gold, Silver &amp; Copper</p>
-        </div>
-      </div>
-
-      <!-- STEP 1: SIGN IN / CREATE ACCOUNT -->
-      <div id="authMainStep">
-        <!-- Sign In / Register Switch -->
-        <div class="seg-group auth-tabs">
-          <button type="button" class="seg-btn active" id="modeLoginBtn">Sign In</button>
-          <button type="button" class="seg-btn" id="modeRegisterBtn">Create Account</button>
-        </div>
-
-        <!-- Phone OTP vs Password Login Switch -->
-        <div class="seg-group auth-method-tabs" id="authMethodTabs">
-          <button type="button" class="seg-btn active" id="authMethodOtpBtn">📱 Phone OTP</button>
-          <button type="button" class="seg-btn" id="authMethodPassBtn">🔑 Password</button>
-        </div>
-
-        <form id="authForm" class="auth-form" novalidate>
-          <input type="text" id="authNameInput" class="search-input hidden" placeholder="Full Name" autocomplete="name" />
-
-          <!-- Country Code + 10-Digit Mobile Number Row -->
-          <div id="authPhoneRow" class="phone-input-row">
-            <select id="authCountryCode" class="country-code-select" aria-label="Country Code">
-              <option value="+91" selected>🇮🇳 +91</option>
-              <option value="+1">🇺🇸 +1</option>
-              <option value="+44">🇬🇧 +44</option>
-              <option value="+971">🇦🇪 +971</option>
-              <option value="+65">🇸🇬 +65</option>
-            </select>
-            <input type="tel" id="authPhoneInput" class="search-input phone-num-input" inputmode="numeric" maxlength="10" placeholder="10-digit Mobile Number" autocomplete="tel-national" />
+      <!-- VIEW 1: LOGIN (Exact field order & controls from reference video 2) -->
+      <div id="authMainStep" class="auth-view-stage">
+        <div id="loginView" class="auth-pane auth-pane-active">
+          <div class="crystal-badge-wrap">
+            <div class="crystal-badge" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="3"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                <circle cx="12" cy="16" r="1.2" fill="currentColor"></circle>
+              </svg>
+            </div>
           </div>
 
-          <!-- Optional Email/Password Credentials (for Password Sign In / Password Signup) -->
-          <div id="authPasswordGroup" class="auth-pass-group hidden">
-            <input type="text" id="authIdInput" class="search-input" placeholder="Email, Login ID, or Mobile" autocomplete="username" />
-            <input type="password" id="authPassInput" class="search-input" placeholder="Password" autocomplete="current-password" />
+          <h1 class="crystal-heading">Welcome</h1>
+          <p class="crystal-subtitle">Login to continue your journey</p>
+
+          <form id="loginForm" class="liquid-form" novalidate>
+            <div class="liquid-input-wrap">
+              <input type="email" id="loginEmailInput" class="liquid-input" placeholder="Email Address" autocomplete="username" required />
+            </div>
+
+            <div class="liquid-input-wrap has-trailing">
+              <input type="password" id="loginPassInput" class="liquid-input" placeholder="Password" autocomplete="current-password" required />
+              <button type="button" class="eye-toggle-btn" id="loginEyeBtn" aria-label="Toggle password visibility" aria-pressed="false">
+                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 3l18 18"></path>
+                  <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                  <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
+                  <path d="M6.6 6.6C3.9 8.5 2 12 2 12s3.5 6.5 10 6.5a9.8 9.8 0 0 0 3.7-.7"></path>
+                </svg>
+              </button>
+            </div>
+
+            <div class="liquid-helper-row">
+              <label class="remember-label" for="rememberMeCheck">
+                <input type="checkbox" id="rememberMeCheck" class="liquid-checkbox" />
+                <span>Remember me</span>
+              </label>
+              <button type="button" class="crystal-link" id="forgotPassLink">Forgot Password?</button>
+            </div>
+
+            <div id="loginError" class="auth-error hidden" role="alert"></div>
+
+            <button type="submit" class="liquid-submit-btn" id="loginSubmitBtn">
+              <span class="liquid-btn-label">Login</span>
+            </button>
+          </form>
+
+          <div class="crystal-switch-row">
+            <span class="crystal-switch-copy">Don't have an account?</span>
+            <button type="button" class="crystal-circle-btn" id="switchToRegisterBtn" aria-label="Switch to Create Account" title="Create Account">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIEW 2: CREATE ACCOUNT (Exact field order & controls from reference video 2) -->
+        <div id="registerView" class="auth-pane hidden">
+          <div class="crystal-badge-wrap">
+            <div class="crystal-badge" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4"></circle>
+                <path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path>
+              </svg>
+            </div>
           </div>
 
-          <div class="auth-helper-row">
-            <span class="sms-mode-hint" id="smsModeHint">Demo / Live SMS OTP ready</span>
-            <button type="button" class="auth-text-link" id="forgotPassLink">Forgot Password?</button>
+          <h1 class="crystal-heading">Create Account</h1>
+          <p class="crystal-subtitle">Join us to start investing</p>
+
+          <form id="registerForm" class="liquid-form" novalidate>
+            <div class="liquid-input-wrap">
+              <input type="text" id="regNameInput" class="liquid-input" placeholder="Full Name" autocomplete="name" required />
+            </div>
+
+            <div class="liquid-input-wrap">
+              <input type="email" id="regEmailInput" class="liquid-input" placeholder="Email Address" autocomplete="email" required />
+            </div>
+
+            <div class="liquid-input-wrap has-trailing">
+              <input type="password" id="regPassInput" class="liquid-input" placeholder="Password" autocomplete="new-password" required />
+              <button type="button" class="eye-toggle-btn" id="regEyeBtn" aria-label="Toggle password visibility" aria-pressed="false">
+                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 3l18 18"></path>
+                  <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                  <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
+                  <path d="M6.6 6.6C3.9 8.5 2 12 2 12s3.5 6.5 10 6.5a9.8 9.8 0 0 0 3.7-.7"></path>
+                </svg>
+              </button>
+            </div>
+
+            <div class="liquid-input-wrap has-trailing" id="regConfirmWrap">
+              <input type="password" id="regConfirmPassInput" class="liquid-input" placeholder="Confirm Password" autocomplete="new-password" required />
+              <span id="regConfirmWarn" class="confirm-warn-badge hidden" aria-hidden="true" title="Passwords do not match">!</span>
+              <button type="button" class="eye-toggle-btn" id="regConfirmEyeBtn" aria-label="Toggle confirm password visibility" aria-pressed="false">
+                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 3l18 18"></path>
+                  <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                  <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
+                  <path d="M6.6 6.6C3.9 8.5 2 12 2 12s3.5 6.5 10 6.5a9.8 9.8 0 0 0 3.7-.7"></path>
+                </svg>
+              </button>
+            </div>
+
+            <div id="registerError" class="auth-error hidden" role="alert"></div>
+
+            <button type="submit" class="liquid-submit-btn" id="regSubmitBtn">
+              <span class="liquid-btn-label">Create Account</span>
+            </button>
+          </form>
+
+          <div class="crystal-switch-row">
+            <span class="crystal-switch-copy">Already have an account?</span>
+            <button type="button" class="crystal-circle-btn" id="switchToLoginBtn" aria-label="Back to Login" title="Back to Login">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 12H5"></path>
+                <path d="M12 19l-7-7 7-7"></path>
+              </svg>
+            </button>
           </div>
-
-          <div id="authError" class="auth-error hidden"></div>
-          <button type="submit" class="auth-submit-btn glow-btn" id="authSubmitBtn">Send OTP / Continue</button>
-        </form>
-
-        <div class="auth-divider"><span>or continue with</span></div>
-
-        <div class="social-row">
-          <button type="button" class="social-btn google-btn" id="googleSignBtn">
-            <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.2 14.7 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-            <span>Google</span>
-          </button>
-          <button type="button" class="social-btn fb-btn" id="fbSignBtn">
-            <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#FFFFFF" d="M15.1 13.4l.4-2.8h-2.7V8.8c0-.8.4-1.5 1.6-1.5h1.2V4.9s-1.1-.2-2.2-.2c-2.2 0-3.7 1.3-3.7 3.8v2.1H7.2v2.8h2.5V21h3.1v-7.6h2.3z"/></svg>
-            <span>Facebook</span>
-          </button>
         </div>
       </div>
 
-      <!-- STEP 2: 6-DIGIT OTP VERIFICATION -->
-      <div id="otpVerifyStep" class="hidden">
+      <!-- STEP 2: 6-DIGIT OTP VERIFICATION (Used by Forgot Password Recovery) -->
+      <div id="otpVerifyStep" class="hidden auth-pane-active">
         <div class="otp-step-head">
           <span class="otp-purpose-pill" id="otpPurposeBadge">6-Digit OTP Verification</span>
           <p class="otp-target-copy">Enter the 6-digit code sent to <strong id="otpTargetLabel">your mobile number</strong></p>
         </div>
         <div id="devOtpBanner" class="dev-otp-alert hidden" role="status" aria-live="polite"></div>
-        <form id="otpVerifyForm" class="auth-form" novalidate>
+        <form id="otpVerifyForm" class="liquid-form" novalidate>
           <div class="otp-box-row" id="otpBoxes">
             <input type="text" class="otp-box" inputmode="numeric" maxlength="1" aria-label="OTP Digit 1" data-otp-idx="0" />
             <input type="text" class="otp-box" inputmode="numeric" maxlength="1" aria-label="OTP Digit 2" data-otp-idx="1" />
@@ -132,21 +205,23 @@
           </div>
           <div class="otp-resend-row">
             <span id="otpCountdownText" class="otp-countdown">Resend OTP in 30s</span>
-            <button type="button" id="otpResendBtn" class="auth-text-link hidden">Resend OTP</button>
+            <button type="button" id="otpResendBtn" class="crystal-link hidden">Resend OTP</button>
           </div>
           <div id="otpError" class="auth-error hidden"></div>
-          <button type="submit" class="auth-submit-btn glow-btn" id="otpVerifyBtn">Verify &amp; Continue</button>
+          <button type="submit" class="liquid-submit-btn" id="otpVerifyBtn">
+            <span class="liquid-btn-label">Verify &amp; Continue</span>
+          </button>
           <button type="button" class="auth-back-link" id="otpBackBtn">← Change Phone Number</button>
         </form>
       </div>
 
       <!-- STEP 3A: FORGOT PASSWORD PHONE ENTRY -->
-      <div id="forgotPhoneStep" class="hidden">
+      <div id="forgotPhoneStep" class="hidden auth-pane-active">
         <div class="otp-step-head">
           <span class="otp-purpose-pill">Password Recovery</span>
           <p class="otp-target-copy">Enter your registered mobile number to receive a 6-digit OTP.</p>
         </div>
-        <form id="forgotPhoneForm" class="auth-form" novalidate>
+        <form id="forgotPhoneForm" class="liquid-form" novalidate>
           <div class="phone-input-row">
             <select id="forgotCountryCode" class="country-code-select" aria-label="Reset Country Code">
               <option value="+91" selected>🇮🇳 +91</option>
@@ -155,27 +230,35 @@
               <option value="+971">🇦🇪 +971</option>
               <option value="+65">🇸🇬 +65</option>
             </select>
-            <input type="tel" id="forgotPhoneInput" class="search-input phone-num-input" inputmode="numeric" maxlength="10" placeholder="Registered 10-digit Mobile" />
+            <input type="tel" id="forgotPhoneInput" class="liquid-input phone-num-input" inputmode="numeric" maxlength="10" placeholder="Registered 10-digit Mobile" />
           </div>
-          <div class="sms-mode-hint" style="text-align:left;">Enter your registered 10-digit mobile number</div>
+          <div class="sms-mode-hint" id="smsModeHint" style="text-align:left;">Instant Message OTP active</div>
           <div id="forgotError" class="auth-error hidden"></div>
-          <button type="submit" class="auth-submit-btn glow-btn" id="forgotSendOtpBtn">Send Reset OTP</button>
-          <button type="button" class="auth-back-link" id="forgotBackBtn">← Back to Sign In</button>
+          <button type="submit" class="liquid-submit-btn" id="forgotSendOtpBtn">
+            <span class="liquid-btn-label">Send Reset OTP</span>
+          </button>
+          <button type="button" class="auth-back-link" id="forgotBackBtn">← Back to Login</button>
         </form>
       </div>
 
       <!-- STEP 3B: SET NEW PASSWORD AFTER OTP VERIFICATION -->
-      <div id="resetPassStep" class="hidden">
+      <div id="resetPassStep" class="hidden auth-pane-active">
         <div class="otp-step-head">
           <span class="otp-purpose-pill">✓ OTP Verified</span>
           <p class="otp-target-copy">Set a new password for <strong id="resetTargetPhone">your account</strong></p>
         </div>
-        <form id="resetPassForm" class="auth-form" novalidate>
-          <input type="password" id="resetNewPass" class="search-input" placeholder="New Password (min 6 chars)" autocomplete="new-password" required />
-          <input type="password" id="resetConfirmPass" class="search-input" placeholder="Confirm New Password" autocomplete="new-password" required />
+        <form id="resetPassForm" class="liquid-form" novalidate>
+          <div class="liquid-input-wrap">
+            <input type="password" id="resetNewPass" class="liquid-input" placeholder="New Password (min 6 chars)" autocomplete="new-password" required />
+          </div>
+          <div class="liquid-input-wrap">
+            <input type="password" id="resetConfirmPass" class="liquid-input" placeholder="Confirm New Password" autocomplete="new-password" required />
+          </div>
           <div id="resetError" class="auth-error hidden"></div>
-          <button type="submit" class="auth-submit-btn glow-btn" id="resetSaveBtn">Update Password</button>
-          <button type="button" class="auth-back-link" id="resetBackBtn">← Back to Sign In</button>
+          <button type="submit" class="liquid-submit-btn" id="resetSaveBtn">
+            <span class="liquid-btn-label">Update Password</span>
+          </button>
+          <button type="button" class="auth-back-link" id="resetBackBtn">← Back to Login</button>
         </form>
       </div>
     </div>
@@ -1061,7 +1144,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=29"></script>
-  <script src="/app.js?v=29"></script>
+  <script src="/otp-service.js?v=31"></script>
+  <script src="/app.js?v=31"></script>
 </body>
 </html>
