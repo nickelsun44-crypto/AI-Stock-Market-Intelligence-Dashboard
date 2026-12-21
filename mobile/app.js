@@ -238,13 +238,6 @@ function syncUserProfileUI() {
   if (hHandle) hHandle.textContent = handle;
   if (hPhone) hPhone.textContent = phoneLabel;
 
-  const gsInit = document.getElementById("gsAvatarInitials");
-  const gsName = document.getElementById("gsAvatarName");
-  const gsSub = document.getElementById("gsAvatarSub");
-  if (gsInit) gsInit.textContent = initials;
-  if (gsName) gsName.textContent = fullName || u.phone || u.email || "Trader";
-  if (gsSub) gsSub.textContent = handle || "Profile & Plan";
-
   if (inpName) inpName.value = fullName;
   if (inpUser) inpUser.value = rawUname;
   if (dispPhone) dispPhone.textContent = u.phone ? `${u.phone} ✓ Verified` : "Not linked yet";
@@ -1413,6 +1406,7 @@ function switchTab(tabName, pushHist = true) {
   if (mBtn) mBtn.classList.add("active");
   const dBtn = document.querySelector(`.dnav-btn[data-tab="${tabName}"]`);
   if (dBtn) dBtn.classList.add("active");
+  if (typeof window.__positionGlassDrop === "function") window.__positionGlassDrop(mBtn, true);
 
   if (pushHist) {
     const last = state.navHistory[state.navHistory.length - 1];
@@ -2824,7 +2818,23 @@ function bindEvents() {
   });
 
   document.querySelectorAll(".nav-btn, .dnav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    btn.addEventListener("click", (e) => {
+      if (typeof window.__spawnWaterRipple === "function") {
+        window.__spawnWaterRipple(e, btn);
+      }
+      if (btn.dataset.tab === "settings") {
+        if (typeof window.__positionGlassDrop === "function") window.__positionGlassDrop(btn, true);
+        document.querySelectorAll("#bottomNav .nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        const profileBtn = document.getElementById("headerProfileBtn");
+        if (profileBtn) profileBtn.click();
+        setTimeout(() => {
+          const setTabBtn = document.querySelector('#acctTabs .acct-tab-btn[data-acct-tab="settings"]');
+          if (setTabBtn) setTabBtn.click();
+        }, 30);
+        return;
+      }
+      switchTab(btn.dataset.tab);
+    });
   });
 
   document.getElementById("seeAllSectorsBtn").addEventListener("click", () => switchTab("financials"));
@@ -3267,13 +3277,14 @@ function bindAccountEvents() {
     }
   };
 
-  openBtn.addEventListener("click", () => {
+  const openAcctTab = (tabKey = "profile") => {
     selectedAvatarStyle = (state.user && state.user.avatar_style) || "celestial-gold";
     syncUserProfileUI();
     applyUserSettings();
     document.getElementById("acctProfileMsg").classList.add("hidden");
     document.getElementById("linkPhoneMsg").classList.add("hidden");
     document.getElementById("bugConfirmBanner").classList.add("hidden");
+    switchAcctTab(tabKey);
     modal.classList.remove("hidden");
     updateBackButtonState();
     refreshBugHistory();
@@ -3285,6 +3296,15 @@ function bindAccountEvents() {
           : `✓ Custom Key Active (${st.gemini_model || "gemini-4-neon"})`;
       }
     }).catch(() => {});
+  };
+  window.__openAccountSettingsTab = openAcctTab;
+
+  openBtn.addEventListener("click", () => {
+    if (typeof window.__openLcProfileModal === "function") {
+      window.__openLcProfileModal();
+    } else {
+      openAcctTab("profile");
+    }
   });
 
   closeBtn.addEventListener("click", () => {
@@ -3612,461 +3632,350 @@ function bindAccountEvents() {
   });
 }
 
-function initGlassSidebar() {
-  const dock = document.getElementById("glassSidebarDock");
-  const sidebar = document.getElementById("glassSidebar");
-  const brandBtn = document.getElementById("gsBrandToggleBtn");
-  const collapseBtn = document.getElementById("gsCollapseBtn");
-  const floatingCard = document.getElementById("gsFloatingCard");
-  const cardTitle = document.getElementById("gsCardTitle");
-  const cardBody = document.getElementById("gsCardBody");
-  const cardClose = document.getElementById("gsCardCloseBtn");
-  const notifDot = document.getElementById("gsNotifDot");
-  if (!dock || !sidebar) return;
+function initLiquidGlassBottomBar() {
+  const bar = document.getElementById("bottomNav");
+  const drop = document.getElementById("ios26GlassDrop");
+  const rippleLayer = document.getElementById("ios26RippleLayer");
+  if (!bar || !drop) return;
 
-  let pinned = false;
-  let hoverExpanded = false;
-  let activePanel = "home";
-  let notificationsRead = false;
-  let unreadNotifs = [
-    { title: "Welcome to your Glass Sidebar!", desc: "Try collapsing the menu, searching stocks, and using the preview audio player.", read: false },
-    { title: "Multi-Market Sync Active", desc: "162 NSE, US 100 & Commodity assets updated cleanly.", read: false }
-  ];
-
-  const tracks = [
-    { title: "Morning Brew · Lo-fi Cafe", freq: 220 },
-    { title: "Golden Market · Lo-fi", freq: 246.94 },
-    { title: "Evening Bell · Ambient", freq: 196 }
-  ];
-  let trackIdx = 0;
-  let isPlaying = false;
-  let trackPct = 28;
-  let favTracks = new Set();
-  let audioCtx = null;
-  let oscNode = null;
-  let gainNode = null;
-  let seekTimer = null;
-
-  const setExpanded = (val, keepPin = false) => {
-    dock.setAttribute("data-expanded", val ? "true" : "false");
-    if (brandBtn) brandBtn.setAttribute("aria-expanded", val ? "true" : "false");
-    if (!val && keepPin) pinned = false;
+  let flowTimer = null;
+  const positionDrop = (targetBtn, animateFlow = false) => {
+    const activeBtn = targetBtn || bar.querySelector(".nav-btn.active") || bar.querySelector(".nav-btn");
+    if (!activeBtn) return;
+    const barRect = bar.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (barRect.width <= 0 || btnRect.width <= 0) return;
+    const offsetX = btnRect.left - barRect.left;
+    drop.style.width = `${btnRect.width}px`;
+    drop.style.transform = `translate3d(${offsetX}px, 0, 0)`;
+    if (animateFlow) {
+      drop.classList.remove("is-flowing");
+      void drop.offsetWidth;
+      drop.classList.add("is-flowing");
+      activeBtn.classList.remove("water-bounce");
+      void activeBtn.offsetWidth;
+      activeBtn.classList.add("water-bounce");
+      clearTimeout(flowTimer);
+      flowTimer = setTimeout(() => drop.classList.remove("is-flowing"), 460);
+    }
   };
 
-  const closeFloatingCard = () => {
-    if (floatingCard) floatingCard.classList.add("hidden");
+  const spawnWaterRipple = (event, btn) => {
+    if (!rippleLayer) return;
+    const barRect = bar.getBoundingClientRect();
+    const btnRect = btn ? btn.getBoundingClientRect() : barRect;
+    const x = event && typeof event.clientX === "number" && event.clientX > 0
+      ? event.clientX - barRect.left
+      : (btnRect.left - barRect.left) + btnRect.width / 2;
+    const y = event && typeof event.clientY === "number" && event.clientY > 0
+      ? event.clientY - barRect.top
+      : barRect.height / 2;
+    const ring = document.createElement("span");
+    ring.className = "ios26-ripple";
+    ring.style.left = `${x}px`;
+    ring.style.top = `${y}px`;
+    rippleLayer.appendChild(ring);
+    setTimeout(() => {
+      if (ring.parentNode) ring.parentNode.removeChild(ring);
+    }, 780);
   };
 
-  const setActiveNav = (panelName) => {
-    activePanel = panelName;
-    dock.querySelectorAll(".gs-item").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-gs-panel") === panelName);
+  // Pointer-tracking crystal refraction light inside the bar
+  bar.addEventListener("pointermove", (e) => {
+    const rect = bar.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    bar.style.setProperty("--gx", `${px.toFixed(1)}%`);
+    bar.style.setProperty("--gy", `${py.toFixed(1)}%`);
+  });
+
+  // Restore active lens to current tab when Account/Settings modal closes
+  const closeAcctBtn = document.getElementById("closeAccountBtn");
+  const restoreTabDrop = () => {
+    setTimeout(() => {
+      const curBtn = bar.querySelector(`.nav-btn[data-tab="${state.currentTab || "markets"}"]`) || bar.querySelector(".nav-btn");
+      bar.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b === curBtn));
+      positionDrop(curBtn, true);
+    }, 40);
+  };
+  if (closeAcctBtn) closeAcctBtn.addEventListener("click", restoreTabDrop);
+  const acctModal = document.getElementById("accountModal");
+  if (acctModal) {
+    acctModal.addEventListener("click", (e) => {
+      if (e.target === acctModal) restoreTabDrop();
     });
+  }
+
+  window.__positionGlassDrop = positionDrop;
+  window.__spawnWaterRipple = spawnWaterRipple;
+
+  window.addEventListener("resize", () => positionDrop(null, false));
+  // Align once appShell becomes visible after login/boot
+  const obs = new MutationObserver(() => positionDrop(null, false));
+  const shell = document.getElementById("appShell");
+  if (shell) obs.observe(shell, { attributes: true, attributeFilter: ["class"] });
+  requestAnimationFrame(() => positionDrop(null, false));
+}
+
+function initLiquidCrystalProfile() {
+  const modal = document.getElementById("lcProfileModal");
+  const closeBtn = document.getElementById("lcCloseBtn");
+  const themeBtn = document.getElementById("lcThemeToggle");
+  const themeIco = document.getElementById("lcThemeIcon");
+  const themeLbl = document.getElementById("lcThemeLabel");
+  const tabBar = document.getElementById("lcTabBar");
+  const lens = document.getElementById("lcTabLens");
+  if (!modal || !tabBar || !lens) return;
+
+  const tabs = ["favorites", "messages", "bag", "profile"];
+  const tabBtns = Array.from(tabBar.querySelectorAll(".lc-tab-btn"));
+  let activeIdx = 3; // Profile active by default
+  let isDragging = false;
+  let stretchTimer = null;
+
+  const applyTheme = (mode) => {
+    const clean = mode === "dark" ? "dark" : "light";
+    modal.setAttribute("data-lc-theme", clean);
+    localStorage.setItem("aistock_lc_theme", clean);
+    if (themeIco) themeIco.textContent = clean === "dark" ? "☀️" : "🌙";
+    if (themeLbl) themeLbl.textContent = clean === "dark" ? "Light" : "Dark";
+  };
+  applyTheme(localStorage.getItem("aistock_lc_theme") || "light");
+
+  const syncData = () => {
+    const u = state.user || {};
+    const name = String(u.full_name || u.email || "Trader").trim();
+    const handle = String(u.username || "").replace(/^@/, "").trim();
+    const initials = getInitials(name);
+    const savedAddr = localStorage.getItem("aistock_user_address") || "";
+
+    const av = document.getElementById("lcAvatarBadge");
+    const nm = document.getElementById("lcUserName");
+    const rl = document.getElementById("lcUserRole");
+    const em = document.getElementById("lcValEmail");
+    const ph = document.getElementById("lcValPhone");
+    const ad = document.getElementById("lcValAddress");
+
+    if (av) av.textContent = initials;
+    if (nm) nm.textContent = name;
+    if (rl) rl.textContent = handle ? `@${handle} · Investor` : "Investor · AI Stock Analysis";
+    if (em) em.textContent = u.email || u.login_id || "Add email";
+    if (ph) ph.textContent = u.phone || "Add phone";
+    if (ad) ad.textContent = savedAddr || "Add address";
+
+    renderFavorites();
   };
 
-  const renderDetailCard = (panelName) => {
-    if (!floatingCard || !cardTitle || !cardBody) return;
-    if (panelName === "home") {
-      closeFloatingCard();
+  const renderFavorites = () => {
+    const box = document.getElementById("lcFavList");
+    if (!box) return;
+    const saved = Array.from(state.watchlistSet || []);
+    if (!saved.length) {
+      box.innerHTML = `<div class="lc-msg-item"><strong>No favorites yet</strong><span>Star any stock or commodity to keep it right here.</span></div>`;
       return;
     }
-
-    cardBody.innerHTML = "";
-    if (panelName === "search") {
-      cardTitle.textContent = "Search";
-      const inp = document.createElement("input");
-      inp.type = "search";
-      inp.className = "gs-search-inp";
-      inp.placeholder = "Search stocks (RELIANCE, NVDA, GOLD)...";
-      const list = document.createElement("div");
-
-      const drawResults = (q) => {
-        list.innerHTML = "";
-        const stocks = (state.overview && Array.isArray(state.overview.stocks)) ? state.overview.stocks : [];
-        const cleanQ = String(q || "").trim().toLowerCase();
-        const hits = stocks
-          .filter((s) => !cleanQ || s.ticker.toLowerCase().includes(cleanQ) || s.company_name.toLowerCase().includes(cleanQ))
-          .slice(0, 5);
-        if (!hits.length) {
-          const p = document.createElement("p");
-          p.className = "gs-card-copy";
-          p.textContent = "No matching stocks found.";
-          list.appendChild(p);
-          return;
+    const stocks = (state.overview && Array.isArray(state.overview.stocks)) ? state.overview.stocks : [];
+    box.innerHTML = saved.slice(0, 6).map((tkr) => {
+      const s = stocks.find((x) => x.ticker === tkr);
+      const price = s ? `${curSym(s.currency)}${Number(s.close || 0).toFixed(2)}` : "Open";
+      return `<button type="button" class="lc-row lc-fav-jump" data-ticker="${escapeHtml(tkr)}"><span class="lc-row-label">${escapeHtml(tkr)}</span><span class="lc-row-right"><span class="lc-row-value">${escapeHtml(price)}</span><svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"></path></svg></span></button>`;
+    }).join("");
+    box.querySelectorAll(".lc-fav-jump").forEach((b) => {
+      b.addEventListener("click", () => {
+        const tkr = b.getAttribute("data-ticker");
+        modal.classList.add("hidden");
+        if (tkr) {
+          state.activeTicker = tkr;
+          switchTab("markets");
+          loadStockDetail(tkr);
         }
-        hits.forEach((s) => {
-          const row = document.createElement("button");
-          row.type = "button";
-          row.className = "gs-list-item";
-          row.innerHTML = `<span><strong>${escapeHtml(s.ticker)}</strong> <span style="opacity:.75">${escapeHtml(s.company_name.slice(0, 18))}</span></span><strong style="color:#EA580C">${curSym(s.currency)}${Number(s.close || 0).toFixed(2)}</strong>`;
-          row.addEventListener("click", () => {
-            state.activeTicker = s.ticker;
-            closeFloatingCard();
-            switchTab("markets");
-            loadStockDetail(s.ticker);
-          });
-          list.appendChild(row);
-        });
-      };
-
-      inp.addEventListener("input", () => drawResults(inp.value));
-      cardBody.appendChild(inp);
-      cardBody.appendChild(list);
-      drawResults("");
-      floatingCard.classList.remove("hidden");
-      inp.focus();
-      return;
-    }
-
-    if (panelName === "library") {
-      cardTitle.textContent = "Your library";
-      const pTop = document.createElement("p");
-      pTop.className = "gs-card-copy";
-      pTop.textContent = "Saved stocks & tracks live in this browser. Tap the star to save or remove items.";
-      cardBody.appendChild(pTop);
-
-      const savedTickers = Array.from(state.watchlistSet || []);
-      const savedTrackList = Array.from(favTracks);
-      if (!savedTickers.length && !savedTrackList.length) {
-        const emptyBox = document.createElement("div");
-        emptyBox.className = "gs-sub-box";
-        emptyBox.innerHTML = `<p class="gs-card-copy" style="margin:0;">Your library is empty yet. Open Search and tap a stock or star to add to your library.</p>`;
-        cardBody.appendChild(emptyBox);
-      } else {
-        savedTickers.slice(0, 4).forEach((tkr) => {
-          const row = document.createElement("button");
-          row.type = "button";
-          row.className = "gs-list-item";
-          row.innerHTML = `<span>★ <strong>${escapeHtml(tkr)}</strong></span><span style="color:#EA580C;font-weight:700;">Open →</span>`;
-          row.addEventListener("click", () => {
-            state.activeTicker = tkr;
-            closeFloatingCard();
-            switchTab("markets");
-            loadStockDetail(tkr);
-          });
-          cardBody.appendChild(row);
-        });
-        savedTrackList.forEach((tr) => {
-          const row = document.createElement("div");
-          row.className = "gs-list-item";
-          row.innerHTML = `<span>🎵 ${escapeHtml(tr)}</span><span style="color:#EA580C;">Saved</span>`;
-          cardBody.appendChild(row);
-        });
-      }
-
-      const cta = document.createElement("button");
-      cta.type = "button";
-      cta.className = "gs-cta-btn";
-      cta.textContent = "Find stocks";
-      cta.addEventListener("click", () => {
-        setActiveNav("search");
-        renderDetailCard("search");
       });
-      cardBody.appendChild(cta);
-      floatingCard.classList.remove("hidden");
-      return;
-    }
-
-    if (panelName === "premium") {
-      cardTitle.textContent = "Premium";
-      const box = document.createElement("div");
-      box.className = "gs-sub-box";
-      box.innerHTML = `
-        <div style="font-weight:800;font-size:0.86rem;color:#2D2118;margin-bottom:4px;">Premium Account</div>
-        <p class="gs-card-copy" style="margin:0;">Studio Plan for AI Stock Analysis — instant Gemini Voice AI, multi-market screener, and 6M strategy backtests.</p>
-      `;
-      cardBody.appendChild(box);
-
-      const note = document.createElement("p");
-      note.className = "gs-card-copy";
-      note.textContent = "Audio previews in this sidebar use built-in gentle Web Audio chords (zero external streaming).";
-      cardBody.appendChild(note);
-
-      const cta = document.createElement("button");
-      cta.type = "button";
-      cta.className = "gs-cta-btn";
-      cta.textContent = "Explore Studio Screener";
-      cta.addEventListener("click", () => {
-        closeFloatingCard();
-        switchTab("financials");
-        showToast("Studio Screener opened");
-      });
-      cardBody.appendChild(cta);
-      floatingCard.classList.remove("hidden");
-      return;
-    }
-
-    if (panelName === "notifications") {
-      cardTitle.textContent = "Notifications";
-      const sub = document.createElement("p");
-      sub.className = "gs-card-copy";
-      sub.textContent = "Sidebar & market preview alerts";
-      cardBody.appendChild(sub);
-
-      unreadNotifs.forEach((n) => {
-        const row = document.createElement("div");
-        row.className = `gs-notif-row${n.read || notificationsRead ? " read" : ""}`;
-        row.innerHTML = `<div style="font-weight:700;font-size:0.8rem;color:#2D2118;">${escapeHtml(n.title)}</div><div style="font-size:0.75rem;color:#573B26;margin-top:2px;">${escapeHtml(n.desc)}</div>`;
-        cardBody.appendChild(row);
-      });
-
-      const markBtn = document.createElement("button");
-      markBtn.type = "button";
-      markBtn.className = "gs-soft-btn";
-      markBtn.textContent = notificationsRead ? "All caught up ✓" : "Mark all as read";
-      markBtn.addEventListener("click", () => {
-        notificationsRead = true;
-        unreadNotifs = unreadNotifs.map((x) => ({ ...x, read: true }));
-        if (notifDot) notifDot.classList.add("hidden");
-        renderDetailCard("notifications");
-        showToast("Notifications marked as read");
-      });
-      cardBody.appendChild(markBtn);
-      floatingCard.classList.remove("hidden");
-      return;
-    }
-
-    if (panelName === "settings") {
-      cardTitle.textContent = "Settings";
-      const box = document.createElement("div");
-      box.className = "gs-sub-box";
-      box.innerHTML = `
-        <label style="display:flex;align-items:center;justify-content:space-between;font-size:0.8rem;font-weight:600;margin-bottom:8px;cursor:pointer;">
-          <span>Real-Time Price Alerts</span>
-          <input type="checkbox" id="gsQuickAlertChk" ${state.settings.realtime_alerts ? "checked" : ""} />
-        </label>
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:0.8rem;font-weight:600;">
-          <span>Currency</span>
-          <button type="button" id="gsQuickCurBtn" class="gs-soft-btn" style="width:auto;padding:4px 10px;">${state.settings.default_currency === "USD" ? "USD ($)" : "INR (₹)"}</button>
-        </div>
-      `;
-      cardBody.appendChild(box);
-
-      const alertChk = box.querySelector("#gsQuickAlertChk");
-      if (alertChk) {
-        alertChk.addEventListener("change", () => {
-          state.settings.realtime_alerts = alertChk.checked;
-          const mainToggle = document.getElementById("setAlertsToggle");
-          if (mainToggle) mainToggle.checked = alertChk.checked;
-          localStorage.setItem("aistock_settings", JSON.stringify(state.settings));
-          showToast(alertChk.checked ? "Real-Time Price Alerts enabled" : "Real-Time Price Alerts paused");
-        });
-      }
-
-      const curBtn = box.querySelector("#gsQuickCurBtn");
-      if (curBtn) {
-        curBtn.addEventListener("click", () => {
-          const next = state.settings.default_currency === "USD" ? "INR" : "USD";
-          state.settings.default_currency = next;
-          curBtn.textContent = next === "USD" ? "USD ($)" : "INR (₹)";
-          localStorage.setItem("aistock_settings", JSON.stringify(state.settings));
-          showToast(`Default currency set to ${curBtn.textContent}`);
-        });
-      }
-
-      const fullBtn = document.createElement("button");
-      fullBtn.type = "button";
-      fullBtn.className = "gs-cta-btn";
-      fullBtn.textContent = "Account & App Settings →";
-      fullBtn.addEventListener("click", () => {
-        closeFloatingCard();
-        const hp = document.getElementById("headerProfileBtn");
-        if (hp) hp.click();
-      });
-      cardBody.appendChild(fullBtn);
-      floatingCard.classList.remove("hidden");
-    }
+    });
   };
 
-  if (brandBtn) {
-    brandBtn.addEventListener("click", () => {
-      if (!pinned && hoverExpanded && dock.getAttribute("data-expanded") === "true") {
-        pinned = true;
-        hoverExpanded = false;
-        return;
-      }
-      const next = dock.getAttribute("data-expanded") !== "true";
-      pinned = next;
-      hoverExpanded = false;
-      setExpanded(next);
-      if (!next) closeFloatingCard();
-    });
-  }
+  const setLensIndex = (idx, animateStretch = true) => {
+    const clamped = Math.max(0, Math.min(3, idx));
+    activeIdx = clamped;
+    const key = tabs[clamped];
 
-  if (collapseBtn) {
-    collapseBtn.addEventListener("click", () => {
-      pinned = false;
-      hoverExpanded = false;
-      setExpanded(false);
-      closeFloatingCard();
+    tabBtns.forEach((b, i) => b.classList.toggle("active", i === clamped));
+    const panels = {
+      favorites: "lcPanelFavorites",
+      messages: "lcPanelMessages",
+      bag: "lcPanelBag",
+      profile: "lcPanelProfile"
+    };
+    Object.entries(panels).forEach(([k, id]) => {
+      const p = document.getElementById(id);
+      if (p) p.classList.toggle("active", k === key);
     });
-  }
 
-  if (window.matchMedia && window.matchMedia("(hover: hover)").matches) {
-    sidebar.addEventListener("mouseenter", () => {
-      if (dock.getAttribute("data-expanded") !== "true") {
-        hoverExpanded = true;
-        setExpanded(true);
-      }
-    });
-    dock.addEventListener("mouseleave", () => {
-      hoverExpanded = false;
-      if (!pinned && (!floatingCard || floatingCard.classList.contains("hidden"))) {
-        setExpanded(false);
-      }
-    });
-  }
+    if (animateStretch) {
+      lens.classList.add("stretching");
+      lens.style.transform = `translate3d(${clamped * 100}%, 0, 0) scale(1.22, 0.90)`;
+      clearTimeout(stretchTimer);
+      stretchTimer = setTimeout(() => {
+        lens.style.transform = `translate3d(${clamped * 100}%, 0, 0) scale(1, 1)`;
+        lens.classList.remove("stretching");
+      }, 170);
+    } else {
+      lens.style.transform = `translate3d(${clamped * 100}%, 0, 0) scale(1, 1)`;
+    }
 
-  if (cardClose) {
-    cardClose.addEventListener("click", () => closeFloatingCard());
-  }
+    if (key === "favorites") renderFavorites();
+  };
 
-  dock.querySelectorAll(".gs-item").forEach((btn) => {
+  tabBtns.forEach((btn, idx) => {
     btn.addEventListener("click", () => {
-      const panel = btn.getAttribute("data-gs-panel") || "home";
-      setActiveNav(panel);
-      hoverExpanded = false;
-      if (panel === "home") {
-        pinned = true;
-        setExpanded(true);
-        closeFloatingCard();
-        switchTab("markets");
-      } else {
-        const isNarrowMobile = window.innerWidth <= 640;
-        pinned = !isNarrowMobile;
-        setExpanded(!isNarrowMobile);
-        renderDetailCard(panel);
-      }
+      if (!isDragging) setLensIndex(idx, true);
     });
   });
 
-  // Compact Mini Audio Player
-  const trackEl = document.getElementById("gsTrackTitle");
-  const seekBar = document.getElementById("gsSeekBar");
-  const seekFill = document.getElementById("gsSeekFill");
-  const seekKnob = document.getElementById("gsSeekKnob");
-  const playBtn = document.getElementById("gsPlayPauseBtn");
-  const prevBtn = document.getElementById("gsPrevTrackBtn");
-  const nextBtn = document.getElementById("gsNextTrackBtn");
-  const favBtn = document.getElementById("gsFavBtn");
-  const avatarBtn = document.getElementById("gsUserAvatarBtn");
+  // Interactive Liquid Crystal Lens Drag-Scrubbing Physics (only capture once dragging starts so taps/clicks fire normally!)
+  let pointerDown = false;
+  let pointerId = null;
+  let dragStartX = 0;
+  let lastX = 0;
+  let moved = false;
 
-  const syncSeekUI = () => {
-    const clamped = Math.max(0, Math.min(100, trackPct));
-    if (seekFill) seekFill.style.width = `${clamped}%`;
-    if (seekKnob) seekKnob.style.left = `${clamped}%`;
-    if (seekBar) seekBar.setAttribute("aria-valuenow", String(Math.round(clamped)));
-  };
+  tabBar.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    pointerDown = true;
+    pointerId = e.pointerId;
+    isDragging = false;
+    moved = false;
+    dragStartX = e.clientX;
+    lastX = e.clientX;
+  });
 
-  const stopAudioTone = () => {
-    clearInterval(seekTimer);
-    seekTimer = null;
-    if (oscNode) {
-      try { oscNode.stop(); } catch {}
-      oscNode = null;
+  tabBar.addEventListener("pointermove", (e) => {
+    if (!pointerDown || e.pointerId !== pointerId) return;
+    const dx = Math.abs(e.clientX - dragStartX);
+    if (!moved && dx > 6) {
+      isDragging = true;
+      moved = true;
+      try { tabBar.setPointerCapture(e.pointerId); } catch {}
+      lens.classList.add("dragging", "stretching");
     }
-  };
+    if (!isDragging) return;
+    const rect = tabBar.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 12);
+    const slotW = innerW / 4;
+    const relX = Math.max(0, Math.min(innerW - slotW, (e.clientX - rect.left - 6) - slotW / 2));
+    const pct = (relX / slotW) * 100;
+    const vel = Math.min(0.28, Math.abs(e.clientX - lastX) * 0.018);
+    lastX = e.clientX;
+    lens.style.transform = `translate3d(${pct.toFixed(1)}%, 0, 0) scale(${(1.08 + vel).toFixed(2)}, ${(0.94 - vel * 0.25).toFixed(2)})`;
+  });
 
-  const startAudioTone = () => {
-    stopAudioTone();
+  const endDrag = (e) => {
+    if (!pointerDown || (pointerId !== null && e.pointerId !== pointerId)) return;
+    pointerDown = false;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) {
-        if (!audioCtx) audioCtx = new Ctx();
-        if (audioCtx.state === "suspended") audioCtx.resume();
-        oscNode = audioCtx.createOscillator();
-        gainNode = audioCtx.createGain();
-        oscNode.type = "sine";
-        oscNode.frequency.value = tracks[trackIdx].freq;
-        gainNode.gain.value = 0.015;
-        oscNode.connect(gainNode);
-        gainNode.connect(audioCtx.destination);
-        oscNode.start();
-      }
-    } catch {
-      // Safe silent timer fallback when audio is blocked
+      if (tabBar.hasPointerCapture(e.pointerId)) tabBar.releasePointerCapture(e.pointerId);
+    } catch {}
+    pointerId = null;
+    if (!moved) {
+      isDragging = false;
+      return;
     }
-    seekTimer = setInterval(() => {
-      trackPct = trackPct >= 100 ? 0 : trackPct + 1.2;
-      syncSeekUI();
-    }, 350);
+    const rect = tabBar.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 12);
+    const rel = Math.max(0, Math.min(innerW - 1, e.clientX - rect.left - 6));
+    const snapped = Math.floor((rel / innerW) * 4);
+    lens.classList.remove("dragging");
+    setLensIndex(snapped, true);
+    setTimeout(() => { isDragging = false; }, 50);
+  };
+  tabBar.addEventListener("pointerup", endDrag);
+  tabBar.addEventListener("pointercancel", endDrag);
+
+  window.__openLcProfileModal = () => {
+    syncData();
+    setLensIndex(3, false);
+    const addrEd = document.getElementById("lcAddressEditor");
+    if (addrEd) addrEd.classList.add("hidden");
+    modal.classList.remove("hidden");
   };
 
-  const syncPlayerUI = () => {
-    if (trackEl) trackEl.textContent = tracks[trackIdx].title;
-    if (playBtn) {
-      const pIco = playBtn.querySelector(".gs-ico-play");
-      const sIco = playBtn.querySelector(".gs-ico-pause");
-      if (pIco) pIco.classList.toggle("hidden", isPlaying);
-      if (sIco) sIco.classList.toggle("hidden", !isPlaying);
-    }
-    if (favBtn) {
-      const saved = favTracks.has(tracks[trackIdx].title);
-      favBtn.classList.toggle("active", saved);
-      favBtn.setAttribute("aria-pressed", saved ? "true" : "false");
-    }
-    syncSeekUI();
-  };
-
-  if (playBtn) {
-    playBtn.addEventListener("click", () => {
-      isPlaying = !isPlaying;
-      if (isPlaying) startAudioTone();
-      else stopAudioTone();
-      syncPlayerUI();
-    });
-  }
-
-  const cycleTrack = (delta) => {
-    trackIdx = (trackIdx + delta + tracks.length) % tracks.length;
-    trackPct = 0;
-    if (isPlaying) startAudioTone();
-    syncPlayerUI();
-  };
-  if (prevBtn) prevBtn.addEventListener("click", () => cycleTrack(-1));
-  if (nextBtn) nextBtn.addEventListener("click", () => cycleTrack(1));
-
-  if (seekBar) {
-    seekBar.addEventListener("click", (e) => {
-      const rect = seekBar.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      trackPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-      syncSeekUI();
-    });
-  }
-
-  if (favBtn) {
-    favBtn.addEventListener("click", () => {
-      const title = tracks[trackIdx].title;
-      if (favTracks.has(title)) favTracks.delete(title);
-      else favTracks.add(title);
-      syncPlayerUI();
-      if (activePanel === "library" && floatingCard && !floatingCard.classList.contains("hidden")) {
-        renderDetailCard("library");
-      }
-      showToast(favTracks.has(title) ? `Saved "${title}" to Library` : `Removed "${title}" from Library`);
-    });
-  }
-
-  if (avatarBtn) {
-    avatarBtn.addEventListener("click", () => {
-      closeFloatingCard();
-      const hp = document.getElementById("headerProfileBtn");
-      if (hp) hp.click();
-    });
-  }
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && floatingCard && !floatingCard.classList.contains("hidden")) {
-      closeFloatingCard();
-    }
+  if (closeBtn) closeBtn.addEventListener("click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
   });
 
-  syncPlayerUI();
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const next = modal.getAttribute("data-lc-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+    });
+  }
+
+  const openAcct = (tab) => {
+    modal.classList.add("hidden");
+    if (typeof window.__openAccountSettingsTab === "function") {
+      window.__openAccountSettingsTab(tab);
+    }
+  };
+
+  const avEdit = document.getElementById("lcAvatarEditBtn");
+  const rowEmail = document.getElementById("lcRowEmail");
+  const rowPhone = document.getElementById("lcRowPhone");
+  const rowPass = document.getElementById("lcRowPassword");
+  const rowHelp = document.getElementById("lcRowHelp");
+  const rowLogout = document.getElementById("lcRowLogout");
+  const rowAddr = document.getElementById("lcRowAddress");
+  const addrEd = document.getElementById("lcAddressEditor");
+  const addrInp = document.getElementById("lcAddressInput");
+  const addrCancel = document.getElementById("lcAddressCancelBtn");
+  const addrSave = document.getElementById("lcAddressSaveBtn");
+  const openVoice = document.getElementById("lcOpenAiVoiceBtn");
+  const openPf = document.getElementById("lcOpenPortfolioBtn");
+
+  if (avEdit) avEdit.addEventListener("click", () => openAcct("profile"));
+  if (rowEmail) rowEmail.addEventListener("click", () => openAcct("profile"));
+  if (rowPhone) rowPhone.addEventListener("click", () => openAcct("profile"));
+  if (rowPass) rowPass.addEventListener("click", () => openAcct("settings"));
+  if (rowHelp) rowHelp.addEventListener("click", () => openAcct("bug"));
+  if (rowLogout) rowLogout.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    performLogout();
+  });
+
+  if (rowAddr && addrEd && addrInp) {
+    rowAddr.addEventListener("click", () => {
+      addrInp.value = localStorage.getItem("aistock_user_address") || "";
+      addrEd.classList.toggle("hidden");
+      if (!addrEd.classList.contains("hidden")) addrInp.focus();
+    });
+  }
+  if (addrCancel && addrEd) addrCancel.addEventListener("click", () => addrEd.classList.add("hidden"));
+  if (addrSave && addrEd && addrInp) {
+    addrSave.addEventListener("click", () => {
+      const val = addrInp.value.trim();
+      localStorage.setItem("aistock_user_address", val);
+      const ad = document.getElementById("lcValAddress");
+      if (ad) ad.textContent = val || "Add address";
+      addrEd.classList.add("hidden");
+      showToast("Address updated");
+    });
+  }
+
+  if (openVoice) openVoice.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    switchTab("assistant");
+  });
+  if (openPf) openPf.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    switchTab("portfolio");
+  });
+
+  setLensIndex(3, false);
 }
 
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
-initGlassSidebar();
+initLiquidGlassBottomBar();
+initLiquidCrystalProfile();
 checkAuthAndBoot();

@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=35" />
+  <link rel="stylesheet" href="/styles.css?v=37" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -1054,6 +1054,194 @@
     </nav>
   </div>
 
+  <!-- iOS 26 LIQUID CRYSTAL / LIQUID GLASS MOBILE USER PROFILE SCREEN -->
+  <div id="lcProfileModal" class="lc-profile-backdrop hidden" data-lc-theme="light" role="dialog" aria-modal="true" aria-labelledby="lcUserName">
+    <div class="lc-device-shell">
+      <div class="lc-ambient-bg" aria-hidden="true"></div>
+
+      <!-- Top Utility Bar (Light/Dark Crystal Toggle + Close) -->
+      <div class="lc-top-controls">
+        <button type="button" class="lc-ctrl-pill" id="lcThemeToggle" aria-label="Toggle Light or Dark Crystal Theme" title="Toggle Light / Dark Glass">
+          <span class="lc-theme-ico" id="lcThemeIcon">🌙</span>
+          <span id="lcThemeLabel">Dark</span>
+        </button>
+        <button type="button" class="lc-ctrl-circle" id="lcCloseBtn" aria-label="Close Profile">✕</button>
+      </div>
+
+      <!-- Scrollable Screen Content -->
+      <div class="lc-scroll-area">
+        <!-- TAB 4: PROFILE (Default Active — Matches Uploaded Video Layout) -->
+        <section id="lcPanelProfile" class="lc-tab-panel active">
+          <div class="lc-hero-header">
+            <div class="lc-avatar-wrap">
+              <div class="lc-avatar-circle" id="lcAvatarBadge">--</div>
+              <button type="button" class="lc-avatar-plus" id="lcAvatarEditBtn" aria-label="Edit Profile & Avatar" title="Edit Profile">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+                  <path d="M12 5v14M5 12h14"></path>
+                </svg>
+              </button>
+            </div>
+            <h2 class="lc-user-name" id="lcUserName">Trader</h2>
+            <p class="lc-user-role" id="lcUserRole">Investor · AI Stock Analysis</p>
+          </div>
+
+          <!-- Grouped Card 1: Account Info -->
+          <div class="lc-glass-group" role="group" aria-label="Account Information">
+            <button type="button" class="lc-row" id="lcRowEmail">
+              <span class="lc-row-label">Email</span>
+              <span class="lc-row-right">
+                <span class="lc-row-value" id="lcValEmail">--</span>
+                <svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+              </span>
+            </button>
+
+            <button type="button" class="lc-row" id="lcRowPhone">
+              <span class="lc-row-label">Phone number</span>
+              <span class="lc-row-right">
+                <span class="lc-row-value" id="lcValPhone">Add phone</span>
+                <svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+              </span>
+            </button>
+
+            <button type="button" class="lc-row" id="lcRowAddress">
+              <span class="lc-row-label">Address</span>
+              <span class="lc-row-right">
+                <span class="lc-row-value" id="lcValAddress">Add address</span>
+                <svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+              </span>
+            </button>
+          </div>
+
+          <!-- Inline Address Edit Sheet (Hidden until Address tapped) -->
+          <div id="lcAddressEditor" class="lc-glass-group lc-inline-editor hidden">
+            <input type="text" id="lcAddressInput" class="lc-inline-inp" placeholder="City, Country (e.g. Chennai, India)" />
+            <div class="lc-inline-actions">
+              <button type="button" class="lc-mini-btn" id="lcAddressCancelBtn">Cancel</button>
+              <button type="button" class="lc-mini-btn primary" id="lcAddressSaveBtn">Save</button>
+            </div>
+          </div>
+
+          <!-- Grouped Card 2: Security & Actions -->
+          <div class="lc-glass-group" role="group" aria-label="Security and Actions">
+            <button type="button" class="lc-row" id="lcRowPassword">
+              <span class="lc-row-label">Change password</span>
+              <span class="lc-row-right">
+                <svg class="lc-row-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="11" width="16" height="10" rx="3"></rect>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                </svg>
+              </span>
+            </button>
+
+            <button type="button" class="lc-row" id="lcRowHelp">
+              <span class="lc-row-label">Help</span>
+              <span class="lc-row-right">
+                <svg class="lc-row-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  <path d="M12 7v4"></path>
+                  <circle cx="12" cy="13.8" r="0.6" fill="currentColor"></circle>
+                </svg>
+              </span>
+            </button>
+
+            <button type="button" class="lc-row lc-row-destructive" id="lcRowLogout">
+              <span class="lc-row-label">Log out</span>
+              <span class="lc-row-right">
+                <svg class="lc-row-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                  <polyline points="16 17 21 12 16 7"></polyline>
+                  <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- TAB 1: FAVORITES / HEART -->
+        <section id="lcPanelFavorites" class="lc-tab-panel">
+          <div class="lc-sub-head">
+            <h2>Favorites</h2>
+            <p>Saved watchlist stocks &amp; metals</p>
+          </div>
+          <div class="lc-glass-group lc-dyn-list" id="lcFavList"></div>
+        </section>
+
+        <!-- TAB 2: MESSAGES -->
+        <section id="lcPanelMessages" class="lc-tab-panel">
+          <div class="lc-sub-head">
+            <h2>Messages</h2>
+            <p>AI market digests &amp; quick voice assistant</p>
+          </div>
+          <div class="lc-glass-group">
+            <div class="lc-msg-item">
+              <strong>AI Market Pulse</strong>
+              <span>162 NSE, US 100 &amp; Metal tickers synced cleanly.</span>
+            </div>
+            <button type="button" class="lc-row" id="lcOpenAiVoiceBtn">
+              <span class="lc-row-label" style="color:var(--lc-accent);">Open Gemini Voice Assistant</span>
+              <span class="lc-row-right">
+                <svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"></path></svg>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- TAB 3: CART / BAG (Portfolio Summary) -->
+        <section id="lcPanelBag" class="lc-tab-panel">
+          <div class="lc-sub-head">
+            <h2>Portfolio Bag</h2>
+            <p>Quick holdings &amp; strategy access</p>
+          </div>
+          <div class="lc-glass-group">
+            <div class="lc-msg-item">
+              <strong>Track Positions</strong>
+              <span>Review your live P&amp;L, allocations &amp; smart alerts inside Portfolio.</span>
+            </div>
+            <button type="button" class="lc-row" id="lcOpenPortfolioBtn">
+              <span class="lc-row-label" style="color:var(--lc-accent);">Go to Portfolio</span>
+              <span class="lc-row-right">
+                <svg class="lc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"></path></svg>
+              </span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Bottom 4-Icon Floating Glass Navigation Bar with Interactive Liquid Crystal Lens -->
+      <nav class="lc-tab-bar" id="lcTabBar" aria-label="Profile Navigation">
+        <div class="lc-tab-lens" id="lcTabLens" aria-hidden="true"></div>
+
+        <button type="button" class="lc-tab-btn" data-lc-tab="favorites" aria-label="Favorites">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="lc-tab-btn" data-lc-tab="messages" aria-label="Messages">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            <path d="M8 9h8M8 13h5"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="lc-tab-btn" data-lc-tab="bag" aria-label="Cart or Portfolio Bag">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2L3 7v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V7l-3-5H6z"></path>
+            <path d="M3 7h18"></path>
+            <path d="M16 11a4 4 0 0 1-8 0"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="lc-tab-btn active" data-lc-tab="profile" aria-label="Profile">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="4"></circle>
+            <path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </div>
+
   <!-- DEDICATED USER ACCOUNT & SETTINGS DRAWER MODAL (Celestial Dark Glassmorphic) -->
   <div id="accountModal" class="modal-backdrop celestial-modal-backdrop hidden">
     <div class="account-shell" role="dialog" aria-modal="true" aria-labelledby="acctHeaderName">
@@ -1269,7 +1457,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=35"></script>
-  <script src="/app.js?v=35"></script>
+  <script src="/otp-service.js?v=37"></script>
+  <script src="/app.js?v=37"></script>
 </body>
 </html>
