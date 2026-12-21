@@ -238,6 +238,13 @@ function syncUserProfileUI() {
   if (hHandle) hHandle.textContent = handle;
   if (hPhone) hPhone.textContent = phoneLabel;
 
+  const gsInit = document.getElementById("gsAvatarInitials");
+  const gsName = document.getElementById("gsAvatarName");
+  const gsSub = document.getElementById("gsAvatarSub");
+  if (gsInit) gsInit.textContent = initials;
+  if (gsName) gsName.textContent = fullName || u.phone || u.email || "Trader";
+  if (gsSub) gsSub.textContent = handle || "Profile & Plan";
+
   if (inpName) inpName.value = fullName;
   if (inpUser) inpUser.value = rawUname;
   if (dispPhone) dispPhone.textContent = u.phone ? `${u.phone} ✓ Verified` : "Not linked yet";
@@ -3605,7 +3612,461 @@ function bindAccountEvents() {
   });
 }
 
+function initGlassSidebar() {
+  const dock = document.getElementById("glassSidebarDock");
+  const sidebar = document.getElementById("glassSidebar");
+  const brandBtn = document.getElementById("gsBrandToggleBtn");
+  const collapseBtn = document.getElementById("gsCollapseBtn");
+  const floatingCard = document.getElementById("gsFloatingCard");
+  const cardTitle = document.getElementById("gsCardTitle");
+  const cardBody = document.getElementById("gsCardBody");
+  const cardClose = document.getElementById("gsCardCloseBtn");
+  const notifDot = document.getElementById("gsNotifDot");
+  if (!dock || !sidebar) return;
+
+  let pinned = false;
+  let hoverExpanded = false;
+  let activePanel = "home";
+  let notificationsRead = false;
+  let unreadNotifs = [
+    { title: "Welcome to your Glass Sidebar!", desc: "Try collapsing the menu, searching stocks, and using the preview audio player.", read: false },
+    { title: "Multi-Market Sync Active", desc: "162 NSE, US 100 & Commodity assets updated cleanly.", read: false }
+  ];
+
+  const tracks = [
+    { title: "Morning Brew · Lo-fi Cafe", freq: 220 },
+    { title: "Golden Market · Lo-fi", freq: 246.94 },
+    { title: "Evening Bell · Ambient", freq: 196 }
+  ];
+  let trackIdx = 0;
+  let isPlaying = false;
+  let trackPct = 28;
+  let favTracks = new Set();
+  let audioCtx = null;
+  let oscNode = null;
+  let gainNode = null;
+  let seekTimer = null;
+
+  const setExpanded = (val, keepPin = false) => {
+    dock.setAttribute("data-expanded", val ? "true" : "false");
+    if (brandBtn) brandBtn.setAttribute("aria-expanded", val ? "true" : "false");
+    if (!val && keepPin) pinned = false;
+  };
+
+  const closeFloatingCard = () => {
+    if (floatingCard) floatingCard.classList.add("hidden");
+  };
+
+  const setActiveNav = (panelName) => {
+    activePanel = panelName;
+    dock.querySelectorAll(".gs-item").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-gs-panel") === panelName);
+    });
+  };
+
+  const renderDetailCard = (panelName) => {
+    if (!floatingCard || !cardTitle || !cardBody) return;
+    if (panelName === "home") {
+      closeFloatingCard();
+      return;
+    }
+
+    cardBody.innerHTML = "";
+    if (panelName === "search") {
+      cardTitle.textContent = "Search";
+      const inp = document.createElement("input");
+      inp.type = "search";
+      inp.className = "gs-search-inp";
+      inp.placeholder = "Search stocks (RELIANCE, NVDA, GOLD)...";
+      const list = document.createElement("div");
+
+      const drawResults = (q) => {
+        list.innerHTML = "";
+        const stocks = (state.overview && Array.isArray(state.overview.stocks)) ? state.overview.stocks : [];
+        const cleanQ = String(q || "").trim().toLowerCase();
+        const hits = stocks
+          .filter((s) => !cleanQ || s.ticker.toLowerCase().includes(cleanQ) || s.company_name.toLowerCase().includes(cleanQ))
+          .slice(0, 5);
+        if (!hits.length) {
+          const p = document.createElement("p");
+          p.className = "gs-card-copy";
+          p.textContent = "No matching stocks found.";
+          list.appendChild(p);
+          return;
+        }
+        hits.forEach((s) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "gs-list-item";
+          row.innerHTML = `<span><strong>${escapeHtml(s.ticker)}</strong> <span style="opacity:.75">${escapeHtml(s.company_name.slice(0, 18))}</span></span><strong style="color:#EA580C">${curSym(s.currency)}${Number(s.close || 0).toFixed(2)}</strong>`;
+          row.addEventListener("click", () => {
+            state.activeTicker = s.ticker;
+            closeFloatingCard();
+            switchTab("markets");
+            loadStockDetail(s.ticker);
+          });
+          list.appendChild(row);
+        });
+      };
+
+      inp.addEventListener("input", () => drawResults(inp.value));
+      cardBody.appendChild(inp);
+      cardBody.appendChild(list);
+      drawResults("");
+      floatingCard.classList.remove("hidden");
+      inp.focus();
+      return;
+    }
+
+    if (panelName === "library") {
+      cardTitle.textContent = "Your library";
+      const pTop = document.createElement("p");
+      pTop.className = "gs-card-copy";
+      pTop.textContent = "Saved stocks & tracks live in this browser. Tap the star to save or remove items.";
+      cardBody.appendChild(pTop);
+
+      const savedTickers = Array.from(state.watchlistSet || []);
+      const savedTrackList = Array.from(favTracks);
+      if (!savedTickers.length && !savedTrackList.length) {
+        const emptyBox = document.createElement("div");
+        emptyBox.className = "gs-sub-box";
+        emptyBox.innerHTML = `<p class="gs-card-copy" style="margin:0;">Your library is empty yet. Open Search and tap a stock or star to add to your library.</p>`;
+        cardBody.appendChild(emptyBox);
+      } else {
+        savedTickers.slice(0, 4).forEach((tkr) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "gs-list-item";
+          row.innerHTML = `<span>★ <strong>${escapeHtml(tkr)}</strong></span><span style="color:#EA580C;font-weight:700;">Open →</span>`;
+          row.addEventListener("click", () => {
+            state.activeTicker = tkr;
+            closeFloatingCard();
+            switchTab("markets");
+            loadStockDetail(tkr);
+          });
+          cardBody.appendChild(row);
+        });
+        savedTrackList.forEach((tr) => {
+          const row = document.createElement("div");
+          row.className = "gs-list-item";
+          row.innerHTML = `<span>🎵 ${escapeHtml(tr)}</span><span style="color:#EA580C;">Saved</span>`;
+          cardBody.appendChild(row);
+        });
+      }
+
+      const cta = document.createElement("button");
+      cta.type = "button";
+      cta.className = "gs-cta-btn";
+      cta.textContent = "Find stocks";
+      cta.addEventListener("click", () => {
+        setActiveNav("search");
+        renderDetailCard("search");
+      });
+      cardBody.appendChild(cta);
+      floatingCard.classList.remove("hidden");
+      return;
+    }
+
+    if (panelName === "premium") {
+      cardTitle.textContent = "Premium";
+      const box = document.createElement("div");
+      box.className = "gs-sub-box";
+      box.innerHTML = `
+        <div style="font-weight:800;font-size:0.86rem;color:#2D2118;margin-bottom:4px;">Premium Account</div>
+        <p class="gs-card-copy" style="margin:0;">Studio Plan for AI Stock Analysis — instant Gemini Voice AI, multi-market screener, and 6M strategy backtests.</p>
+      `;
+      cardBody.appendChild(box);
+
+      const note = document.createElement("p");
+      note.className = "gs-card-copy";
+      note.textContent = "Audio previews in this sidebar use built-in gentle Web Audio chords (zero external streaming).";
+      cardBody.appendChild(note);
+
+      const cta = document.createElement("button");
+      cta.type = "button";
+      cta.className = "gs-cta-btn";
+      cta.textContent = "Explore Studio Screener";
+      cta.addEventListener("click", () => {
+        closeFloatingCard();
+        switchTab("financials");
+        showToast("Studio Screener opened");
+      });
+      cardBody.appendChild(cta);
+      floatingCard.classList.remove("hidden");
+      return;
+    }
+
+    if (panelName === "notifications") {
+      cardTitle.textContent = "Notifications";
+      const sub = document.createElement("p");
+      sub.className = "gs-card-copy";
+      sub.textContent = "Sidebar & market preview alerts";
+      cardBody.appendChild(sub);
+
+      unreadNotifs.forEach((n) => {
+        const row = document.createElement("div");
+        row.className = `gs-notif-row${n.read || notificationsRead ? " read" : ""}`;
+        row.innerHTML = `<div style="font-weight:700;font-size:0.8rem;color:#2D2118;">${escapeHtml(n.title)}</div><div style="font-size:0.75rem;color:#573B26;margin-top:2px;">${escapeHtml(n.desc)}</div>`;
+        cardBody.appendChild(row);
+      });
+
+      const markBtn = document.createElement("button");
+      markBtn.type = "button";
+      markBtn.className = "gs-soft-btn";
+      markBtn.textContent = notificationsRead ? "All caught up ✓" : "Mark all as read";
+      markBtn.addEventListener("click", () => {
+        notificationsRead = true;
+        unreadNotifs = unreadNotifs.map((x) => ({ ...x, read: true }));
+        if (notifDot) notifDot.classList.add("hidden");
+        renderDetailCard("notifications");
+        showToast("Notifications marked as read");
+      });
+      cardBody.appendChild(markBtn);
+      floatingCard.classList.remove("hidden");
+      return;
+    }
+
+    if (panelName === "settings") {
+      cardTitle.textContent = "Settings";
+      const box = document.createElement("div");
+      box.className = "gs-sub-box";
+      box.innerHTML = `
+        <label style="display:flex;align-items:center;justify-content:space-between;font-size:0.8rem;font-weight:600;margin-bottom:8px;cursor:pointer;">
+          <span>Real-Time Price Alerts</span>
+          <input type="checkbox" id="gsQuickAlertChk" ${state.settings.realtime_alerts ? "checked" : ""} />
+        </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:0.8rem;font-weight:600;">
+          <span>Currency</span>
+          <button type="button" id="gsQuickCurBtn" class="gs-soft-btn" style="width:auto;padding:4px 10px;">${state.settings.default_currency === "USD" ? "USD ($)" : "INR (₹)"}</button>
+        </div>
+      `;
+      cardBody.appendChild(box);
+
+      const alertChk = box.querySelector("#gsQuickAlertChk");
+      if (alertChk) {
+        alertChk.addEventListener("change", () => {
+          state.settings.realtime_alerts = alertChk.checked;
+          const mainToggle = document.getElementById("setAlertsToggle");
+          if (mainToggle) mainToggle.checked = alertChk.checked;
+          localStorage.setItem("aistock_settings", JSON.stringify(state.settings));
+          showToast(alertChk.checked ? "Real-Time Price Alerts enabled" : "Real-Time Price Alerts paused");
+        });
+      }
+
+      const curBtn = box.querySelector("#gsQuickCurBtn");
+      if (curBtn) {
+        curBtn.addEventListener("click", () => {
+          const next = state.settings.default_currency === "USD" ? "INR" : "USD";
+          state.settings.default_currency = next;
+          curBtn.textContent = next === "USD" ? "USD ($)" : "INR (₹)";
+          localStorage.setItem("aistock_settings", JSON.stringify(state.settings));
+          showToast(`Default currency set to ${curBtn.textContent}`);
+        });
+      }
+
+      const fullBtn = document.createElement("button");
+      fullBtn.type = "button";
+      fullBtn.className = "gs-cta-btn";
+      fullBtn.textContent = "Account & App Settings →";
+      fullBtn.addEventListener("click", () => {
+        closeFloatingCard();
+        const hp = document.getElementById("headerProfileBtn");
+        if (hp) hp.click();
+      });
+      cardBody.appendChild(fullBtn);
+      floatingCard.classList.remove("hidden");
+    }
+  };
+
+  if (brandBtn) {
+    brandBtn.addEventListener("click", () => {
+      if (!pinned && hoverExpanded && dock.getAttribute("data-expanded") === "true") {
+        pinned = true;
+        hoverExpanded = false;
+        return;
+      }
+      const next = dock.getAttribute("data-expanded") !== "true";
+      pinned = next;
+      hoverExpanded = false;
+      setExpanded(next);
+      if (!next) closeFloatingCard();
+    });
+  }
+
+  if (collapseBtn) {
+    collapseBtn.addEventListener("click", () => {
+      pinned = false;
+      hoverExpanded = false;
+      setExpanded(false);
+      closeFloatingCard();
+    });
+  }
+
+  if (window.matchMedia && window.matchMedia("(hover: hover)").matches) {
+    sidebar.addEventListener("mouseenter", () => {
+      if (dock.getAttribute("data-expanded") !== "true") {
+        hoverExpanded = true;
+        setExpanded(true);
+      }
+    });
+    dock.addEventListener("mouseleave", () => {
+      hoverExpanded = false;
+      if (!pinned && (!floatingCard || floatingCard.classList.contains("hidden"))) {
+        setExpanded(false);
+      }
+    });
+  }
+
+  if (cardClose) {
+    cardClose.addEventListener("click", () => closeFloatingCard());
+  }
+
+  dock.querySelectorAll(".gs-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const panel = btn.getAttribute("data-gs-panel") || "home";
+      setActiveNav(panel);
+      hoverExpanded = false;
+      if (panel === "home") {
+        pinned = true;
+        setExpanded(true);
+        closeFloatingCard();
+        switchTab("markets");
+      } else {
+        const isNarrowMobile = window.innerWidth <= 640;
+        pinned = !isNarrowMobile;
+        setExpanded(!isNarrowMobile);
+        renderDetailCard(panel);
+      }
+    });
+  });
+
+  // Compact Mini Audio Player
+  const trackEl = document.getElementById("gsTrackTitle");
+  const seekBar = document.getElementById("gsSeekBar");
+  const seekFill = document.getElementById("gsSeekFill");
+  const seekKnob = document.getElementById("gsSeekKnob");
+  const playBtn = document.getElementById("gsPlayPauseBtn");
+  const prevBtn = document.getElementById("gsPrevTrackBtn");
+  const nextBtn = document.getElementById("gsNextTrackBtn");
+  const favBtn = document.getElementById("gsFavBtn");
+  const avatarBtn = document.getElementById("gsUserAvatarBtn");
+
+  const syncSeekUI = () => {
+    const clamped = Math.max(0, Math.min(100, trackPct));
+    if (seekFill) seekFill.style.width = `${clamped}%`;
+    if (seekKnob) seekKnob.style.left = `${clamped}%`;
+    if (seekBar) seekBar.setAttribute("aria-valuenow", String(Math.round(clamped)));
+  };
+
+  const stopAudioTone = () => {
+    clearInterval(seekTimer);
+    seekTimer = null;
+    if (oscNode) {
+      try { oscNode.stop(); } catch {}
+      oscNode = null;
+    }
+  };
+
+  const startAudioTone = () => {
+    stopAudioTone();
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) {
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        oscNode = audioCtx.createOscillator();
+        gainNode = audioCtx.createGain();
+        oscNode.type = "sine";
+        oscNode.frequency.value = tracks[trackIdx].freq;
+        gainNode.gain.value = 0.015;
+        oscNode.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        oscNode.start();
+      }
+    } catch {
+      // Safe silent timer fallback when audio is blocked
+    }
+    seekTimer = setInterval(() => {
+      trackPct = trackPct >= 100 ? 0 : trackPct + 1.2;
+      syncSeekUI();
+    }, 350);
+  };
+
+  const syncPlayerUI = () => {
+    if (trackEl) trackEl.textContent = tracks[trackIdx].title;
+    if (playBtn) {
+      const pIco = playBtn.querySelector(".gs-ico-play");
+      const sIco = playBtn.querySelector(".gs-ico-pause");
+      if (pIco) pIco.classList.toggle("hidden", isPlaying);
+      if (sIco) sIco.classList.toggle("hidden", !isPlaying);
+    }
+    if (favBtn) {
+      const saved = favTracks.has(tracks[trackIdx].title);
+      favBtn.classList.toggle("active", saved);
+      favBtn.setAttribute("aria-pressed", saved ? "true" : "false");
+    }
+    syncSeekUI();
+  };
+
+  if (playBtn) {
+    playBtn.addEventListener("click", () => {
+      isPlaying = !isPlaying;
+      if (isPlaying) startAudioTone();
+      else stopAudioTone();
+      syncPlayerUI();
+    });
+  }
+
+  const cycleTrack = (delta) => {
+    trackIdx = (trackIdx + delta + tracks.length) % tracks.length;
+    trackPct = 0;
+    if (isPlaying) startAudioTone();
+    syncPlayerUI();
+  };
+  if (prevBtn) prevBtn.addEventListener("click", () => cycleTrack(-1));
+  if (nextBtn) nextBtn.addEventListener("click", () => cycleTrack(1));
+
+  if (seekBar) {
+    seekBar.addEventListener("click", (e) => {
+      const rect = seekBar.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      trackPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+      syncSeekUI();
+    });
+  }
+
+  if (favBtn) {
+    favBtn.addEventListener("click", () => {
+      const title = tracks[trackIdx].title;
+      if (favTracks.has(title)) favTracks.delete(title);
+      else favTracks.add(title);
+      syncPlayerUI();
+      if (activePanel === "library" && floatingCard && !floatingCard.classList.contains("hidden")) {
+        renderDetailCard("library");
+      }
+      showToast(favTracks.has(title) ? `Saved "${title}" to Library` : `Removed "${title}" from Library`);
+    });
+  }
+
+  if (avatarBtn) {
+    avatarBtn.addEventListener("click", () => {
+      closeFloatingCard();
+      const hp = document.getElementById("headerProfileBtn");
+      if (hp) hp.click();
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && floatingCard && !floatingCard.classList.contains("hidden")) {
+      closeFloatingCard();
+    }
+  });
+
+  syncPlayerUI();
+}
+
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
+initGlassSidebar();
 checkAuthAndBoot();
