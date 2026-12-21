@@ -1258,26 +1258,139 @@ function bindAuthEvents() {
     if (sLbl) sLbl.textContent = loading ? "Signing in..." : "Continue with Google";
   };
 
+  const loadExternalScript = (src) =>
+    new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) {
+        resolve();
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(`Failed to load ${src}`));
+      document.head.appendChild(s);
+    });
+
+  const showGoogleError = (msg) => {
+    if (googleInlineErr) {
+      googleInlineErr.textContent = msg;
+      googleInlineErr.classList.remove("hidden");
+    }
+  };
+
+  const completeGoogleBackendLogin = async (endpoint, payload) => {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || !data.user) {
+      showGoogleError(data.error || "Google account verification failed.");
+      return;
+    }
+    const realUser = await fetchRealUserProfile({
+      phone: data.user.phone || "",
+      token: data.token || ""
+    });
+    let bootPromise = null;
+    await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
+      bootPromise = bootstrap();
+    });
+    if (bootPromise) await bootPromise;
+  };
+
+  const startRealGoogleOAuth = async () => {
+    if (googleInlineErr) googleInlineErr.classList.add("hidden");
+    if (loginErr) loginErr.classList.add("hidden");
+    setGoogleLoading(true);
+    try {
+      const cfgRes = await fetch("/api/auth/google/config");
+      const cfg = await cfgRes.json();
+
+      // Option 1: Official Google Identity Services OAuth 2.0 real account chooser popup
+      if (cfg && cfg.google_configured && cfg.client_id) {
+        await loadExternalScript("https://accounts.google.com/gsi/client");
+        if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+          throw new Error("Google Sign-In library failed to initialize.");
+        }
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: cfg.client_id,
+          scope: "openid email profile",
+          prompt: "select_account",
+          callback: async (tokenResp) => {
+            if (!tokenResp || tokenResp.error || !tokenResp.access_token) {
+              if (tokenResp && tokenResp.error !== "popup_closed_by_user") {
+                showGoogleError(`Google sign-in failed: ${tokenResp.error_description || tokenResp.error}`);
+              }
+              setGoogleLoading(false);
+              return;
+            }
+            try {
+              await completeGoogleBackendLogin("/api/auth/google/verify", {
+                access_token: tokenResp.access_token
+              });
+            } catch {
+              showGoogleError("Network error while verifying your Google account.");
+            } finally {
+              setGoogleLoading(false);
+            }
+          },
+          error_callback: () => {
+            showGoogleError("Google sign-in popup was closed or blocked.");
+            setGoogleLoading(false);
+          }
+        });
+        tokenClient.requestAccessToken();
+        return;
+      }
+
+      // Option 2: Real Firebase Google Sign-In popup when Firebase Web App keys are configured
+      if (cfg && cfg.firebase_configured && cfg.firebase_config) {
+        await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js");
+        await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js");
+        if (!window.firebase.apps.length) {
+          window.firebase.initializeApp(cfg.firebase_config);
+        }
+        const provider = new window.firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        const cred = await window.firebase.auth().signInWithPopup(provider);
+        const idToken = await cred.user.getIdToken();
+        await completeGoogleBackendLogin("/api/auth/firebase/google", { id_token: idToken });
+        setGoogleLoading(false);
+        return;
+      }
+
+      // Never fall back to fake manual Name+Email popup — inform user honestly
+      showGoogleError(
+        "Real Google Sign-In is not configured on this server yet. Add GOOGLE_CLIENT_ID (or FIREBASE_* keys) to .env and Render Environment."
+      );
+      setGoogleLoading(false);
+    } catch (err) {
+      showGoogleError((err && err.message) || "Unable to open Google Sign-In right now.");
+      setGoogleLoading(false);
+    }
+  };
+
   const openSocialModal = (provider) => {
+    if (provider === "google") {
+      startRealGoogleOAuth();
+      return;
+    }
     state.socialProvider = provider;
     const modal = document.getElementById("socialModal");
     const sErr = document.getElementById("socialError");
-    if (googleInlineErr) googleInlineErr.classList.add("hidden");
-    if (loginErr) loginErr.classList.add("hidden");
     if (sErr) sErr.classList.add("hidden");
     if (!modal) return;
-    document.getElementById("socialModalTitle").textContent =
-      provider === "google" ? "Continue with Google" : "Continue with Facebook";
-    document.getElementById("socialEmailInput").placeholder =
-      provider === "google" ? "yourname@gmail.com" : "facebook.email@example.com";
+    document.getElementById("socialModalTitle").textContent = "Continue with Facebook";
+    document.getElementById("socialEmailInput").placeholder = "facebook.email@example.com";
     modal.classList.remove("hidden");
-    const nameEl = document.getElementById("socialNameInput");
-    if (nameEl) nameEl.focus();
   };
 
   const gBtn = document.getElementById("googleSignBtn");
   const fBtn = document.getElementById("fbSignBtn");
-  if (gBtn) gBtn.addEventListener("click", () => openSocialModal("google"));
+  if (gBtn) gBtn.addEventListener("click", () => startRealGoogleOAuth());
   if (fBtn) fBtn.addEventListener("click", () => openSocialModal("facebook"));
   document.getElementById("socialCloseBtn").addEventListener("click", () => {
     document.getElementById("socialModal").classList.add("hidden");

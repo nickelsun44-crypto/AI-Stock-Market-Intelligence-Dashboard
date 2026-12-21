@@ -663,6 +663,100 @@ def _verify_firebase_phone_id_token(id_token: str) -> Dict[str, Any]:
         return {"error": f"Firebase token verification failed: {exc}"}
 
 
+def _google_oauth_config() -> Dict[str, Any]:
+    client_id = (os.getenv("GOOGLE_CLIENT_ID") or os.getenv("VITE_GOOGLE_CLIENT_ID") or "").strip()
+    fb_cfg = _firebase_web_config()
+    return {
+        "google_configured": bool(client_id),
+        "client_id": client_id,
+        "firebase_configured": bool(fb_cfg),
+        "firebase_config": fb_cfg if fb_cfg else None,
+    }
+
+
+def _verify_google_id_token(id_token: str, expected_client_id: str) -> Dict[str, Any]:
+    if not expected_client_id or not id_token:
+        return {"error": "Google OAuth token or GOOGLE_CLIENT_ID is missing."}
+    url = f"https://oauth2.googleapis.com/tokeninfo?{urlencode({'id_token': id_token})}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"error": f"Google ID token verification failed: {exc}"}
+    aud = str(data.get("aud", "")).strip()
+    iss = str(data.get("iss", "")).strip()
+    exp = int(data.get("exp") or 0)
+    email = str(data.get("email", "")).strip().lower()
+    email_verified = str(data.get("email_verified", "")).lower() == "true"
+    if aud != expected_client_id:
+        return {"error": "Google token audience mismatch."}
+    if iss not in ("accounts.google.com", "https://accounts.google.com"):
+        return {"error": "Invalid Google token issuer."}
+    if exp and exp < int(time.time()):
+        return {"error": "Google sign-in token expired."}
+    if not email or not email_verified:
+        return {"error": "Google account email is missing or not verified."}
+    full_name = str(data.get("name") or email.split("@")[0]).strip()
+    return {"ok": True, "email": email, "full_name": full_name, "google_sub": str(data.get("sub", ""))}
+
+
+def _verify_google_access_token(access_token: str, expected_client_id: str) -> Dict[str, Any]:
+    if not expected_client_id or not access_token:
+        return {"error": "Google OAuth access token or GOOGLE_CLIENT_ID is missing."}
+    # Verify token belongs to our GOOGLE_CLIENT_ID
+    ti_url = f"https://oauth2.googleapis.com/tokeninfo?{urlencode({'access_token': access_token})}"
+    try:
+        with urllib.request.urlopen(ti_url, timeout=10) as resp:
+            ti = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"error": f"Google access token validation failed: {exc}"}
+    aud = str(ti.get("aud") or ti.get("azp") or "").strip()
+    if aud != expected_client_id:
+        return {"error": "Google access token client mismatch."}
+    # Fetch real verified Google profile
+    req = urllib.request.Request(
+        "https://www.googleapis.com/oauth2/v3/userinfo",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            profile = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"error": f"Failed to read Google account profile: {exc}"}
+    email = str(profile.get("email", "")).strip().lower()
+    if not email or not profile.get("email_verified"):
+        return {"error": "Google account email is missing or not verified."}
+    full_name = str(profile.get("name") or email.split("@")[0]).strip()
+    return {"ok": True, "email": email, "full_name": full_name, "google_sub": str(profile.get("sub", ""))}
+
+
+def _verify_firebase_google_id_token(id_token: str) -> Dict[str, Any]:
+    api_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+    if not api_key or not id_token:
+        return {"error": "Firebase Google Auth is not configured on this server."}
+    payload = json.dumps({"idToken": id_token}).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={api_key}",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            users = data.get("users") or []
+            if not users or not users[0].get("email"):
+                return {"error": "Firebase Google token has no verified email."}
+            u = users[0]
+            if not u.get("emailVerified"):
+                return {"error": "Google email is not verified."}
+            email = str(u["email"]).strip().lower()
+            full_name = str(u.get("displayName") or email.split("@")[0]).strip()
+            return {"ok": True, "email": email, "full_name": full_name}
+    except Exception as exc:
+        return {"error": f"Firebase Google token verification failed: {exc}"}
+
+
 class MobilePWAHandler(BaseHTTPRequestHandler):
     server_version = "StockAIMobilePWA/3.0"
 
@@ -764,12 +858,17 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                     "authenticated": user is not None,
                     "user": user,
                     "oauth": {
-                        "google_configured": bool(os.getenv("GOOGLE_CLIENT_ID")),
+                        "google_configured": bool((os.getenv("GOOGLE_CLIENT_ID") or os.getenv("VITE_GOOGLE_CLIENT_ID") or "").strip()),
+                        "google_client_id": (os.getenv("GOOGLE_CLIENT_ID") or os.getenv("VITE_GOOGLE_CLIENT_ID") or "").strip(),
                         "facebook_configured": bool(os.getenv("FACEBOOK_APP_ID")),
                     },
                     "sms": _sms_provider_status(),
                 }
             )
+            return
+
+        if path == "/api/auth/google/config":
+            self._send_json(_google_oauth_config())
             return
 
         if path == "/api/auth/otp/config":
@@ -1077,8 +1176,62 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json(res)
             return
 
+        if parsed.path == "/api/auth/google/verify":
+            cfg = _google_oauth_config()
+            if not cfg["google_configured"]:
+                self._send_json(
+                    {
+                        "error": "Real Google OAuth is not configured on this server. Add GOOGLE_CLIENT_ID to .env and Render Environment.",
+                        "code": "GOOGLE_OAUTH_NOT_CONFIGURED",
+                    },
+                    status=HTTPStatus.SERVICE_UNAVAILABLE,
+                )
+                return
+            credential = str(body.get("credential", "")).strip()
+            access_token = str(body.get("access_token", "")).strip()
+            if credential:
+                ginfo = _verify_google_id_token(credential, cfg["client_id"])
+            elif access_token:
+                ginfo = _verify_google_access_token(access_token, cfg["client_id"])
+            else:
+                self._send_json({"error": "Missing Google OAuth credential or access token."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if "error" in ginfo:
+                self._send_json(ginfo, status=HTTPStatus.UNAUTHORIZED)
+                return
+            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"])
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, "provider": "google", **res}, set_cookie=cookie)
+            return
+
+        if parsed.path == "/api/auth/firebase/google":
+            id_token = str(body.get("id_token", "")).strip()
+            ginfo = _verify_firebase_google_id_token(id_token)
+            if "error" in ginfo:
+                self._send_json(ginfo, status=HTTPStatus.UNAUTHORIZED)
+                return
+            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"])
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
+            self._send_json({"authenticated": True, "provider": "google", **res}, set_cookie=cookie)
+            return
+
         if parsed.path == "/api/auth/social":
             provider = str(body.get("provider", "")).strip().lower()
+            if provider == "google":
+                self._send_json(
+                    {
+                        "error": "Manual Google email login is disabled. Use real Google OAuth sign-in.",
+                        "code": "USE_REAL_GOOGLE_OAUTH",
+                    },
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return
             email = str(body.get("email", "")).strip()
             full_name = str(body.get("full_name", "")).strip()
             res = PORTFOLIO_STORE.social_login(provider, email, full_name)
