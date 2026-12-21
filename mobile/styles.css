@@ -1872,29 +1872,6 @@ html, body {
   z-index: 1;
 }
 
-/* Full-Screen 4-Second Video Transition Overlay on Login / Signup */
-.video-transition-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: #000000;
-  opacity: 1;
-  transition: opacity 300ms ease;
-  overflow: hidden;
-}
-
-.video-transition-overlay.fade-out {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.transition-video {
-  width: 100vw;
-  height: 100vh;
-  object-fit: cover;
-  display: block;
-}
-
 /* Clean Semi-Transparent Frosted Glass Auth Card */
 .auth-card.liquid-glass-card {
   position: relative;

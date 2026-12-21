@@ -601,90 +601,16 @@ function updateBotTypingState(_mode, caption) {
   if (cap) cap.textContent = caption;
 }
 
-function playBotLaunchAnimation(userName, onReadyToBoot) {
-  return new Promise((resolve) => {
-    const authOverlay = document.getElementById("authOverlay");
-    const appShell = document.getElementById("appShell");
-
-    updateBotTypingState("", `✨ Welcome ${userName} — Entering Market Universe...`);
-
-    const existing = document.getElementById("videoTransitionOverlay");
-    if (existing) existing.remove();
-
-    const videoOverlay = document.createElement("div");
-    videoOverlay.id = "videoTransitionOverlay";
-    videoOverlay.className = "video-transition-overlay";
-    videoOverlay.style.cssText =
-      "position: fixed; inset: 0; z-index: 9999; background: #000; opacity: 1; transition: opacity 300ms ease; overflow: hidden;";
-
-    const video = document.createElement("video");
-    video.id = "transitionVideo";
-    video.className = "transition-video";
-    video.src = "/login-transition.mp4";
-    video.autoplay = true;
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    video.setAttribute("muted", "");
-    video.setAttribute("playsinline", "");
-    video.style.cssText = "width: 100vw; height: 100vh; object-fit: cover; display: block;";
-
-    videoOverlay.appendChild(video);
-    document.body.appendChild(videoOverlay);
-
-    // Swap auth overlay -> dashboard behind the opaque #000 video overlay and start data hydration
-    requestAnimationFrame(() => {
-      if (authOverlay) authOverlay.classList.add("hidden");
-      cancelAnimationFrame(window.__celestialRaf);
-      if (appShell) appShell.classList.remove("hidden");
-      if (typeof onReadyToBoot === "function") onReadyToBoot();
-    });
-
-    let settled = false;
-    let fallbackTimer = null;
-    let fadeTimer = null;
-
-    const cleanup = () => {
-      if (fallbackTimer) clearTimeout(fallbackTimer);
-      if (fadeTimer) clearTimeout(fadeTimer);
-      video.removeEventListener("ended", finishTransition);
-    };
-
-    const finishTransition = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (authOverlay) authOverlay.classList.add("hidden");
-      cancelAnimationFrame(window.__celestialRaf);
-      if (appShell) appShell.classList.remove("hidden");
-
-      videoOverlay.style.pointerEvents = "none";
-      videoOverlay.style.opacity = "0";
-      videoOverlay.classList.add("fade-out");
-
-      fadeTimer = setTimeout(() => {
-        try {
-          video.pause();
-        } catch {
-          // ignore media cleanup error
-        }
-        if (videoOverlay.parentNode) videoOverlay.parentNode.removeChild(videoOverlay);
-        resolve();
-      }, 300);
-    };
-
-    video.addEventListener("ended", finishTransition);
-
-    const playPromise = video.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        // Safety fallback timer completes transition if autoplay is blocked
-      });
-    }
-
-    // 4200ms safety fallback timer so the transition never gets stuck
-    fallbackTimer = setTimeout(finishTransition, 4200);
-  });
+function playBotLaunchAnimation(_userName, onReadyToBoot) {
+  const existing = document.getElementById("videoTransitionOverlay");
+  if (existing) existing.remove();
+  const authOverlay = document.getElementById("authOverlay");
+  const appShell = document.getElementById("appShell");
+  if (authOverlay) authOverlay.classList.add("hidden");
+  cancelAnimationFrame(window.__celestialRaf);
+  if (appShell) appShell.classList.remove("hidden");
+  if (typeof onReadyToBoot === "function") onReadyToBoot();
+  return Promise.resolve();
 }
 
 async function checkAuthAndBoot() {
