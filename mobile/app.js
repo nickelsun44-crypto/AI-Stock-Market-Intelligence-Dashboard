@@ -2825,11 +2825,10 @@ function bindEvents() {
       if (btn.dataset.tab === "settings") {
         if (typeof window.__positionGlassDrop === "function") window.__positionGlassDrop(btn, true);
         document.querySelectorAll("#bottomNav .nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        if (typeof window.__openAccountSettingsTab === "function") {
+        if (typeof window.__openLcProfileModal === "function") {
+          window.__openLcProfileModal();
+        } else if (typeof window.__openAccountSettingsTab === "function") {
           window.__openAccountSettingsTab("settings");
-        } else {
-          const profileBtn = document.getElementById("headerProfileBtn");
-          if (profileBtn) profileBtn.click();
         }
         return;
       }
@@ -3786,6 +3785,8 @@ function initLiquidCrystalProfile() {
   const applyTheme = (mode) => {
     const clean = mode === "dark" ? "dark" : "light";
     modal.setAttribute("data-lc-theme", clean);
+    const acctModalEl = document.getElementById("accountModal");
+    if (acctModalEl) acctModalEl.setAttribute("data-lc-theme", clean);
     localStorage.setItem("aistock_lc_theme", clean);
     if (themeIco) themeIco.textContent = clean === "dark" ? "☀️" : "🌙";
     if (themeLbl) themeLbl.textContent = clean === "dark" ? "Light" : "Dark";
