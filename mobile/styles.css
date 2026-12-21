@@ -1490,24 +1490,26 @@ html, body {
   overflow: hidden;
   isolation: isolate;
 
-  /* True ultra-clear transparent crystal glass (no opaque white/cream fill) */
+  /* Ultra-clear transparent iOS 26 crystal glass (water-drop refraction over live page content) */
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.20) 0%,
-    rgba(255, 255, 255, 0.06) 46%,
-    rgba(224, 242, 254, 0.14) 100%
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 48%,
+    rgba(224, 242, 254, 0.11) 100%
   );
-  backdrop-filter: blur(18px) saturate(210%) brightness(1.06);
-  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.06);
-  border: 1px solid rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(11px) saturate(210%) brightness(1.06);
+  -webkit-backdrop-filter: blur(11px) saturate(210%) brightness(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.72);
   box-shadow:
-    0 16px 40px rgba(15, 23, 42, 0.16),
-    0 2px 12px rgba(56, 189, 248, 0.10),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.90),
-    inset 0 -1.5px 2px rgba(255, 255, 255, 0.44),
-    inset 0 0 20px rgba(255, 255, 255, 0.18);
+    0 18px 44px rgba(15, 23, 42, 0.14),
+    0 2px 14px rgba(56, 189, 248, 0.14),
+    inset 0 2px 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 -2px 2.5px rgba(255, 255, 255, 0.50),
+    inset 0 0 24px rgba(255, 255, 255, 0.12);
   --gx: 50%;
   --gy: 35%;
+  touch-action: none;
+  user-select: none;
 }
 
 /* Subtle optical chromatic edge highlight like iOS 26 Liquid Glass rim */

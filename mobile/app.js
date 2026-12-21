@@ -2825,12 +2825,12 @@ function bindEvents() {
       if (btn.dataset.tab === "settings") {
         if (typeof window.__positionGlassDrop === "function") window.__positionGlassDrop(btn, true);
         document.querySelectorAll("#bottomNav .nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        const profileBtn = document.getElementById("headerProfileBtn");
-        if (profileBtn) profileBtn.click();
-        setTimeout(() => {
-          const setTabBtn = document.querySelector('#acctTabs .acct-tab-btn[data-acct-tab="settings"]');
-          if (setTabBtn) setTabBtn.click();
-        }, 30);
+        if (typeof window.__openAccountSettingsTab === "function") {
+          window.__openAccountSettingsTab("settings");
+        } else {
+          const profileBtn = document.getElementById("headerProfileBtn");
+          if (profileBtn) profileBtn.click();
+        }
         return;
       }
       switchTab(btn.dataset.tab);
@@ -3670,17 +3670,33 @@ function initLiquidGlassBottomBar() {
     const y = event && typeof event.clientY === "number" && event.clientY > 0
       ? event.clientY - barRect.top
       : barRect.height / 2;
-    const ring = document.createElement("span");
-    ring.className = "ios26-ripple";
-    ring.style.left = `${x}px`;
-    ring.style.top = `${y}px`;
-    rippleLayer.appendChild(ring);
-    setTimeout(() => {
-      if (ring.parentNode) ring.parentNode.removeChild(ring);
-    }, 780);
+    [0, 125].forEach((delayMs) => {
+      setTimeout(() => {
+        const ring = document.createElement("span");
+        ring.className = "ios26-ripple";
+        ring.style.left = `${x}px`;
+        ring.style.top = `${y}px`;
+        rippleLayer.appendChild(ring);
+        setTimeout(() => {
+          if (ring.parentNode) ring.parentNode.removeChild(ring);
+        }, 780);
+      }, delayMs);
+    });
   };
 
-  // Pointer-tracking crystal refraction light inside the bar
+  // Interactive drag-scrubbing water-drop lens across all 6 bottom bar options
+  let pDown = false;
+  let pId = null;
+  let startX = 0;
+  let dragging = false;
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    pDown = true;
+    pId = e.pointerId;
+    startX = e.clientX;
+    dragging = false;
+  });
+
   bar.addEventListener("pointermove", (e) => {
     const rect = bar.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -3688,7 +3704,38 @@ function initLiquidGlassBottomBar() {
     const py = ((e.clientY - rect.top) / rect.height) * 100;
     bar.style.setProperty("--gx", `${px.toFixed(1)}%`);
     bar.style.setProperty("--gy", `${py.toFixed(1)}%`);
+
+    if (!pDown || e.pointerId !== pId) return;
+    if (!dragging && Math.abs(e.clientX - startX) > 7) {
+      dragging = true;
+      try { bar.setPointerCapture(e.pointerId); } catch {}
+      drop.style.transition = "none";
+      drop.classList.add("is-flowing");
+    }
+    if (!dragging) return;
+    const btns = Array.from(bar.querySelectorAll(".nav-btn"));
+    const slotW = (rect.width - 10) / Math.max(1, btns.length);
+    const relX = Math.max(5, Math.min(rect.width - slotW - 5, e.clientX - rect.left - slotW / 2));
+    drop.style.width = `${slotW}px`;
+    drop.style.transform = `translate3d(${relX.toFixed(1)}px, 0, 0) scale(1.14, 0.90)`;
   });
+
+  const finishBarDrag = (e) => {
+    if (!pDown || (pId !== null && e.pointerId !== pId)) return;
+    pDown = false;
+    try { if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId); } catch {}
+    pId = null;
+    if (!dragging) return;
+    dragging = false;
+    drop.style.transition = "";
+    const rect = bar.getBoundingClientRect();
+    const btns = Array.from(bar.querySelectorAll(".nav-btn"));
+    const idx = Math.max(0, Math.min(btns.length - 1, Math.floor(((e.clientX - rect.left) / Math.max(1, rect.width)) * btns.length)));
+    const targetBtn = btns[idx];
+    if (targetBtn) targetBtn.click();
+  };
+  bar.addEventListener("pointerup", finishBarDrag);
+  bar.addEventListener("pointercancel", finishBarDrag);
 
   // Restore active lens to current tab when Account/Settings modal closes
   const closeAcctBtn = document.getElementById("closeAccountBtn");
@@ -3706,6 +3753,8 @@ function initLiquidGlassBottomBar() {
       if (e.target === acctModal) restoreTabDrop();
     });
   }
+  const lcClose = document.getElementById("lcCloseBtn");
+  if (lcClose) lcClose.addEventListener("click", restoreTabDrop);
 
   window.__positionGlassDrop = positionDrop;
   window.__spawnWaterRipple = spawnWaterRipple;

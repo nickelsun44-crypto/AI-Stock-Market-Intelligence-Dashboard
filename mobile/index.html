@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=37" />
+  <link rel="stylesheet" href="/styles.css?v=38" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -389,15 +389,6 @@
         </div>
       </div>
 
-      <!-- Desktop Landscape Navigation (Visible >= 920px) -->
-      <nav class="desktop-nav" aria-label="Desktop Navigation">
-        <button class="dnav-btn active" data-tab="markets" type="button">📈 Markets</button>
-        <button class="dnav-btn" data-tab="assistant" type="button">🤖 AI Voice</button>
-        <button class="dnav-btn" data-tab="portfolio" type="button">💼 Portfolio</button>
-        <button class="dnav-btn" data-tab="sentiment" type="button">🧠 AI Pulse</button>
-        <button class="dnav-btn" data-tab="financials" type="button">🏢 Markets+</button>
-      </nav>
-
       <div class="top-actions">
         <span class="clock-pill" id="liveClockPill" title="Exact Local & Server Synced Time">🕒 --:--:--</span>
         <button class="mode-pill online" id="netModeBtn" type="button" title="Toggle Online / Offline Mode">🟢 Online</button>
@@ -413,141 +404,6 @@
         <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out">⎋</button>
       </div>
     </header>
-
-    <!-- Collapsible Warm Cream Glass Sidebar V1 -->
-    <aside id="glassSidebarDock" class="gs-dock" data-expanded="false" aria-label="Glass Sidebar V1">
-      <div class="gs-sidebar" id="glassSidebar">
-        <div class="gs-header">
-          <button type="button" class="gs-brand-btn" id="gsBrandToggleBtn" aria-label="Expand or collapse sidebar" aria-expanded="false">
-            <span class="gs-brand-badge" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"></path>
-              </svg>
-            </span>
-            <span class="gs-brand-text">Stock AI</span>
-          </button>
-          <button type="button" class="gs-collapse-btn" id="gsCollapseBtn" aria-label="Collapse sidebar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 18l-6-6 6-6"></path>
-            </svg>
-          </button>
-        </div>
-
-        <nav class="gs-menu" aria-label="Sidebar Menu">
-          <button type="button" class="gs-item active" data-gs-panel="home" title="Home">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 10.5L12 3l9 7.5"></path>
-                <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path>
-              </svg>
-            </span>
-            <span class="gs-lbl">Home</span>
-          </button>
-
-          <button type="button" class="gs-item" data-gs-panel="search" title="Search">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="7"></circle>
-                <path d="M21 21l-4.35-4.35"></path>
-              </svg>
-            </span>
-            <span class="gs-lbl">Search</span>
-          </button>
-
-          <button type="button" class="gs-item" data-gs-panel="library" title="Your library">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5z"></path>
-                <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5a2.5 2.5 0 0 1 2.5 2V5.5z"></path>
-              </svg>
-            </span>
-            <span class="gs-lbl">Your library</span>
-          </button>
-
-          <button type="button" class="gs-item" data-gs-panel="premium" title="Premium">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-              </svg>
-            </span>
-            <span class="gs-lbl">Premium</span>
-          </button>
-
-          <button type="button" class="gs-item" data-gs-panel="notifications" title="Notification">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-              </svg>
-              <span class="gs-notif-dot" id="gsNotifDot"></span>
-            </span>
-            <span class="gs-lbl">Notification</span>
-          </button>
-
-          <button type="button" class="gs-item" data-gs-panel="settings" title="Settings">
-            <span class="gs-ico" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="4" y1="21" x2="4" y2="14"></line>
-                <line x1="4" y1="10" x2="4" y2="3"></line>
-                <line x1="12" y1="21" x2="12" y2="12"></line>
-                <line x1="12" y1="8" x2="12" y2="3"></line>
-                <line x1="20" y1="21" x2="20" y2="16"></line>
-                <line x1="20" y1="12" x2="20" y2="3"></line>
-                <line x1="1" y1="14" x2="7" y2="14"></line>
-                <line x1="9" y1="8" x2="15" y2="8"></line>
-                <line x1="17" y1="16" x2="23" y2="16"></line>
-              </svg>
-            </span>
-            <span class="gs-lbl">Settings</span>
-          </button>
-        </nav>
-
-        <div class="gs-footer">
-          <div class="gs-player" id="gsAudioPlayer">
-            <div class="track-title" id="gsTrackTitle">Morning Brew · Lo-fi Cafe</div>
-            <div class="seek" id="gsSeekBar" role="slider" tabindex="0" aria-label="Seek Audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="28">
-              <div class="fill" id="gsSeekFill" style="width: 28%;"></div>
-              <div class="knob" id="gsSeekKnob" style="left: 28%;"></div>
-            </div>
-            <div class="transport">
-              <button type="button" class="gs-trans-btn" id="gsPrevTrackBtn" aria-label="Previous Track">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
-              </button>
-              <button type="button" class="gs-play-btn play" id="gsPlayPauseBtn" aria-label="Play or Pause Audio">
-                <svg class="gs-ico-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
-                <svg class="gs-ico-pause hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
-              </button>
-              <button type="button" class="gs-trans-btn" id="gsNextTrackBtn" aria-label="Next Track">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
-              </button>
-            </div>
-          </div>
-
-          <button type="button" class="gs-fav-btn" id="gsFavBtn" aria-label="Favorite Track or Stock" aria-pressed="false" title="Favorite">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-          </button>
-
-          <button type="button" class="gs-avatar-row" id="gsUserAvatarBtn" aria-label="Open User Profile">
-            <span class="gs-avatar-circle" id="gsAvatarInitials">--</span>
-            <span class="gs-avatar-meta">
-              <span class="gs-avatar-name" id="gsAvatarName">Trader</span>
-              <span class="gs-avatar-sub" id="gsAvatarSub">Profile &amp; Settings</span>
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Floating Detail Card Beside Sidebar -->
-      <div class="gs-floating-card hidden" id="gsFloatingCard" role="region" aria-live="polite" aria-label="Sidebar Detail Panel">
-        <div class="gs-card-head">
-          <strong class="gs-card-title" id="gsCardTitle">Your library</strong>
-          <button type="button" class="gs-card-close" id="gsCardCloseBtn" aria-label="Close detail card">✕</button>
-        </div>
-        <div class="gs-card-body" id="gsCardBody"></div>
-      </div>
-    </aside>
 
     <!-- Main Scrollable Viewport -->
     <main class="main-content">
@@ -1029,27 +885,36 @@
       </section>
     </main>
 
-    <!-- Bottom Mobile Navigation Bar -->
-    <nav class="bottom-nav" aria-label="Primary Mobile Navigation">
+    <!-- iOS 26 Fully Transparent Water-Drop Crystal Glass Floating Bottom Bar -->
+    <nav class="bottom-nav ios26-glass-bar" id="bottomNav" aria-label="Primary Navigation">
+      <div class="ios26-wave-layer" aria-hidden="true"></div>
+      <div class="ios26-specular-glow" aria-hidden="true"></div>
+      <div class="ios26-ripple-layer" id="ios26RippleLayer" aria-hidden="true"></div>
+      <div class="ios26-glass-drop" id="ios26GlassDrop" aria-hidden="true"></div>
+
       <button class="nav-btn active" data-tab="markets" type="button">
-        <span class="nav-ico">📈</span>
+        <span class="nav-ico" aria-hidden="true">📈</span>
         <span class="nav-lbl">Markets</span>
       </button>
       <button class="nav-btn" data-tab="assistant" type="button">
-        <span class="nav-ico">🤖</span>
+        <span class="nav-ico" aria-hidden="true">🤖</span>
         <span class="nav-lbl">AI Voice</span>
       </button>
       <button class="nav-btn" data-tab="portfolio" type="button">
-        <span class="nav-ico">💼</span>
+        <span class="nav-ico" aria-hidden="true">💼</span>
         <span class="nav-lbl">Portfolio</span>
       </button>
       <button class="nav-btn" data-tab="sentiment" type="button">
-        <span class="nav-ico">🧠</span>
+        <span class="nav-ico" aria-hidden="true">🧠</span>
         <span class="nav-lbl">AI Pulse</span>
       </button>
       <button class="nav-btn" data-tab="financials" type="button">
-        <span class="nav-ico">🏢</span>
+        <span class="nav-ico" aria-hidden="true">🏢</span>
         <span class="nav-lbl">Markets+</span>
+      </button>
+      <button class="nav-btn" data-tab="settings" type="button">
+        <span class="nav-ico" aria-hidden="true">⚙️</span>
+        <span class="nav-lbl">Settings</span>
       </button>
     </nav>
   </div>
@@ -1457,7 +1322,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=37"></script>
-  <script src="/app.js?v=37"></script>
+  <script src="/otp-service.js?v=38"></script>
+  <script src="/app.js?v=38"></script>
 </body>
 </html>
