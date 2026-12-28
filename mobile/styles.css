@@ -182,7 +182,7 @@ html, body {
 /* Main Content */
 .main-content {
   flex: 1;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   padding: 12px 14px calc(var(--nav-h) + env(safe-area-inset-bottom) + 38px) 14px;
 }
 
@@ -206,7 +206,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #F8FAFC;
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 9px 12px;
@@ -266,7 +266,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 10px 13px;
@@ -313,7 +313,7 @@ html, body {
 
 /* Tickertape Feature Carousel (White Card + Interactive Micro-Animations) */
 .tt-carousel-card {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 16px 14px 14px 14px;
@@ -360,7 +360,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px 11px;
@@ -451,7 +451,7 @@ html, body {
   position: absolute;
   top: 4px;
   width: 245px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px 12px;
@@ -594,7 +594,7 @@ html, body {
   font-weight: 700;
   padding: 3px 7px;
   border-radius: 6px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   animation: bobChip 2.4s ease-in-out infinite;
@@ -672,7 +672,7 @@ html, body {
 .spark-card {
   flex: 0 0 auto;
   min-width: 215px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 11px 12px;
@@ -773,7 +773,7 @@ html, body {
   width: 52px;
   height: 52px;
   border-radius: 14px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: #0F172A;
   font-weight: 800;
   font-size: 0.72rem;
@@ -869,7 +869,7 @@ html, body {
   max-width: 440px;
   min-height: 76dvh;
   max-height: 90dvh;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--text);
   border-radius: 20px;
   overflow: hidden;
@@ -943,7 +943,7 @@ html, body {
 .ticker-pill {
   flex: 0 0 auto;
   min-width: 98px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 8px 11px;
@@ -955,7 +955,7 @@ html, body {
 
 .ticker-pill.active {
   border-color: var(--cta-dark);
-  background: #F8FAFC;
+  background: var(--surface-2);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
 }
 
@@ -965,7 +965,7 @@ html, body {
 
 /* Hero Price + Chart Card */
 .hero-card {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 14px;
@@ -1061,7 +1061,7 @@ html, body {
 }
 
 .seg-btn.active {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--text);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
 }
@@ -1174,7 +1174,7 @@ html, body {
 .engine-pill {
   font-size: 0.68rem;
   color: var(--cyan);
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid #BAE6FD;
@@ -1188,7 +1188,7 @@ html, body {
 }
 
 .ai-catalyst-box {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border-radius: 10px;
   padding: 9px 11px;
   border: 1px solid #E2E8F0;
@@ -1225,7 +1225,7 @@ html, body {
 }
 
 .card-block {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 13px;
@@ -1242,7 +1242,7 @@ html, body {
 
 /* Sentiment Tab */
 .sent-summary-card {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 12px;
@@ -1286,7 +1286,7 @@ html, body {
 
 .search-input:focus {
   border-color: var(--cyan);
-  background: #FFFFFF;
+  background: var(--bg-elevated);
 }
 
 .chip-row {
@@ -1346,7 +1346,7 @@ html, body {
 }
 
 .news-card {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 12px;
@@ -1410,7 +1410,7 @@ html, body {
 }
 
 .screener-card {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 12px;
@@ -1917,7 +1917,7 @@ html, body {
   gap: 8px;
   position: sticky;
   bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 26px);
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   padding: 6px 0;
 }
 
@@ -1976,7 +1976,7 @@ html, body {
 
 .speak-btn {
   margin-top: 6px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--cyan);
   border: 1px solid #BAE6FD;
   border-radius: 999px;
@@ -2817,7 +2817,7 @@ html, body {
 .modal-box {
   width: 100%;
   max-width: 380px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -2829,7 +2829,7 @@ html, body {
   width: 100%;
   max-width: 960px;
   height: 88dvh;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -2864,7 +2864,7 @@ html, body {
 .voice-orb-box {
   width: 100%;
   max-width: 420px;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 24px;
@@ -2896,7 +2896,7 @@ html, body {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3700,7 +3700,7 @@ html, body {
 }
 
 .celestial-input option {
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   color: #0F172A;
 }
 
@@ -3848,7 +3848,7 @@ html, body {
   left: 3px;
   top: 3px;
   border-radius: 50%;
-  background: #FFFFFF;
+  background: var(--bg-elevated);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
   transition: transform 0.2s cubic-bezier(0.22, 1.3, 0.36, 1);
 }
@@ -5019,4 +5019,57 @@ html, body {
   background: rgba(107, 156, 255, 0.16);
   border-color: rgba(107, 156, 255, 0.42);
   color: var(--accent-blue);
+}
+
+/* ==========================================================================
+   HIGH-CONTRAST TEXT GUARANTEE FOR LIGHT (WHITE) & DARK LIQUID CRYSTAL
+   ========================================================================== */
+
+[data-theme="light"] .app-shell,
+[data-theme="light"] .card-block,
+[data-theme="light"] .kpi-card,
+[data-theme="light"] .ticker-card,
+[data-theme="light"] .daily-hf-card,
+[data-theme="light"] .ai-insight-card,
+[data-theme="light"] .chart-card,
+[data-theme="light"] .news-card,
+[data-theme="light"] .fin-card,
+[data-theme="light"] .port-card,
+[data-theme="light"] .sector-mini,
+[data-theme="light"] .chat-bubble,
+[data-theme="light"] .faq-q,
+[data-theme="light"] .faq-a,
+[data-theme="light"] .bt-result,
+[data-theme="light"] .accordion-summary,
+[data-theme="light"] .story-banner-btn,
+[data-theme="light"] .modal-box,
+[data-theme="light"] .acct-card,
+[data-theme="light"] .lc-modal-sheet,
+[data-theme="light"] .glass-select-trigger {
+  color: #111827 !important;
+}
+
+[data-theme="light"] .muted,
+[data-theme="light"] .kpi-lbl,
+[data-theme="light"] .kpi-sub,
+[data-theme="light"] .sc-m-lbl,
+[data-theme="light"] .chat-meta,
+[data-theme="light"] .nav-btn,
+[data-theme="light"] .dnav-btn {
+  color: rgba(17, 24, 39, 0.72);
+}
+
+[data-theme="light"] .nav-btn.active,
+[data-theme="light"] .dnav-btn.active {
+  color: var(--accent-blue);
+}
+
+[data-theme="light"] .chip.active,
+[data-theme="light"] .seg-btn.active,
+[data-theme="light"] .send-btn,
+[data-theme="light"] .liquid-submit-btn,
+[data-theme="light"] .ticker-marquee-bar,
+[data-theme="light"] .orbit-showcase,
+[data-theme="light"] .fake-sms-notif {
+  color: #FFFFFF !important;
 }
