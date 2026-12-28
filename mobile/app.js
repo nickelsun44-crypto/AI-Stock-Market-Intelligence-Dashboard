@@ -666,7 +666,7 @@ async function checkAuthAndBoot() {
 }
 
 function showAuthStep(stepId) {
-  ["authMainStep", "otpVerifyStep", "forgotPhoneStep", "resetPassStep"].forEach((id) => {
+  ["authMainStep", "otpVerifyStep", "forgotPhoneStep", "phoneLoginStep", "resetPassStep"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle("hidden", id !== stepId);
   });
@@ -1130,9 +1130,97 @@ function bindAuthEvents() {
 
   document.getElementById("otpBackBtn").addEventListener("click", () => {
     renderDevOtpAlert(null);
-    const dest = state.otpSession && state.otpSession.purpose === "reset" ? "forgotPhoneStep" : "authMainStep";
+    const purpose = state.otpSession && state.otpSession.purpose;
+    const dest = purpose === "reset" ? "forgotPhoneStep" : (purpose === "login" ? "phoneLoginStep" : "authMainStep");
     showAuthStep(dest);
   });
+
+  // Direct Phone OTP Login via Firebase / SMS
+  const phoneSignBtn = document.getElementById("phoneSignBtn");
+  const phoneLoginForm = document.getElementById("phoneLoginForm");
+  const phoneLoginCc = document.getElementById("phoneLoginCountryCode");
+  const phoneLoginInp = document.getElementById("phoneLoginInput");
+  const phoneLoginErr = document.getElementById("phoneLoginError");
+  const phoneLoginSendBtn = document.getElementById("phoneLoginSendOtpBtn");
+  const phoneLoginBackBtn = document.getElementById("phoneLoginBackBtn");
+
+  if (phoneLoginInp) {
+    phoneLoginInp.addEventListener("input", () => {
+      phoneLoginInp.value = phoneLoginInp.value.replace(/\D/g, "").slice(0, 10);
+    });
+  }
+
+  if (phoneSignBtn) {
+    phoneSignBtn.addEventListener("click", () => {
+      if (phoneLoginErr) phoneLoginErr.classList.add("hidden");
+      showAuthStep("phoneLoginStep");
+      if (phoneLoginInp) phoneLoginInp.focus();
+    });
+  }
+
+  if (phoneLoginBackBtn) {
+    phoneLoginBackBtn.addEventListener("click", () => {
+      if (phoneLoginErr) phoneLoginErr.classList.add("hidden");
+      showAuthStep("authMainStep");
+    });
+  }
+
+  if (phoneLoginForm) {
+    phoneLoginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      phoneLoginErr.classList.add("hidden");
+      const raw = (phoneLoginInp.value || "").replace(/\D/g, "");
+      if (raw.length < 10) {
+        phoneLoginErr.textContent = "Enter a valid 10-digit mobile number.";
+        phoneLoginErr.classList.remove("hidden");
+        return;
+      }
+      const cc = phoneLoginCc ? phoneLoginCc.value : "+91";
+      phoneLoginSendBtn.disabled = true;
+      const lbl = phoneLoginSendBtn.querySelector(".liquid-btn-label");
+      if (lbl) lbl.textContent = "Sending OTP...";
+      try {
+        const data = await window.CelestialOtpService.sendOtp({
+          phone: raw,
+          countryCode: cc,
+          purpose: "login"
+        });
+        state.otpSession = {
+          phone: data.phone || `${cc}${raw}`,
+          rawPhone: raw,
+          countryCode: cc,
+          purpose: "login"
+        };
+        document.getElementById("otpPurposeBadge").textContent = "Phone OTP Login";
+        document.getElementById("otpTargetLabel").textContent = state.otpSession.phone;
+        clearOtpBoxes(false);
+        startOtpCountdown(30);
+        if (data && data.dev_otp) {
+          renderDevOtpAlert(data);
+        } else {
+          renderDevOtpAlert(null);
+          showToast(`OTP sent to ${state.otpSession.phone}`);
+        }
+        showAuthStep("otpVerifyStep");
+      } catch (err) {
+        if (err && err.code === "USER_NOT_FOUND") {
+          showAuthStep("authMainStep");
+          switchAuthPane("register");
+          if (regErr) {
+            regErr.textContent = "Phone not registered yet. Create an account below.";
+            regErr.classList.remove("hidden");
+          }
+          showToast("Phone not registered — create an account first");
+        } else {
+          phoneLoginErr.textContent = err.message || "Failed to send OTP.";
+          phoneLoginErr.classList.remove("hidden");
+        }
+      } finally {
+        phoneLoginSendBtn.disabled = false;
+        if (lbl) lbl.textContent = "Send Login OTP";
+      }
+    });
+  }
 
   // Forgot Password via Registered Phone OTP
   const forgotCc = document.getElementById("forgotCountryCode");

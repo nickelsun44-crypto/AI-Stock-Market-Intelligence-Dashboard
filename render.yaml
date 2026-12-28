@@ -21,3 +21,11 @@ services:
         value: "1"
       - key: ALLOW_DEV_OTP
         value: "1"
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false
