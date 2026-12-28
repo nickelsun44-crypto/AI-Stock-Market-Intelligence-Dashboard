@@ -3049,7 +3049,7 @@ html, body {
 .daily-hf-body {
   font-size: 0.81rem;
   line-height: 1.5;
-  color: #1E293B;
+  color: var(--text-primary);
   white-space: pre-wrap;
 }
 
@@ -4750,11 +4750,29 @@ html, body {
 
 /* Unified Floating Liquid Glass Header & Bottom Nav */
 .app-header {
-  background: var(--crystal-surface);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: var(--crystal-blur);
   -webkit-backdrop-filter: var(--crystal-blur);
-  border-bottom: var(--crystal-border);
-  box-shadow: var(--crystal-highlight);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  color: #0F172A;
+}
+
+.app-header .brand-title,
+.app-header .icon-btn,
+.app-header .back-btn {
+  color: #0F172A !important;
+}
+
+.app-header .brand-sub,
+.app-header .header-clock,
+.app-header .muted {
+  color: #334155 !important;
+}
+
+.app-header .icon-btn {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
 }
 
 .bottom-nav,
@@ -5024,6 +5042,22 @@ html, body {
 /* ==========================================================================
    HIGH-CONTRAST TEXT GUARANTEE FOR LIGHT (WHITE) & DARK LIQUID CRYSTAL
    ========================================================================== */
+
+[data-theme="dark"] .daily-hf-card,
+[data-theme="dark"] .daily-hf-body,
+[data-theme="dark"] .daily-hf-body * {
+  color: #FFFFFF !important;
+}
+
+[data-theme="dark"] .bottom-nav .nav-btn,
+[data-theme="dark"] .ios26-liquid-nav .nav-btn {
+  color: rgba(248, 250, 252, 0.85);
+}
+
+[data-theme="dark"] .bottom-nav .nav-btn.active,
+[data-theme="dark"] .ios26-liquid-nav .nav-btn.active {
+  color: #6B9CFF;
+}
 
 [data-theme="light"] .app-shell,
 [data-theme="light"] .card-block,
