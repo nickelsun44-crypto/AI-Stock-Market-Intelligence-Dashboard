@@ -4749,6 +4749,7 @@ html, body {
 }
 
 /* Unified Floating Liquid Glass Header & Bottom Nav */
+.top-bar,
 .app-header {
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: var(--crystal-blur);
@@ -4758,18 +4759,26 @@ html, body {
   color: #0F172A;
 }
 
+.top-bar .brand-title,
+.top-bar .icon-btn,
+.top-bar .back-btn,
+.top-bar #topBackBtn,
 .app-header .brand-title,
 .app-header .icon-btn,
 .app-header .back-btn {
   color: #0F172A !important;
 }
 
+.top-bar .brand-sub,
+.top-bar .header-clock,
+.top-bar .muted,
 .app-header .brand-sub,
 .app-header .header-clock,
 .app-header .muted {
   color: #334155 !important;
 }
 
+.top-bar .icon-btn,
 .app-header .icon-btn {
   background: rgba(15, 23, 42, 0.06);
   border-color: rgba(15, 23, 42, 0.14);
