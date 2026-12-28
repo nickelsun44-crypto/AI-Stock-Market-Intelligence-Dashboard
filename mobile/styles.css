@@ -1779,19 +1779,24 @@ html, body {
   border: 1px solid rgba(148, 163, 184, 0.28);
   box-shadow: 0 14px 36px rgba(2, 6, 23, 0.55);
   color: #F8FAFC;
-  z-index: 260;
+  z-index: 9999;
   cursor: pointer;
-  animation: smsSlideDown 0.28s ease-out;
+  will-change: transform, opacity;
+  animation: smsSlideDown 0.42s cubic-bezier(0.22, 1.28, 0.36, 1);
 }
 
 @keyframes smsSlideDown {
-  from {
+  0% {
     opacity: 0;
-    transform: translate(-50%, -18px);
+    transform: translate3d(-50%, -32px, 0) scale(0.88);
   }
-  to {
+  65% {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translate3d(-50%, 5px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
   }
 }
 

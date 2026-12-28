@@ -62,8 +62,12 @@
   async function sendOtp({ phone, countryCode = "+91", purpose = "login" }) {
     const cfg = await getConfig();
 
+    // For normal account phone linking when dev OTP fallback is enabled (and no Twilio/MSG91/Fast2SMS),
+    // use /api/auth/otp/send so the simulated SMS boom notification displays the verification OTP.
+    const preferDevForLink = purpose === "link_phone" && !cfg.server_sms_configured && cfg.dev_otp_enabled;
+
     // Prefer Firebase Phone Auth when configured without server SMS gateway
-    if (!cfg.server_sms_configured && cfg.firebase_configured && cfg.firebase_config) {
+    if (!preferDevForLink && !cfg.server_sms_configured && cfg.firebase_configured && cfg.firebase_config) {
       const pre = await fetch("/api/auth/firebase/precheck", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -80,15 +84,19 @@
         if (preData.phone) err.phone = preData.phone;
         throw err;
       }
-      const auth = await ensureFirebaseAuth(cfg.firebase_config);
-      firebaseConfirmation = await auth.signInWithPhoneNumber(preData.phone, recaptchaInstance);
-      return {
-        ok: true,
-        phone: preData.phone,
-        purpose,
-        delivery_mode: "firebase-phone-auth",
-        expires_in: 300,
-      };
+      try {
+        const auth = await ensureFirebaseAuth(cfg.firebase_config);
+        firebaseConfirmation = await auth.signInWithPhoneNumber(preData.phone, recaptchaInstance);
+        return {
+          ok: true,
+          phone: preData.phone,
+          purpose,
+          delivery_mode: "firebase-phone-auth",
+          expires_in: 300,
+        };
+      } catch (fbErr) {
+        if (!cfg.dev_otp_enabled) throw fbErr;
+      }
     }
 
     firebaseConfirmation = null;

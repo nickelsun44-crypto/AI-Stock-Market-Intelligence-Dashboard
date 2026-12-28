@@ -78,14 +78,41 @@ function showFakeSmsBanner(code) {
     return;
   }
   txt.textContent = "";
-  txt.appendChild(document.createTextNode("Your Celestial Terminal verification code is "));
+  txt.appendChild(document.createTextNode("BOOM! Your StockAI OTP is "));
   const strong = document.createElement("strong");
   strong.textContent = code;
+  strong.style.color = "#34D399";
+  strong.style.fontSize = "1.05em";
+  strong.style.letterSpacing = "0.08em";
   txt.appendChild(strong);
+  txt.appendChild(document.createTextNode(" (Tap to auto-fill)"));
+
   notif.classList.remove("hidden");
-  notif.onclick = () => notif.classList.add("hidden");
+  notif.style.animation = "none";
+  void notif.offsetWidth;
+  notif.style.animation = "";
+
+  notif.onclick = () => {
+    const linkOtp = document.getElementById("linkOtpCodeInput");
+    const linkVerify = document.getElementById("linkVerifyRow");
+    if (linkOtp && linkVerify && !linkVerify.classList.contains("hidden")) {
+      linkOtp.value = code;
+      linkOtp.focus();
+      showToast(`Auto-filled OTP ${code}`);
+    } else {
+      const boxes = document.querySelectorAll("#otpBoxes .otp-box");
+      if (boxes.length === 6) {
+        String(code).split("").slice(0, 6).forEach((ch, idx) => {
+          boxes[idx].value = ch;
+        });
+      }
+      try { navigator.clipboard.writeText(code); } catch {}
+      showToast(`OTP ${code} ready!`);
+    }
+    notif.classList.add("hidden");
+  };
   clearTimeout(window.__fakeSmsTimer);
-  window.__fakeSmsTimer = setTimeout(() => notif.classList.add("hidden"), 10000);
+  window.__fakeSmsTimer = setTimeout(() => notif.classList.add("hidden"), 12000);
 }
 
 function renderDevOtpAlert(data) {
@@ -4329,7 +4356,15 @@ function initLiquidCrystalProfile() {
 
   if (avEdit) avEdit.addEventListener("click", () => openAcct("profile"));
   if (rowEmail) rowEmail.addEventListener("click", () => openAcct("profile"));
-  if (rowPhone) rowPhone.addEventListener("click", () => openAcct("profile"));
+  if (rowPhone) rowPhone.addEventListener("click", () => {
+    openAcct("profile");
+    setTimeout(() => {
+      const lb = document.getElementById("linkPhoneOtpBox");
+      const li = document.getElementById("linkPhoneInput");
+      if (lb) lb.classList.remove("hidden");
+      if (li) li.focus();
+    }, 60);
+  });
   if (rowPass) rowPass.addEventListener("click", () => openAcct("settings"));
   if (rowHelp) rowHelp.addEventListener("click", () => openAcct("bug"));
   if (rowLogout) rowLogout.addEventListener("click", () => {
