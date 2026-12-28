@@ -343,12 +343,46 @@ function speakText(text, langHint, onDone) {
   window.speechSynthesis.speak(utter);
 }
 
+const __apiMemCache = new Map();
+const API_CACHE_TTL_MS = 45000;
+
+function clearApiCache() {
+  __apiMemCache.clear();
+  try {
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith("aistock_api_")) sessionStorage.removeItem(k);
+    });
+  } catch {}
+}
+
 async function apiGet(url) {
   const headers = {};
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+async function apiGetCached(url, ttlMs = API_CACHE_TTL_MS) {
+  const now = Date.now();
+  const mem = __apiMemCache.get(url);
+  if (mem && (now - mem.ts) < ttlMs) return mem.data;
+  const sKey = `aistock_api_${url}`;
+  try {
+    const raw = sessionStorage.getItem(sKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && (now - parsed.ts) < ttlMs) {
+        __apiMemCache.set(url, parsed);
+        return parsed.data;
+      }
+    }
+  } catch {}
+  const data = await apiGet(url);
+  const entry = { ts: now, data };
+  __apiMemCache.set(url, entry);
+  try { sessionStorage.setItem(sKey, JSON.stringify(entry)); } catch {}
+  return data;
 }
 
 /* ---------------- ANIMATED LIVE STOCK MARKET CHART BACKGROUND ---------------- */
@@ -1770,12 +1804,20 @@ function updateWatchButton() {
 }
 
 async function loadStockDetail(ticker) {
+  const priceEl = document.getElementById("heroPrice");
+  const kpiGridEl = document.querySelector(".kpi-grid");
   let data = null;
   if (state.offlineMode && state.stockCache[ticker]) {
     data = state.stockCache[ticker];
   } else {
+    const url = `/api/stocks/${encodeURIComponent(ticker)}?days=180`;
+    const isWarm = __apiMemCache.has(url);
+    if (!isWarm) {
+      if (priceEl) priceEl.classList.add("skeleton-shimmer");
+      if (kpiGridEl) kpiGridEl.classList.add("skeleton-shimmer");
+    }
     try {
-      data = await apiGet(`/api/stocks/${encodeURIComponent(ticker)}?days=180`);
+      data = await apiGetCached(url, API_CACHE_TTL_MS);
       state.stockCache[ticker] = data;
       try {
         localStorage.setItem(`aistock_detail_${ticker}`, JSON.stringify(data));
@@ -1783,6 +1825,9 @@ async function loadStockDetail(ticker) {
     } catch {
       const saved = localStorage.getItem(`aistock_detail_${ticker}`);
       if (saved) data = JSON.parse(saved);
+    } finally {
+      if (priceEl) priceEl.classList.remove("skeleton-shimmer");
+      if (kpiGridEl) kpiGridEl.classList.remove("skeleton-shimmer");
     }
   }
   if (!data) {
@@ -2579,7 +2624,7 @@ async function loadPortfolioTab() {
 async function loadSentiment() {
   const tickerParam = state.sentScopeFocusOnly ? state.activeTicker : "ALL";
   const url = `/api/sentiment?ticker=${encodeURIComponent(tickerParam)}&label=${encodeURIComponent(state.sentLabel)}&q=${encodeURIComponent(state.sentQuery)}`;
-  const data = await apiGet(url);
+  const data = await apiGetCached(url, API_CACHE_TTL_MS);
 
   const s = data.summary;
   document.getElementById("sentCountLabel").textContent = `${s.total} stories`;
@@ -2638,7 +2683,7 @@ async function loadSentiment() {
 }
 
 async function loadFinancials() {
-  const data = await apiGet(`/api/financials?sector=${encodeURIComponent(state.finSector)}&group=${encodeURIComponent(state.finGroup)}`);
+  const data = await apiGetCached(`/api/financials?sector=${encodeURIComponent(state.finSector)}&group=${encodeURIComponent(state.finGroup)}`, API_CACHE_TTL_MS);
 
   const sectorChips = document.getElementById("sectorChips");
   if (state.overview && !sectorChips.children.length) {
@@ -3075,16 +3120,22 @@ async function bootstrap() {
     if (state.user) syncUserProfileUI();
     renderDailyHfUpdate(state.overview);
     renderLiveMarquee(state.overview.stocks);
-    renderMarketMoodIndex(state.overview.stocks);
-    setupFeatureCarousel(state.overview.stocks);
-    renderMarketSparks(state.overview.stocks);
-    renderTodaysMovers("gainers");
-    setupWeeklyDigestModal(state.overview.stocks);
-    setupSipCalculator();
-    setupFaqAccordion();
     renderTickerStrip();
+    renderLiveMarquee(state.overview.stocks);
     updateBackButtonState();
     await loadStockDetail(state.activeTicker);
+
+    const scheduleIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 60));
+    scheduleIdle(() => {
+      if (!state.overview) return;
+      renderMarketMoodIndex(state.overview.stocks);
+      setupFeatureCarousel(state.overview.stocks);
+      renderMarketSparks(state.overview.stocks);
+      renderTodaysMovers("gainers");
+      setupWeeklyDigestModal(state.overview.stocks);
+      setupSipCalculator();
+      setupFaqAccordion();
+    });
     if (!window.__autoSyncTimer) {
       window.__autoSyncTimer = setInterval(() => {
         if (!state.offlineMode && !document.hidden) bootstrap();
@@ -3166,9 +3217,11 @@ function bindEvents() {
     });
   });
 
+  let tickerSearchTimer = null;
   document.getElementById("tickerSearchInput").addEventListener("input", (e) => {
     state.tickerFilter = e.target.value;
-    renderTickerStrip();
+    clearTimeout(tickerSearchTimer);
+    tickerSearchTimer = setTimeout(renderTickerStrip, 260);
   });
 
   document.querySelectorAll("#finGroupChips .chip").forEach((chip) => {
@@ -3430,7 +3483,7 @@ function bindEvents() {
   document.getElementById("sentSearchInput").addEventListener("input", (e) => {
     state.sentQuery = e.target.value;
     clearTimeout(window.__searchTimer);
-    window.__searchTimer = setTimeout(loadSentiment, 180);
+    window.__searchTimer = setTimeout(loadSentiment, 260);
   });
 
   document.getElementById("finSortSelect").addEventListener("change", (e) => {
@@ -3443,6 +3496,7 @@ function bindEvents() {
     btn.textContent = "⏳";
     btn.disabled = true;
     try {
+      clearApiCache();
       await fetch("/api/refresh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3977,16 +4031,18 @@ function initLiquidGlassBottomBar() {
   let pId = null;
   let startX = 0;
   let dragging = false;
+  let cachedBarRect = null;
   bar.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     pDown = true;
     pId = e.pointerId;
     startX = e.clientX;
     dragging = false;
+    cachedBarRect = bar.getBoundingClientRect();
   });
 
   bar.addEventListener("pointermove", (e) => {
-    const rect = bar.getBoundingClientRect();
+    const rect = cachedBarRect || bar.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const px = ((e.clientX - rect.left) / rect.width) * 100;
     const py = ((e.clientY - rect.top) / rect.height) * 100;
