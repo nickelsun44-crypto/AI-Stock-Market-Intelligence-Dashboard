@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=44" />
+  <link rel="stylesheet" href="/styles.css?v=45" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -704,21 +704,26 @@
           <button type="button" class="tt-dark-cta" id="ttCarouselActionBtn">Track Portfolio &amp; Alerts →</button>
         </article>
 
-        <!-- Strategy Backtester -->
-        <article class="card-block">
-          <div class="block-title">🧪 Strategy Backtester (6M Simulation)</div>
-          <div class="bt-controls">
-            <select id="btStrategySelect" class="sort-select" style="flex:1;">
-              <option value="sma_crossover">SMA 20 / 50 Crossover</option>
-              <option value="rsi_reversion">RSI Mean Reversion (≤38 / ≥68)</option>
-              <option value="macd_momentum">MACD Signal Momentum</option>
-              <option value="bollinger_bounce">Bollinger Band Bounce</option>
-            </select>
-            <input type="number" id="btCapitalInput" class="sort-select bt-cap" value="100000" min="1000" step="5000" />
-            <button type="button" id="runBacktestBtn" class="send-btn" style="padding:8px 14px;border-radius:10px;">Test</button>
+        <!-- Strategy Backtester (Collapsible Glass Accordion) -->
+        <details class="card-block glass-accordion">
+          <summary class="accordion-summary">
+            <span>🧪 Strategy Backtester (6M Simulation)</span>
+            <span class="accordion-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="bt-controls">
+              <select id="btStrategySelect" class="sort-select" style="flex:1;">
+                <option value="sma_crossover">SMA 20 / 50 Crossover</option>
+                <option value="rsi_reversion">RSI Mean Reversion (≤38 / ≥68)</option>
+                <option value="macd_momentum">MACD Signal Momentum</option>
+                <option value="bollinger_bounce">Bollinger Band Bounce</option>
+              </select>
+              <input type="number" id="btCapitalInput" class="sort-select bt-cap" value="100000" min="1000" step="5000" />
+              <button type="button" id="runBacktestBtn" class="send-btn" style="padding:8px 14px;border-radius:10px;">Test</button>
+            </div>
+            <div id="backtestResult" class="bt-result muted">Tap Test to simulate returns vs Buy &amp; Hold.</div>
           </div>
-          <div id="backtestResult" class="bt-result muted">Tap Test to simulate returns vs Buy &amp; Hold.</div>
-        </article>
+        </details>
 
         <!-- Floating Global US 100 & 24K Gold Showcase -->
         <article class="orbit-showcase">
@@ -733,43 +738,53 @@
           <button type="button" class="chip active" id="orbitExploreUsBtn" style="background:#FFFFFF;color:#0F172A;border-color:#FFFFFF;">Explore US Top 100 &amp; Metals →</button>
         </article>
 
-        <!-- Interactive SIP Compounding Calculator (Video 01:04) -->
-        <article class="card-block">
-          <div class="block-title">🪙 Calculate &amp; Simulate Monthly SIP</div>
-          <div class="pf-row-2" style="margin-bottom:10px;">
-            <div>
-              <div class="sc-m-lbl" style="margin-bottom:4px;">Monthly SIP (₹ / $)</div>
-              <input type="number" id="sipAmountInput" class="search-input pf-in" value="5000" min="100" step="500" />
+        <!-- Interactive SIP Compounding Calculator (Collapsible Glass Accordion) -->
+        <details class="card-block glass-accordion">
+          <summary class="accordion-summary">
+            <span>🪙 Calculate &amp; Simulate Monthly SIP</span>
+            <span class="accordion-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="pf-row-2" style="margin-bottom:10px;">
+              <div>
+                <div class="sc-m-lbl" style="margin-bottom:4px;">Monthly SIP (₹ / $)</div>
+                <input type="number" id="sipAmountInput" class="search-input pf-in" value="5000" min="100" step="500" />
+              </div>
+              <div>
+                <div class="sc-m-lbl" style="margin-bottom:4px;">Years (<span id="sipYearsLabel">5</span>Y @ 14% CAGR)</div>
+                <input type="range" id="sipYearsRange" min="1" max="20" value="5" style="width:100%;margin-top:8px;" />
+              </div>
             </div>
-            <div>
-              <div class="sc-m-lbl" style="margin-bottom:4px;">Years (<span id="sipYearsLabel">5</span>Y @ 14% CAGR)</div>
-              <input type="range" id="sipYearsRange" min="1" max="20" value="5" style="width:100%;margin-top:8px;" />
+            <div class="sip-result-box">
+              <div class="muted" style="font-size:0.74rem;">Estimated Wealth After <strong id="sipSummaryYrs">5</strong> Years</div>
+              <div style="font-size:1.45rem;font-weight:900;color:var(--green);margin-top:4px;" id="sipResultVal">₹4,36,038</div>
             </div>
           </div>
-          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px;text-align:center;">
-            <div class="muted" style="font-size:0.74rem;">Estimated Wealth After <strong id="sipSummaryYrs">5</strong> Years</div>
-            <div style="font-size:1.45rem;font-weight:900;color:var(--green);margin-top:4px;" id="sipResultVal">₹4,36,038</div>
-          </div>
-        </article>
+        </details>
 
-        <!-- Interactive FAQ Accordion (Video 00:45 & 01:15) -->
-        <article class="card-block">
-          <div class="block-title">Frequently Asked Questions</div>
-          <div id="faqList">
-            <div class="faq-item">
-              <button type="button" class="faq-q"><span>How does AI Stock Analysis track India 50, US 100 &amp; Gold/Silver?</span><span class="faq-plus">+</span></button>
-              <div class="faq-a">Live bars and RSS catalysts are fetched for 162 assets across NSE Nifty 50, US Top 100, and Precious/Industrial Metals (Gold, Silver, Copper, Crude Oil, Bitcoin), computing SMA20/50, RSI14, MACD, Bollinger Bands, and FinBERT sentiment.</div>
-            </div>
-            <div class="faq-item">
-              <button type="button" class="faq-q"><span>Can the AI Voice Assistant reply in Tamil, Tanglish, or English?</span><span class="faq-plus">+</span></button>
-              <div class="faq-a">Yes! Open the AI Voice tab or tap 🎙 Live Voice. Google Gemini 4 Neon (with gemini-flash-latest &amp; Gemma-3 fallback) auto-detects English, Tamil (தமிழ்), or Tanglish and answers both market questions and general questions.</div>
-            </div>
-            <div class="faq-item">
-              <button type="button" class="faq-q"><span>Does Fullscreen Zoom work on candlesticks &amp; offline?</span><span class="faq-plus">+</span></button>
-              <div class="faq-a">Tap Candles + BB + MACD and hit Fullscreen Zoom to pinch, wheel-zoom, or pan bars. Toggle Online/Offline in the header anytime to switch between live sync and cached local data.</div>
+        <!-- Interactive FAQ Accordion (Collapsible Glass Accordion) -->
+        <details class="card-block glass-accordion">
+          <summary class="accordion-summary">
+            <span>❓ Frequently Asked Questions</span>
+            <span class="accordion-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="accordion-body">
+            <div id="faqList">
+              <div class="faq-item">
+                <button type="button" class="faq-q"><span>How does AI Stock Analysis track India 50, US 100 &amp; Gold/Silver?</span><span class="faq-plus">+</span></button>
+                <div class="faq-a">Live bars and RSS catalysts are fetched for 162 assets across NSE Nifty 50, US Top 100, and Precious/Industrial Metals (Gold, Silver, Copper, Crude Oil, Bitcoin), computing SMA20/50, RSI14, MACD, Bollinger Bands, and FinBERT sentiment.</div>
+              </div>
+              <div class="faq-item">
+                <button type="button" class="faq-q"><span>Can the AI Voice Assistant reply in Tamil, Tanglish, or English?</span><span class="faq-plus">+</span></button>
+                <div class="faq-a">Yes! Open the AI Voice tab or tap 🎙 Live Voice. Google Gemini 4 Neon (with gemini-flash-latest &amp; Gemma-3 fallback) auto-detects English, Tamil (தமிழ்), or Tanglish and answers both market questions and general questions.</div>
+              </div>
+              <div class="faq-item">
+                <button type="button" class="faq-q"><span>Does Fullscreen Zoom work on candlesticks &amp; offline?</span><span class="faq-plus">+</span></button>
+                <div class="faq-a">Tap Candles + BB + MACD and hit Fullscreen Zoom to pinch, wheel-zoom, or pan bars. Toggle Online/Offline in the header anytime to switch between live sync and cached local data.</div>
+              </div>
             </div>
           </div>
-        </article>
+        </details>
       </div><!-- /.landscape-aside -->
     </div><!-- /.landscape-grid -->
   </section>
@@ -1131,39 +1146,6 @@
           </div>
         </section>
       </div>
-
-      <!-- Bottom 4-Icon Floating Glass Navigation Bar with Interactive Liquid Crystal Lens -->
-      <nav class="lc-tab-bar" id="lcTabBar" aria-label="Profile Navigation">
-        <div class="lc-tab-lens" id="lcTabLens" aria-hidden="true"></div>
-
-        <button type="button" class="lc-tab-btn" data-lc-tab="favorites" aria-label="Favorites">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-          </svg>
-        </button>
-
-        <button type="button" class="lc-tab-btn" data-lc-tab="messages" aria-label="Messages">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-            <path d="M8 9h8M8 13h5"></path>
-          </svg>
-        </button>
-
-        <button type="button" class="lc-tab-btn" data-lc-tab="bag" aria-label="Cart or Portfolio Bag">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M6 2L3 7v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V7l-3-5H6z"></path>
-            <path d="M3 7h18"></path>
-            <path d="M16 11a4 4 0 0 1-8 0"></path>
-          </svg>
-        </button>
-
-        <button type="button" class="lc-tab-btn active" data-lc-tab="profile" aria-label="Profile">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="8" r="4"></circle>
-            <path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path>
-          </svg>
-        </button>
-      </nav>
     </div>
   </div>
 
@@ -1381,8 +1363,19 @@
     </div>
   </div>
 
+  <!-- Custom Liquid Glass Bottom-Sheet Selector -->
+  <div id="glassSelectBackdrop" class="glass-select-backdrop hidden" role="dialog" aria-modal="true" aria-label="Select Option">
+    <div class="glass-select-sheet">
+      <div class="glass-select-head">
+        <span id="glassSelectTitle">Choose Option</span>
+        <button type="button" id="glassSelectCloseBtn" class="glass-select-close" aria-label="Close">✕</button>
+      </div>
+      <div id="glassSelectOptions" class="glass-select-options"></div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=44" defer></script>
-  <script src="/app.js?v=44" defer></script>
+  <script src="/otp-service.js?v=45" defer></script>
+  <script src="/app.js?v=45" defer></script>
 </body>
 </html>

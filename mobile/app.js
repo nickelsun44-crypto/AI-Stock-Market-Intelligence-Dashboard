@@ -1830,6 +1830,15 @@ function updateWatchButton() {
   btn.classList.toggle("watched", watched);
 }
 
+function formatUserFriendlyEngine(raw) {
+  const txt = String(raw || "").trim();
+  const lower = txt.toLowerCase();
+  if (!txt || lower.includes("fallback") || lower.includes("lexicon") || lower.includes("offline") || lower.includes("local-nlp")) {
+    return "StockAI Intelligence";
+  }
+  return txt;
+}
+
 async function loadStockDetail(ticker) {
   const priceEl = document.getElementById("heroPrice");
   const kpiGridEl = document.querySelector(".kpi-grid");
@@ -1906,7 +1915,8 @@ async function loadStockDetail(ticker) {
   document.getElementById("kpiVal").textContent = `${latest.pe_ratio.toFixed(1)}x P/E`;
   document.getElementById("kpiValSub").textContent = `${sym}${latest.market_cap_b.toFixed(0)}B · Rev ${fmtSigned(latest.revenue_growth_yoy_pct)}`;
 
-  document.getElementById("aiEngineBadge").textContent = data.analysis_engine;
+  const aiBadgeEl = document.getElementById("aiEngineBadge");
+  if (aiBadgeEl) aiBadgeEl.textContent = formatUserFriendlyEngine(data.analysis_engine);
   document.getElementById("aiExecSummary").textContent = data.executive_summary || "No executive summary available.";
   document.getElementById("aiLatestInsight").textContent = data.latest_ai_insight || "No catalyst insight available.";
   document.getElementById("scrubReadout").textContent = "Pinch/scroll or drag chart to inspect OHLC, SMA, BB & MACD";
@@ -2308,7 +2318,7 @@ async function askAssistant(question) {
     state.chatHistory.push({ role: "assistant", content: answerText });
     if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
 
-    const metaParts = [data.engine || "google-gemini (gemini-4-neon)", data.language_detected || "auto"];
+    const metaParts = [formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"), data.language_detected || "auto"];
     if (refs) metaParts.push(`Assets: ${refs}`);
     const discHtml = data.disclaimer ? `<div class="chat-disclaimer">${escapeHtml(data.disclaimer)}</div>` : "";
     thinking.innerHTML = `
@@ -2376,11 +2386,11 @@ function setupVoiceInput() {
 
       const aDiv = document.createElement("div");
       aDiv.className = "chat-msg assistant";
-      aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(data.engine || "google-gemini (gemini-4-neon)")} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
+      aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"))} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
       feed.appendChild(aDiv);
 
       document.getElementById("orbReplyBox").innerHTML =
-        `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(data.engine || "google-gemini (gemini-4-neon)")} · ${escapeHtml(data.language_detected || "auto")}</div>` +
+        `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"))} · ${escapeHtml(data.language_detected || "auto")}</div>` +
         formatChatMarkdown(ans);
 
       if (data.action) {
@@ -3106,7 +3116,7 @@ function renderDailyHfUpdate(ov) {
 
   const brief = ov.daily_llm_brief || {};
   if (dateEl) dateEl.textContent = `(${brief.market_date || mktDate || "Today"})`;
-  if (engEl) engEl.textContent = brief.engine || "Hugging Face Gemma-3 · Auto";
+  if (engEl) engEl.textContent = formatUserFriendlyEngine(brief.engine || "StockAI Intelligence");
   if (sumEl) {
     if (brief.summary) {
       sumEl.innerHTML = formatChatMarkdown(brief.summary);
@@ -4146,16 +4156,17 @@ function initLiquidCrystalProfile() {
   const themeLbl = document.getElementById("lcThemeLabel");
   const tabBar = document.getElementById("lcTabBar");
   const lens = document.getElementById("lcTabLens");
-  if (!modal || !tabBar || !lens) return;
+  if (!modal) return;
 
   const tabs = ["favorites", "messages", "bag", "profile"];
-  const tabBtns = Array.from(tabBar.querySelectorAll(".lc-tab-btn"));
+  const tabBtns = tabBar ? Array.from(tabBar.querySelectorAll(".lc-tab-btn")) : [];
   let activeIdx = 3; // Profile active by default
   let isDragging = false;
   let stretchTimer = null;
 
   const applyTheme = (mode) => {
-    const clean = mode === "dark" ? "dark" : "light";
+    const clean = mode === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", clean);
     modal.setAttribute("data-lc-theme", clean);
     const acctModalEl = document.getElementById("accountModal");
     if (acctModalEl) acctModalEl.setAttribute("data-lc-theme", clean);
@@ -4163,7 +4174,7 @@ function initLiquidCrystalProfile() {
     if (themeIco) themeIco.textContent = clean === "dark" ? "☀️" : "🌙";
     if (themeLbl) themeLbl.textContent = clean === "dark" ? "Light" : "Dark";
   };
-  applyTheme(localStorage.getItem("aistock_lc_theme") || "light");
+  applyTheme(localStorage.getItem("aistock_lc_theme") || "dark");
 
   const syncData = () => {
     const u = state.user || {};
@@ -4217,6 +4228,7 @@ function initLiquidCrystalProfile() {
   };
 
   const setLensIndex = (idx, animateStretch = true) => {
+    if (!tabBar || !lens) return;
     const clamped = Math.max(0, Math.min(3, idx));
     activeIdx = clamped;
     const key = tabs[clamped];
@@ -4261,7 +4273,8 @@ function initLiquidCrystalProfile() {
   let lastX = 0;
   let moved = false;
 
-  tabBar.addEventListener("pointerdown", (e) => {
+  if (tabBar && lens) {
+    tabBar.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     pointerDown = true;
     pointerId = e.pointerId;
@@ -4312,6 +4325,7 @@ function initLiquidCrystalProfile() {
   };
   tabBar.addEventListener("pointerup", endDrag);
   tabBar.addEventListener("pointercancel", endDrag);
+  }
 
   window.__openLcProfileModal = () => {
     syncData();
@@ -4403,9 +4417,72 @@ function initLiquidCrystalProfile() {
   setLensIndex(3, false);
 }
 
+function initLiquidGlassSelects() {
+  const backdrop = document.getElementById("glassSelectBackdrop");
+  const titleEl = document.getElementById("glassSelectTitle");
+  const optsEl = document.getElementById("glassSelectOptions");
+  const closeBtn = document.getElementById("glassSelectCloseBtn");
+  if (!backdrop || !optsEl) return;
+
+  const closeSheet = () => backdrop.classList.add("hidden");
+  if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeSheet();
+  });
+
+  document.querySelectorAll("select.sort-select, select.country-code-select, select#bugCategory").forEach((sel) => {
+    if (sel.dataset.glassInit === "1") return;
+    sel.dataset.glassInit = "1";
+    sel.style.display = "none";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "glass-select-trigger";
+    if (sel.style.width) btn.style.width = sel.style.width;
+    if (sel.style.flex) btn.style.flex = sel.style.flex;
+
+    const labelSpan = document.createElement("span");
+    const caretSpan = document.createElement("span");
+    caretSpan.className = "glass-select-caret";
+    caretSpan.textContent = "▾";
+    btn.appendChild(labelSpan);
+    btn.appendChild(caretSpan);
+
+    const syncLabel = () => {
+      const opt = sel.options[sel.selectedIndex];
+      labelSpan.textContent = opt ? opt.textContent : "Select";
+    };
+    syncLabel();
+
+    sel.parentNode.insertBefore(btn, sel.nextSibling);
+    sel.addEventListener("change", syncLabel);
+    new MutationObserver(syncLabel).observe(sel, { childList: true, subtree: true });
+
+    btn.addEventListener("click", () => {
+      if (titleEl) titleEl.textContent = sel.getAttribute("aria-label") || "Select Option";
+      optsEl.innerHTML = "";
+      Array.from(sel.options).forEach((opt) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `glass-select-opt ${opt.value === sel.value ? "active" : ""}`;
+        item.innerHTML = `<span>${escapeHtml(opt.textContent)}</span>${opt.value === sel.value ? "<span>✓</span>" : ""}`;
+        item.addEventListener("click", () => {
+          sel.value = opt.value;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          syncLabel();
+          closeSheet();
+        });
+        optsEl.appendChild(item);
+      });
+      backdrop.classList.remove("hidden");
+    });
+  });
+}
+
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
 initLiquidGlassBottomBar();
 initLiquidCrystalProfile();
+initLiquidGlassSelects();
 checkAuthAndBoot();
