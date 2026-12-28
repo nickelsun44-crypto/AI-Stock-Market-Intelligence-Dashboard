@@ -1197,6 +1197,38 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json(res)
             return
 
+        if parsed.path == "/api/user/password":
+            user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            if user is None:
+                self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            current_pw = str(body.get("current_password", ""))
+            new_pw = str(body.get("new_password", ""))
+            res = PORTFOLIO_STORE.change_or_set_password(
+                user_id=user["id"],
+                current_password=current_pw,
+                new_password=new_pw,
+            )
+            if "error" in res:
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+            fb_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+            email = (user.get("email") or user.get("login_id") or "").strip().lower()
+            if fb_key and "@" in email and len(new_pw) >= 6:
+                try:
+                    fb_req = urllib.request.Request(
+                        f"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={urllib.parse.quote(fb_key)}",
+                        data=json.dumps({"email": email, "password": new_pw, "returnSecureToken": False}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    urllib.request.urlopen(fb_req, timeout=4).close()
+                except Exception:
+                    pass
+            self._send_json(res)
+            return
+
         if parsed.path == "/api/bugs":
             current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
             res = PORTFOLIO_STORE.create_bug_report(

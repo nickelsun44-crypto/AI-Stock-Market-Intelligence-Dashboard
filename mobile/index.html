@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=49" />
+  <link rel="stylesheet" href="/styles.css?v=50" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -1262,6 +1262,20 @@
             </div>
           </div>
 
+          <div class="setting-row" id="acctPasswordCard" style="flex-direction:column;align-items:stretch;gap:8px;">
+            <div>
+              <div class="setting-title" id="acctPasswordTitle">Change Password</div>
+              <div class="setting-desc" id="acctPasswordDesc">Update your password or create one for your Google email</div>
+            </div>
+            <div id="acctCurrentPassWrap">
+              <input type="password" id="acctCurrentPassInput" class="celestial-input" placeholder="Current password" autocomplete="current-password" />
+            </div>
+            <input type="password" id="acctNewPassInput" class="celestial-input" placeholder="New password (min 6 chars)" autocomplete="new-password" />
+            <input type="password" id="acctConfirmPassInput" class="celestial-input" placeholder="Confirm new password" autocomplete="new-password" />
+            <div id="acctPasswordMsg" class="acct-inline-msg hidden"></div>
+            <button type="button" class="celestial-chip-btn active" id="acctSavePasswordBtn" style="align-self:flex-start;">Save Password</button>
+          </div>
+
           <div class="acct-logout-wrap">
             <button type="button" class="acct-logout-btn" id="acctLogoutBtn">⎋ Sign Out of Terminal</button>
           </div>
@@ -1346,7 +1360,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=49" defer></script>
-  <script src="/app.js?v=49" defer></script>
+  <script src="/otp-service.js?v=50" defer></script>
+  <script src="/app.js?v=50" defer></script>
 </body>
 </html>

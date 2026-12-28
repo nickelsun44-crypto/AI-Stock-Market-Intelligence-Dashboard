@@ -62,9 +62,9 @@
   async function sendOtp({ phone, countryCode = "+91", purpose = "login" }) {
     const cfg = await getConfig();
 
-    // For normal account phone linking when dev OTP fallback is enabled (and no Twilio/MSG91/Fast2SMS),
+    // For account phone linking and forgot-password reset when dev OTP fallback is enabled (no paid SMS gateway),
     // use /api/auth/otp/send so the simulated SMS boom notification displays the verification OTP.
-    const preferDevForLink = purpose === "link_phone" && !cfg.server_sms_configured && cfg.dev_otp_enabled;
+    const preferDevForLink = (purpose === "link_phone" || purpose === "reset") && !cfg.server_sms_configured && cfg.dev_otp_enabled;
 
     // Prefer Firebase Phone Auth when configured without server SMS gateway
     if (!preferDevForLink && !cfg.server_sms_configured && cfg.firebase_configured && cfg.firebase_config) {

@@ -273,6 +273,20 @@ function syncUserProfileUI() {
     c.classList.toggle("active", c.dataset.avatarStyle === avatarStyle);
   });
   if (u.settings) applyUserSettings(u.settings);
+
+  const pwTitle = document.getElementById("acctPasswordTitle");
+  const pwDesc = document.getElementById("acctPasswordDesc");
+  const curPwWrap = document.getElementById("acctCurrentPassWrap");
+  if (pwTitle && pwDesc && curPwWrap) {
+    const hasPw = Boolean(u.has_password);
+    pwTitle.textContent = hasPw ? "Change Password" : "Create Password for Google Email";
+    pwDesc.textContent = hasPw
+      ? "Update your current account password"
+      : `Set a password for ${u.email || u.login_id} so you can also sign in with Email & Password`;
+    curPwWrap.classList.toggle("hidden", !hasPw);
+  }
+  const toggleLinkBtn = document.getElementById("toggleLinkPhoneBtn");
+  if (toggleLinkBtn) toggleLinkBtn.textContent = u.phone ? "Update Phone" : "Link Phone";
 }
 
 async function fetchRealUserProfile({ phone = "", countryCode = "+91", token = "" } = {}) {
@@ -681,11 +695,13 @@ async function checkAuthAndBoot() {
     window.CelestialOtpService.getConfig().then((cfg) => {
       const hint = document.getElementById("smsModeHint");
       if (!hint) return;
-      hint.textContent = cfg.live_sms_configured
+      hint.textContent = cfg.server_sms_configured
         ? `Real SMS OTP active (${cfg.provider})`
         : cfg.dev_otp_enabled
           ? "Instant Message OTP active"
-          : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)";
+          : (cfg.live_sms_configured
+              ? `Real SMS OTP active (${cfg.provider})`
+              : "SMS gateway required (.env: Firebase / Twilio / MSG91 / Fast2SMS)");
     }).catch(() => {});
   }
   try {
@@ -3932,6 +3948,70 @@ function bindAccountEvents() {
     });
   }
 
+  const savePwBtn = document.getElementById("acctSavePasswordBtn");
+  if (savePwBtn) {
+    savePwBtn.addEventListener("click", async () => {
+      const curInp = document.getElementById("acctCurrentPassInput");
+      const newInp = document.getElementById("acctNewPassInput");
+      const confInp = document.getElementById("acctConfirmPassInput");
+      const msgEl = document.getElementById("acctPasswordMsg");
+      const curPw = curInp ? curInp.value : "";
+      const newPw = newInp ? newInp.value : "";
+      const confPw = confInp ? confInp.value : "";
+      if (msgEl) msgEl.className = "acct-inline-msg hidden";
+
+      if (newPw.length < 6) {
+        if (msgEl) {
+          msgEl.textContent = "New password must be at least 6 characters.";
+          msgEl.className = "acct-inline-msg err";
+        }
+        return;
+      }
+      if (newPw !== confPw) {
+        if (msgEl) {
+          msgEl.textContent = "New password and confirm password do not match.";
+          msgEl.className = "acct-inline-msg err";
+        }
+        return;
+      }
+      const headers = { "Content-Type": "application/json" };
+      if (state.token) headers.Authorization = `Bearer ${state.token}`;
+      try {
+        const res = await fetch("/api/user/password", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ current_password: curPw, new_password: newPw })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          if (msgEl) {
+            msgEl.textContent = data.error || "Could not update password.";
+            msgEl.className = "acct-inline-msg err";
+          }
+          return;
+        }
+        if (data.user) {
+          state.user = data.user;
+          localStorage.setItem("aistock_user", JSON.stringify(data.user));
+          syncUserProfileUI();
+        }
+        if (curInp) curInp.value = "";
+        if (newInp) newInp.value = "";
+        if (confInp) confInp.value = "";
+        if (msgEl) {
+          msgEl.textContent = "Password saved! You can sign in with this email & password anytime.";
+          msgEl.className = "acct-inline-msg ok";
+        }
+        showToast("Password updated!");
+      } catch {
+        if (msgEl) {
+          msgEl.textContent = "Network error while saving password.";
+          msgEl.className = "acct-inline-msg err";
+        }
+      }
+    });
+  }
+
   document.getElementById("acctLogoutBtn").addEventListener("click", performLogout);
 
   // About Us Legal Links
@@ -4379,7 +4459,17 @@ function initLiquidCrystalProfile() {
       if (li) li.focus();
     }, 60);
   });
-  if (rowPass) rowPass.addEventListener("click", () => openAcct("settings"));
+  if (rowPass) rowPass.addEventListener("click", () => {
+    openAcct("settings");
+    setTimeout(() => {
+      const card = document.getElementById("acctPasswordCard");
+      const targetInp = (state.user && state.user.has_password)
+        ? document.getElementById("acctCurrentPassInput")
+        : document.getElementById("acctNewPassInput");
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (targetInp) targetInp.focus();
+    }, 80);
+  });
   if (rowHelp) rowHelp.addEventListener("click", () => openAcct("bug"));
   if (rowLogout) rowLogout.addEventListener("click", () => {
     modal.classList.add("hidden");

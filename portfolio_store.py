@@ -233,6 +233,7 @@ class UserPortfolioStore:
             "phone": (row["phone"] if "phone" in keys else "") or "",
             "username": (row["username"] if "username" in keys else "") or "",
             "avatar_style": (row["avatar_style"] if "avatar_style" in keys else "celestial-gold") or "celestial-gold",
+            "has_password": bool(row["password_hash"]) if "password_hash" in keys else False,
             "settings": self._parse_settings(row["settings_json"] if "settings_json" in keys else "{}"),
         }
 
@@ -314,7 +315,10 @@ class UserPortfolioStore:
         display_name = full_name.strip() or clean_email.split("@")[0].replace(".", " ").title()
         now = dt.datetime.now().isoformat(timespec="seconds")
         with self._lock, self._connect() as conn:
-            user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_email,)).fetchone()
+            user_row = conn.execute(
+                "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+                (clean_email, clean_email),
+            ).fetchone()
             if user_row is None:
                 uname = self._make_unique_username(conn, clean_email.split("@")[0])
                 cur = conn.execute(
@@ -614,6 +618,28 @@ class UserPortfolioStore:
             conn.execute("UPDATE otp_codes SET reset_token = '' WHERE id = ?", (otp_row["id"],))
             conn.commit()
             return {"reset": True, "phone": phone}
+
+    def change_or_set_password(
+        self,
+        user_id: int,
+        current_password: str,
+        new_password: str,
+    ) -> Dict[str, Any]:
+        if len(new_password or "") < 6:
+            return {"error": "New password must be at least 6 characters."}
+        with self._lock, self._connect() as conn:
+            user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if user_row is None:
+                return {"error": "User not found.", "code": "USER_NOT_FOUND"}
+            existing_hash = user_row["password_hash"] or ""
+            if existing_hash:
+                if not current_password or not self._verify_password(current_password, existing_hash):
+                    return {"error": "Current password is incorrect."}
+            pw_hash = self._hash_password(new_password)
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id))
+            updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            conn.commit()
+            return {"ok": True, "user": self._serialize_user(updated)}
 
     def update_user_profile(
         self,

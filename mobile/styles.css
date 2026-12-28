@@ -4771,13 +4771,17 @@ html, body {
 
 .top-bar .brand-sub,
 .top-bar .header-clock,
+.top-bar .clock-pill,
+#liveClockPill,
 .top-bar .muted,
 .app-header .brand-sub,
 .app-header .header-clock,
 .app-header .muted {
-  color: #334155 !important;
+  color: #0F172A !important;
 }
 
+.top-bar .clock-pill,
+#liveClockPill,
 .top-bar .icon-btn,
 .app-header .icon-btn {
   background: rgba(15, 23, 42, 0.06);
