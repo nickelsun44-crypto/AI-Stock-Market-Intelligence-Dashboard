@@ -977,6 +977,19 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
                 self._send_json(res, status=status)
                 return
+            # Best-effort cloud backup in Firebase Email/Password so accounts survive Render restarts
+            fb_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+            if fb_key and "@" in login_id and len(password) >= 6:
+                try:
+                    fb_req = urllib.request.Request(
+                        f"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={urllib.parse.quote(fb_key)}",
+                        data=json.dumps({"email": login_id.lower(), "password": password, "returnSecureToken": False}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    urllib.request.urlopen(fb_req, timeout=4).close()
+                except Exception:
+                    pass
             cookie = f"aistock_session={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600"
             self._send_json({"authenticated": True, **res}, set_cookie=cookie)
             return
@@ -986,6 +999,29 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             password = str(body.get("password", ""))
             country_code = str(body.get("country_code", "+91")).strip()
             res = PORTFOLIO_STORE.authenticate_user(login_id, password, country_code=country_code)
+            if "error" in res:
+                # If local SQLite was reset on Render, verify against Firebase Email/Password backup and restore user
+                fb_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
+                if fb_key and "@" in login_id:
+                    try:
+                        fb_req = urllib.request.Request(
+                            f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={urllib.parse.quote(fb_key)}",
+                            data=json.dumps({"email": login_id.lower(), "password": password, "returnSecureToken": True}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(fb_req, timeout=5) as fb_resp:
+                            fb_data = json.loads(fb_resp.read().decode("utf-8"))
+                        if fb_data.get("localId"):
+                            restored = PORTFOLIO_STORE.register_user(
+                                login_id.lower(),
+                                password,
+                                full_name=fb_data.get("displayName") or login_id.split("@")[0].title(),
+                            )
+                            if "token" in restored:
+                                res = restored
+                    except Exception:
+                        pass
             if "error" in res:
                 self._send_json(res, status=HTTPStatus.UNAUTHORIZED)
                 return

@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=48" />
+  <link rel="stylesheet" href="/styles.css?v=49" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -110,10 +110,6 @@
             <span class="google-btn-label" id="googleBtnLabel">Continue with Google</span>
           </button>
           <div id="googleInlineError" class="auth-error hidden" role="alert" aria-live="polite" style="margin-top:8px;"></div>
-
-          <button type="button" class="liquid-google-btn" id="phoneSignBtn" style="margin-top:10px;">
-            <span class="google-btn-label">📱 Continue with Phone OTP</span>
-          </button>
 
           <div class="crystal-switch-row">
             <span class="crystal-switch-copy">Don't have an account?</span>
@@ -251,31 +247,6 @@
             <span class="liquid-btn-label">Send Reset OTP</span>
           </button>
           <button type="button" class="auth-back-link" id="forgotBackBtn">← Back to Login</button>
-        </form>
-      </div>
-
-      <!-- STEP 3C: PHONE OTP LOGIN ENTRY -->
-      <div id="phoneLoginStep" class="hidden auth-pane-active">
-        <div class="otp-step-head">
-          <span class="otp-purpose-pill">Phone OTP Login</span>
-          <p class="otp-target-copy">Enter your mobile number to sign in via Firebase OTP.</p>
-        </div>
-        <form id="phoneLoginForm" class="liquid-form" novalidate>
-          <div class="phone-input-row">
-            <select id="phoneLoginCountryCode" class="country-code-select" aria-label="Login Country Code">
-              <option value="+91" selected>🇮🇳 +91</option>
-              <option value="+1">🇺🇸 +1</option>
-              <option value="+44">🇬🇧 +44</option>
-              <option value="+971">🇦🇪 +971</option>
-              <option value="+65">🇸🇬 +65</option>
-            </select>
-            <input type="tel" id="phoneLoginInput" class="liquid-input phone-num-input" inputmode="numeric" maxlength="10" placeholder="10-digit Mobile Number" />
-          </div>
-          <div id="phoneLoginError" class="auth-error hidden"></div>
-          <button type="submit" class="liquid-submit-btn" id="phoneLoginSendOtpBtn">
-            <span class="liquid-btn-label">Send Login OTP</span>
-          </button>
-          <button type="button" class="auth-back-link" id="phoneLoginBackBtn">← Back to Login</button>
         </form>
       </div>
 
@@ -1375,7 +1346,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=48" defer></script>
-  <script src="/app.js?v=48" defer></script>
+  <script src="/otp-service.js?v=49" defer></script>
+  <script src="/app.js?v=49" defer></script>
 </body>
 </html>

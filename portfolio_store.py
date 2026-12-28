@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -18,7 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DB_PATH = Path(__file__).resolve().parent / "stockai_user_data.db"
+DB_PATH = Path(os.getenv("STOCKAI_DB_PATH", str(Path(__file__).resolve().parent / "stockai_user_data.db")))
 
 
 class UserPortfolioStore:
@@ -189,7 +190,7 @@ class UserPortfolioStore:
     @staticmethod
     def normalize_phone(phone_raw: str, country_code: str = "+91") -> str:
         raw = str(phone_raw or "").strip()
-        if not raw:
+        if not raw or "@" in raw:
             return ""
         digits_only = re.sub(r"\D", "", raw)
         if raw.startswith("+"):
@@ -291,11 +292,14 @@ class UserPortfolioStore:
         with self._lock, self._connect() as conn:
             if norm_phone:
                 user_row = conn.execute(
-                    "SELECT * FROM users WHERE login_id = ? OR phone = ?",
-                    (clean_id, norm_phone),
+                    "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ? OR LOWER(username) = ? OR phone = ?",
+                    (clean_id, clean_id, clean_id, norm_phone),
                 ).fetchone()
             else:
-                user_row = conn.execute("SELECT * FROM users WHERE login_id = ?", (clean_id,)).fetchone()
+                user_row = conn.execute(
+                    "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ? OR LOWER(username) = ?",
+                    (clean_id, clean_id, clean_id),
+                ).fetchone()
             if user_row is None or not user_row["password_hash"]:
                 return {"error": "Invalid Login ID / Phone or Password."}
             if not self._verify_password(password, user_row["password_hash"]):
