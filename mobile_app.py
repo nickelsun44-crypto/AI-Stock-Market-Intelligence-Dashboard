@@ -543,8 +543,9 @@ def _sms_provider_status() -> Dict[str, Any]:
     fast_ok = bool((os.getenv("FAST2SMS_API_KEY") or os.getenv("VITE_SMS_API_KEY") or "").strip())
     fb_cfg = _firebase_web_config()
     fb_ok = bool(fb_cfg)
-    live_configured = twilio_ok or msg91_ok or fast_ok or fb_ok
-    dev_fallback = (not live_configured) and _dev_otp_fallback_enabled()
+    server_sms_ok = twilio_ok or msg91_ok or fast_ok
+    live_configured = server_sms_ok or fb_ok
+    dev_fallback = (not server_sms_ok) and _dev_otp_fallback_enabled()
     provider = (
         "twilio"
         if twilio_ok
