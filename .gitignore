@@ -11,3 +11,5 @@ venv/
 .ipynb_checkpoints/
 *.db
 *.sqlite3
+serviceAccountKey.json
+firebase_config.json

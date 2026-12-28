@@ -19,6 +19,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 from hf_assistant import HuggingFaceStockAssistant
+from firebase_auth import render_firebase_phone_login, render_sidebar_user_badge
 from stock_ai_pipeline import MARKET_CSV_PATH, SENTIMENT_CSV_PATH, run_pipeline
 
 
@@ -221,10 +222,14 @@ def build_candlestick_figure(df_ticker: pd.DataFrame, ticker: str, show_sma20: b
 
 
 def main() -> None:
+    if not render_firebase_phone_login():
+        return
+
     market_df, sentiment_df = load_datasets()
 
     # Sidebar Controls
     with st.sidebar:
+        render_sidebar_user_badge()
         st.title("⚡ Market AI Controls")
         st.caption("Power BI + Python + LLM Intelligence")
 
