@@ -106,7 +106,7 @@ _load_local_env_files()
 DEFAULT_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
 DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-neon")
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 DEFAULT_GEMINI_FALLBACK = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-flash-latest")
 DEFAULT_CLOUD_MODEL = os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
 DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
@@ -463,6 +463,17 @@ class HuggingFaceStockAssistant:
         if is_spot_commodity_rate and not has_explicit_stock_term:
             return False
 
+        is_conceptual = bool(
+            re.search(r"\b((?:na|nan|nu)\s+(?:enna|ena)|endral\s+enna|what\s+is|what\s+are|define|meaning\s+of|explain|how\s+does|how\s+to|basics)\b", q_lower)
+            or re.search(r"\b(?:stock|share|market|trading|rsi|macd|bollinger|dividend|pe)\s+(?:na|nan|nu)?\s*(?:enna|ena|meaning|basics)\b", q_lower)
+            or any(t in question for t in ("என்றால் என்ன", "என்ன என்பது", "விளக்கவும்"))
+        )
+        if is_conceptual:
+            # Only treat conceptual questions as live market queries if they explicitly name a specific asset ticker
+            mentions_ticker = any(cls._matches_asset(question, q_lower, raw_tokens, tokens, s) for s in overview_stocks)
+            if not mentions_ticker:
+                return False
+
         # Explicit stock/commodity symbol or company name always triggers grounded data
         for s in overview_stocks:
             if cls._matches_asset(question, q_lower, raw_tokens, tokens, s):
@@ -479,14 +490,6 @@ class HuggingFaceStockAssistant:
             or has_explicit_stock_term
             or any(p in q_lower for p in ("this stock", "intha stock", "current stock", "epdi iruku", "eppadi iruku"))
         )
-
-        is_conceptual = bool(
-            re.search(r"\b((?:na|nan|nu)\s+(?:enna|ena)|endral\s+enna|what\s+is|what\s+are|define|meaning\s+of|explain|how\s+does|how\s+to|basics)\b", q_lower)
-            or re.search(r"\b(?:stock|share|market|trading|rsi|macd|bollinger|dividend|pe)\s+(?:enna|ena|meaning|basics)\b", q_lower)
-            or any(t in question for t in ("என்றால் என்ன", "என்ன என்பது", "விளக்கவும்"))
-        )
-        if is_conceptual and not has_live_intent:
-            return False
 
         if has_live_intent:
             return True
@@ -821,7 +824,7 @@ class HuggingFaceStockAssistant:
             headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
             method="POST",
         )
-        timeout_sec = 5 if model_name == "gemini-flash-latest" else 25
+        timeout_sec = 20 if model_name == "gemini-flash-latest" else 25
         try:
             with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -974,6 +977,13 @@ class HuggingFaceStockAssistant:
         overview_stocks: List[Dict[str, Any]],
     ) -> str:
         if not is_market:
+            q_low = question.lower()
+            if "stock" in q_low and ("enna" in q_low or "ena" in q_low or "what is" in q_low):
+                if lang == "tanglish":
+                    return "Stock na oru company oda chinna ownership share dhaan. Neenga oru company oda stock vaangina, antha company profit la ungalukum oru pangu kidaikum."
+                if lang == "tamil":
+                    return "பங்கு (Stock) என்பது ஒரு நிறுவனத்தின் உரிமையில் ஒரு சிறிய பகுதியாகும். ஒரு நிறுவனத்தின் பங்கை வாங்கும்போது அதன் வளர்ச்சியில் நீங்களும் பங்குதாரர் ஆகிறீர்கள்."
+                return "A stock represents a share of ownership in a company. When you buy a stock, you own a small piece of that company and can benefit as it grows."
             if lang == "tamil":
                 return "நேரலை இணையத் தகவல் தற்போது கிடைக்கவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்."
             if lang == "hindi":

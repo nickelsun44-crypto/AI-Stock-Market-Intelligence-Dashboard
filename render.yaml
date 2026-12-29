@@ -29,3 +29,5 @@ services:
         sync: false
       - key: FIREBASE_APP_ID
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
