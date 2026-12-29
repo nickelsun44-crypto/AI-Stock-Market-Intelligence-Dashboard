@@ -1408,12 +1408,6 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
         if parsed.path in ("/api/assistant", "/api/voice-query"):
             is_voice_endpoint = parsed.path == "/api/voice-query"
-            if is_voice_endpoint and not os.environ.get("GEMINI_API_KEY", "").strip() and not AI_ASSISTANT._get_gemini_api_key():
-                self._send_json(
-                    {"error": "Server configuration error: GEMINI_API_KEY environment variable is not set."},
-                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
-                )
-                return
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
             history = body.get("history")

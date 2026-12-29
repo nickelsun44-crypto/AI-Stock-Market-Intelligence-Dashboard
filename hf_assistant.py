@@ -978,6 +978,56 @@ class HuggingFaceStockAssistant:
     ) -> str:
         if not is_market:
             q_low = question.lower()
+            if any(w in q_low for w in ("gold", "thangam", "தங்கம்", "தங்க", "सोने", "सोना")):
+                gold = next((s for s in overview_stocks if s.get("ticker") == "GC=F"), None)
+                if gold:
+                    usd_oz = float(gold.get("close", 0.0))
+                    chg = float(gold.get("daily_return_pct", 0.0))
+                    usd_inr = 85.5
+                    try:
+                        req = urllib.request.Request(
+                            "https://query1.finance.yahoo.com/v8/finance/chart/USDINR=X?range=1d&interval=1d",
+                            headers={"User-Agent": "Mozilla/5.0"},
+                        )
+                        with urllib.request.urlopen(req, timeout=3) as resp:
+                            fx = json.loads(resp.read().decode("utf-8"))
+                            meta_p = fx["chart"]["result"][0]["meta"].get("regularMarketPrice")
+                            if meta_p:
+                                usd_inr = float(meta_p)
+                    except Exception:
+                        pass
+                    inr_24k_10g = (usd_oz / 31.1035) * 10.0 * usd_inr
+                    inr_22k_10g = inr_24k_10g * (22.0 / 24.0)
+                    if lang == "tamil":
+                        return (
+                            f"இன்றைய தங்கம் விலை: சர்வதேச சந்தையில் அவுன்ஸ் ஒன்றுக்கு ${usd_oz:,.2f} ({chg:+.2f}%). "
+                            f"இந்திய மதிப்பில் 24K (10 கிராம்) சுமார் ₹{inr_24k_10g:,.0f} மற்றும் 22K (10 கிராம்) சுமார் ₹{inr_22k_10g:,.0f} (வரிகள் தவிர்த்து)."
+                        )
+                    if lang == "tanglish":
+                        return (
+                            f"Innaiku gold rate global market la ${usd_oz:,.2f} per ounce ({chg:+.2f}%). "
+                            f"India estimate 24K 10g ₹{inr_24k_10g:,.0f} matrum 22K 10g ₹{inr_22k_10g:,.0f} iruku (local tax extra)."
+                        )
+                    if lang == "hindi":
+                        return (
+                            f"आज सोने का भाव अंतरराष्ट्रीय बाजार में ${usd_oz:,.2f} प्रति औंस ({chg:+.2f}%) है। "
+                            f"भारत में 24K (10 ग्राम) लगभग ₹{inr_24k_10g:,.0f} और 22K लगभग ₹{inr_22k_10g:,.0f} है।"
+                        )
+                    return (
+                        f"Today's live global gold rate is ${usd_oz:,.2f} per troy ounce ({chg:+.2f}%). "
+                        f"In India, that converts to approximately ₹{inr_24k_10g:,.0f} per 10g for 24K and ₹{inr_22k_10g:,.0f} per 10g for 22K (excluding local GST/making charges)."
+                    )
+            if any(w in q_low for w in ("silver", "velli", "வெள்ளி", "चांदी")):
+                silver = next((s for s in overview_stocks if s.get("ticker") == "SI=F"), None)
+                if silver:
+                    usd_oz = float(silver.get("close", 0.0))
+                    chg = float(silver.get("daily_return_pct", 0.0))
+                    inr_kg = (usd_oz / 31.1035) * 1000.0 * 85.5
+                    if lang == "tamil":
+                        return f"இன்றைய வெள்ளி விலை: சர்வதேச சந்தையில் ${usd_oz:,.2f}/oz ({chg:+.2f}%), இந்தியாவில் 1 கிலோ சுமார் ₹{inr_kg:,.0f}."
+                    if lang == "tanglish":
+                        return f"Innaiku silver rate ${usd_oz:,.2f} per ounce ({chg:+.2f}%), India la 1kg approx ₹{inr_kg:,.0f} iruku."
+                    return f"Today's live global silver rate is ${usd_oz:,.2f} per ounce ({chg:+.2f}%), approximately ₹{inr_kg:,.0f} per kg in India."
             if "stock" in q_low and ("enna" in q_low or "ena" in q_low or "what is" in q_low):
                 if lang == "tanglish":
                     return "Stock na oru company oda chinna ownership share dhaan. Neenga oru company oda stock vaangina, antha company profit la ungalukum oru pangu kidaikum."
