@@ -1402,16 +1402,22 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
                 updated = [ln for ln in existing if not ln.startswith("GEMINI_API_KEY=") and not ln.startswith("VITE_GEMINI_API_KEY=")]
                 updated.append(f"GEMINI_API_KEY={gemini_key}")
-                updated.append(f"VITE_GEMINI_API_KEY={gemini_key}")
                 env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
             self._send_json({"saved": True, "status": AI_ASSISTANT.status()})
             return
 
-        if parsed.path == "/api/assistant":
+        if parsed.path in ("/api/assistant", "/api/voice-query"):
+            is_voice_endpoint = parsed.path == "/api/voice-query"
+            if is_voice_endpoint and not os.environ.get("GEMINI_API_KEY", "").strip() and not AI_ASSISTANT._get_gemini_api_key():
+                self._send_json(
+                    {"error": "Server configuration error: GEMINI_API_KEY environment variable is not set."},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+                return
             question = str(body.get("question", "")).strip()
             focus_ticker = body.get("focus_ticker")
             history = body.get("history")
-            voice_mode = bool(body.get("voice_mode", False))
+            voice_mode = True if is_voice_endpoint else bool(body.get("voice_mode", False))
             if not question:
                 self._send_json({"error": "Please enter a question."}, status=HTTPStatus.BAD_REQUEST)
                 return

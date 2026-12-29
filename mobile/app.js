@@ -361,7 +361,28 @@ function speakText(text, langHint, onDone) {
   const utter = new SpeechSynthesisUtterance(clean.slice(0, 750));
   const hasTamil = /[\u0B80-\u0BFF]/.test(clean);
   const hasHindi = /[\u0900-\u097F]/.test(clean);
-  const targetLang = hasTamil || langHint === "tamil" ? "ta-IN" : (hasHindi ? "hi-IN" : "en-IN");
+  const hasTelugu = /[\u0C00-\u0C7F]/.test(clean);
+  const hasMalayalam = /[\u0D00-\u0D7F]/.test(clean);
+  const hasKannada = /[\u0C80-\u0CFF]/.test(clean);
+  const hasArabic = /[\u0600-\u06FF]/.test(clean);
+  const langMap = {
+    tamil: "ta-IN",
+    hindi: "hi-IN",
+    telugu: "te-IN",
+    malayalam: "ml-IN",
+    kannada: "kn-IN",
+    arabic: "ar-SA",
+    spanish: "es-ES",
+    french: "fr-FR",
+    german: "de-DE",
+  };
+  let targetLang = langMap[String(langHint || "").toLowerCase()] || "en-IN";
+  if (hasTamil) targetLang = "ta-IN";
+  else if (hasHindi) targetLang = "hi-IN";
+  else if (hasTelugu) targetLang = "te-IN";
+  else if (hasMalayalam) targetLang = "ml-IN";
+  else if (hasKannada) targetLang = "kn-IN";
+  else if (hasArabic) targetLang = "ar-SA";
   utter.lang = targetLang;
   const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
   if (voices.length) {
@@ -2418,7 +2439,7 @@ function setupVoiceInput() {
     feed.appendChild(uDiv);
 
     try {
-      const res = await fetch("/api/assistant", {
+      const res = await fetch("/api/voice-query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -103,10 +103,7 @@ def _load_local_env_files() -> None:
 
 _load_local_env_files()
 
-DEFAULT_GEMINI_API_KEY = (
-    os.getenv("GEMINI_API_KEY", "").strip()
-    or os.getenv("VITE_GEMINI_API_KEY", "").strip()
-)
+DEFAULT_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
 DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-neon")
@@ -214,20 +211,14 @@ class HuggingFaceStockAssistant:
 
     @staticmethod
     def _get_gemini_api_key() -> str:
-        return (
-            os.getenv("GEMINI_API_KEY", "").strip()
-            or os.getenv("VITE_GEMINI_API_KEY", "").strip()
-            or DEFAULT_GEMINI_API_KEY
-        )
+        return os.environ.get("GEMINI_API_KEY", "").strip() or DEFAULT_GEMINI_API_KEY
 
     def set_gemini_key(self, api_key: str) -> None:
         clean = api_key.strip()
         if clean:
             os.environ["GEMINI_API_KEY"] = clean
-            os.environ["VITE_GEMINI_API_KEY"] = clean
         else:
             os.environ["GEMINI_API_KEY"] = DEFAULT_GEMINI_API_KEY
-            os.environ["VITE_GEMINI_API_KEY"] = DEFAULT_GEMINI_API_KEY
         self._last_gemini_error = None
         self._model_cooldowns.clear()
         self._response_cache.clear()
@@ -407,13 +398,27 @@ class HuggingFaceStockAssistant:
         q_lower = question.lower()
         if re.search(r"[\u0B80-\u0BFF]", question):
             return "tamil"
+        if re.search(r"[\u0900-\u097F]", question):
+            return "hindi"
+        if re.search(r"[\u0C00-\u0C7F]", question):
+            return "telugu"
+        if re.search(r"[\u0D00-\u0D7F]", question):
+            return "malayalam"
+        if re.search(r"[\u0C80-\u0CFF]", question):
+            return "kannada"
+        if re.search(r"[\u0600-\u06FF]", question):
+            return "arabic"
         if "in tamil" in q_lower or "tamil la" in q_lower or "tamizhil" in q_lower:
             return "tamil" if "script" in q_lower else "tanglish"
         tokens = set(re.findall(r"[a-zA-Z]+", q_lower))
         if len(tokens & TANGLISH_MARKERS) >= 1 or re.search(r"\b(?:na|nu)\s+(?:enna|ena)\b", q_lower):
             return "tanglish"
-        if re.search(r"[\u0900-\u097F]", question):
-            return "hindi"
+        if re.search(r"[¿¡]|\b(?:hola|precio|oro|hoy|gracias|como|cual|noticias)\b", q_lower):
+            return "spanish"
+        if re.search(r"\b(?:bonjour|quel|prix|aujourd|merci|comment|or)\b", q_lower):
+            return "french"
+        if re.search(r"\b(?:hallo|wie|heute|preis|danke|goldpreis)\b", q_lower):
+            return "german"
         return "english"
 
     @staticmethod
@@ -440,23 +445,41 @@ class HuggingFaceStockAssistant:
         raw_tokens = set(re.findall(r"[A-Za-z0-9&\-\.=]+", question))
         tokens = set(re.findall(r"[a-z0-9&\-\.=]+", q_lower))
 
+        explicit_stock_terms = {
+            "stock", "stocks", "share", "shares", "equity", "equities", "etf", "futures",
+            "nifty", "sensex", "nse", "bse", "nasdaq", "nyse", "rsi", "sma", "macd",
+            "bollinger", "pe", "p/e", "eps", "portfolio", "watchlist", "holdings",
+            "gc=f", "si=f", "hg=f", "cl=f", "btc-usd",
+        }
+        has_explicit_stock_term = bool(tokens & explicit_stock_terms)
+
+        # Spot/retail commodity rate or general news queries (e.g. "What is today's gold rate?")
+        # should be answered directly instead of substituting a gold ETF or futures ticker.
+        is_spot_commodity_rate = bool(
+            re.search(r"\b(?:gold|silver|platinum|petrol|diesel|fuel)\s+(?:rate|rates|price|cost)\b", q_lower)
+            or re.search(r"\b(?:today'?s?|current|latest)\s+(?:gold|silver|petrol|diesel)\b", q_lower)
+            or any(t in question for t in ("தங்கம் விலை", "தங்க விலை", "வெள்ளி விலை", "सोने का भाव", "चांदी का भाव"))
+        )
+        if is_spot_commodity_rate and not has_explicit_stock_term:
+            return False
+
         # Explicit stock/commodity symbol or company name always triggers grounded data
         for s in overview_stocks:
             if cls._matches_asset(question, q_lower, raw_tokens, tokens, s):
+                # Skip matching GC=F/SI=F/CL=F purely on generic words unless explicit stock/futures intent
+                if s["ticker"].endswith("=F") and not has_explicit_stock_term and s["ticker"].lower() not in tokens:
+                    continue
                 return True
 
         has_live_intent = bool(
-            tokens & {"price", "nilavaram", "today", "ippo", "top", "best", "bullish", "bearish",
+            tokens & {"top", "best", "bullish", "bearish",
                       "gainer", "gainers", "loser", "oversold", "volume", "spike", "recommend",
-                      "buy", "sell", "vaangalama", "vangalama", "compare", "vs", "gold", "silver",
-                      "copper", "oil", "crude", "bitcoin", "btc", "nifty", "us", "usa", "india",
-                      "sector", "bank", "pharma", "it", "tech", "auto", "portfolio", "watchlist"}
-            or any(k in q_lower for k in TAMIL_MARKET_SUBSTRINGS)
+                      "buy", "sell", "vaangalama", "vangalama", "compare", "vs",
+                      "nifty", "sector", "portfolio", "watchlist"}
+            or has_explicit_stock_term
             or any(p in q_lower for p in ("this stock", "intha stock", "current stock", "epdi iruku", "eppadi iruku"))
         )
 
-        # Conceptual / educational questions ("stock na enna", "stock nan ena", "what is RSI", "explain trading")
-        # should NOT hijack onto RELIANCE.NS unless live/asset intent is present.
         is_conceptual = bool(
             re.search(r"\b((?:na|nan|nu)\s+(?:enna|ena)|endral\s+enna|what\s+is|what\s+are|define|meaning\s+of|explain|how\s+does|how\s+to|basics)\b", q_lower)
             or re.search(r"\b(?:stock|share|market|trading|rsi|macd|bollinger|dividend|pe)\s+(?:enna|ena|meaning|basics)\b", q_lower)
@@ -465,7 +488,7 @@ class HuggingFaceStockAssistant:
         if is_conceptual and not has_live_intent:
             return False
 
-        if has_live_intent or (tokens & MARKET_KEYWORDS):
+        if has_live_intent:
             return True
         return False
 
@@ -572,29 +595,23 @@ class HuggingFaceStockAssistant:
     ) -> List[Dict[str, str]]:
         if lang == "tamil":
             lang_rule = (
-                "IMPORTANT: The user wrote in Tamil (தமிழ்). Reply completely in clear, grammatically accurate Tamil script (தமிழ்). "
-                "Keep stock tickers and exact numeric figures unchanged. Do not repeat phrases."
+                "IMPORTANT: The user wrote in Tamil (தமிழ்). Reply strictly in clear, natural Tamil script (தமிழ்). "
+                "Keep exact numeric figures and tickers unchanged."
             )
         elif lang == "tanglish":
-            if is_market:
-                lang_rule = (
-                    "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
-                    "Reply naturally in Tanglish (e.g. 'Ippo trend bullish ah iruku, support level paathu decide pannalam.'), "
-                    "NOT pure English. Keep every ticker and number 100% accurate from the Market Data Context."
-                )
-            else:
-                lang_rule = (
-                    "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
-                    "In Tanglish, 'na enna' / 'nan ena' / 'nu enna' means 'What is ...?'. "
-                    "Reply clearly in natural Tanglish (e.g. 'Stock na oru company oda oru chinna ownership share dhaan...'). "
-                    "Answer the question directly; do NOT list random live stock prices or tickers unless the user specifically asked for a company."
-                )
-        elif lang == "hindi":
-            lang_rule = "Reply clearly in natural Hindi (हिन्दी), matching the user's question."
+            lang_rule = (
+                "IMPORTANT: The user wrote in Tanglish (Tamil in English script). "
+                "Reply naturally in Tanglish, NOT pure English."
+            )
+        elif lang in ("hindi", "telugu", "malayalam", "kannada", "arabic", "spanish", "french", "german"):
+            lang_rule = (
+                f"IMPORTANT: The user's query is in {lang.title()}. Reply strictly in natural {lang.title()} "
+                "using its native script."
+            )
         else:
             lang_rule = (
-                "Reply in clear, accurate, well-structured English — or if the user explicitly asks for another language, "
-                "reply accurately in that exact language."
+                "Automatically detect the exact language and script of the user's message and reply strictly "
+                "in that same language and natural script (if English, reply in clear English; if another language, match it)."
             )
 
         voice_rule = (
@@ -606,18 +623,19 @@ class HuggingFaceStockAssistant:
 
         if is_market and context_text:
             system_prompt = (
-                "You are Gemini 4 Neon, AI Stock Analysis Assistant. You answer both general/complex questions and financial analysis questions. "
-                "For this market question, base every price, percentage, indicator (SMA, RSI, MACD, Support/Resistance), and sentiment score "
-                "STRICTLY on the provided Market Data Context. Be concise and accurate so it completes cleanly. "
+                "You are a versatile, accurate multilingual AI Voice & Market Assistant. "
+                "For this stock-market query, base every price, percentage, indicator (SMA, RSI, MACD, Support/Resistance), and sentiment score "
+                "STRICTLY on the provided Market Data Context. Be concise and accurate. "
                 + lang_rule
                 + voice_rule
             )
             user_content = f"Market Data Context:\n{context_text}\n\nUser Question: {question}"
         else:
             system_prompt = (
-                "You are Gemini 4 Neon, a smart multilingual AI Assistant capable of answering ANY general, "
-                "educational, coding, math, science, finance-concept, or daily-life question accurately and clearly. "
-                "Do NOT invent live market prices or company tickers when explaining a general concept. "
+                "You are a versatile, accurate multilingual AI Voice Assistant capable of answering ANY real-world query "
+                "(today's gold/silver rates, commodities, crypto, forex, news, science, coding, daily life) as well as finance questions. "
+                "Answer the user's exact question directly—do NOT substitute a gold ETF, gold futures, or stock ticker unless the user explicitly asked for stocks. "
+                "If real-time live pricing is unavailable from search/tools, clearly state that in the user's language instead of fabricating a number or redirecting to a stock ticker. "
                 + lang_rule
                 + voice_rule
             )
@@ -783,6 +801,7 @@ class HuggingFaceStockAssistant:
         api_key: str,
         system_prompt: str,
         contents: List[Dict[str, Any]],
+        use_search_grounding: bool = False,
     ) -> Tuple[Optional[str], Optional[str]]:
         payload: Dict[str, Any] = {
             "contents": contents,
@@ -790,6 +809,8 @@ class HuggingFaceStockAssistant:
         }
         if system_prompt:
             payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+        if use_search_grounding:
+            payload["tools"] = [{"google_search": {}}]
         body_bytes = json.dumps(payload).encode("utf-8")
 
         # Strict X-goog-api-key header authentication (never ?key= URL parameter)
@@ -813,6 +834,10 @@ class HuggingFaceStockAssistant:
                     return text, None
                 return None, f"Empty output from {model_name}"
         except urllib.error.HTTPError as exc:
+            if use_search_grounding and exc.code == 400:
+                return self._call_gemini_generate_content(
+                    model_name, api_key, system_prompt, contents, use_search_grounding=False
+                )
             err_txt = ""
             try:
                 err_txt = exc.read().decode("utf-8", "ignore")[:180]
@@ -822,7 +847,11 @@ class HuggingFaceStockAssistant:
         except Exception as exc:
             return None, f"{model_name}: {exc}"
 
-    def _generate_gemini_api(self, messages: List[Dict[str, str]]) -> Tuple[Optional[str], Optional[str]]:
+    def _generate_gemini_api(
+        self,
+        messages: List[Dict[str, str]],
+        use_search_grounding: bool = False,
+    ) -> Tuple[Optional[str], Optional[str]]:
         api_key = self._get_gemini_api_key()
         if not api_key:
             return None, None
@@ -834,9 +863,6 @@ class HuggingFaceStockAssistant:
             role = "model" if m["role"] == "assistant" else "user"
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
 
-        # Priority 1: gemini-4-neon via Interactions API (then generateContent fallback if needed)
-        # Priority 2: gemini-flash-latest via generateContent (X-goog-api-key)
-        # Priority 3: gemini-3.5-flash-lite (verified free-tier resilience)
         primary_models = []
         for m_name in (self.gemini_model, DEFAULT_GEMINI_FALLBACK, "gemini-3.5-flash-lite"):
             if m_name and m_name not in primary_models:
@@ -848,7 +874,7 @@ class HuggingFaceStockAssistant:
             if now_ts < self._model_cooldowns.get(model_name, 0.0):
                 continue
 
-            if model_name == "gemini-4-neon":
+            if model_name == "gemini-4-neon" and not use_search_grounding:
                 text, err = self._call_gemini_interactions(model_name, api_key, system_prompt, contents)
                 if text:
                     self._last_gemini_error = None
@@ -858,7 +884,9 @@ class HuggingFaceStockAssistant:
                     self._model_cooldowns[model_name] = now_ts + 180.0
                     continue
 
-            text, err = self._call_gemini_generate_content(model_name, api_key, system_prompt, contents)
+            text, err = self._call_gemini_generate_content(
+                model_name, api_key, system_prompt, contents, use_search_grounding=use_search_grounding
+            )
             if text:
                 self._last_gemini_error = None
                 return text, model_name
@@ -946,11 +974,13 @@ class HuggingFaceStockAssistant:
         overview_stocks: List[Dict[str, Any]],
     ) -> str:
         if not is_market:
+            if lang == "tamil":
+                return "நேரலை இணையத் தகவல் தற்போது கிடைக்கவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்."
+            if lang == "hindi":
+                return "लाइव जानकारी अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर से प्रयास करें।"
             if lang == "tanglish":
-                return (
-                    f"Neenga ketta kelvi: \"{question}\" — Network temporary rate-limit la iruku. "
-                    "Konjam neram kazhichu try pannunga, fallback engine active ah iruku."
-                )
+                return "Live real-time data ippo kidaikala. Konjam neram kazhichu thirumba try pannunga."
+            return "Live real-time pricing or web data is temporarily unavailable. Please check your Gemini API configuration or try again shortly."
             if lang == "tamil":
                 return (
                     f"உங்கள் கேள்வி: \"{question}\" — தற்காலிக நெட்வொர்க் வரம்பு காரணமாக "
@@ -1014,9 +1044,11 @@ class HuggingFaceStockAssistant:
                 return dict(cached)
 
         lang = self.detect_language(question)
-        is_market = self.is_market_question(question, overview_stocks) or bool(portfolio_context and any(
-            w in question.lower() for w in ("portfolio", "holding", "watchlist", "alert", "p&l", "pnl")
+        q_low = question.lower()
+        wants_portfolio = bool(portfolio_context and any(
+            w in q_low for w in ("portfolio", "holding", "holdings", "watchlist", "alert", "p&l", "pnl", "my stocks")
         ))
+        is_market = self.is_market_question(question, overview_stocks) or wants_portfolio
 
         selected: List[Dict[str, Any]] = []
         context_text: Optional[str] = None
@@ -1028,7 +1060,7 @@ class HuggingFaceStockAssistant:
                 sentiment_rows=sentiment_rows,
             )
 
-        if portfolio_context:
+        if wants_portfolio and portfolio_context:
             pf = portfolio_context.get("portfolio") or {}
             wl = portfolio_context.get("watchlist") or []
             pf_sum = pf.get("summary") or {}
@@ -1066,8 +1098,13 @@ class HuggingFaceStockAssistant:
             voice_mode=voice_mode,
         )
 
-        # Tier 1 (Primary): Google Gemini 4 Neon (+ gemini-flash-latest / 3.5-flash-lite fallback via X-goog-api-key)
-        answer, gemini_used = self._generate_gemini_api(messages)
+        needs_live_search = (not is_market) and bool(
+            re.search(r"\b(?:today|today's|live|current|rate|rates|latest|now|news|weather|price|gold|silver|petrol|diesel|score|ippo)\b", q_low)
+            or any(t in question for t in ("இன்று", "விலை", "आज", "भाव"))
+        )
+
+        # Tier 1 (Primary): Google Gemini (+ Google Search grounding for live/today non-stock queries)
+        answer, gemini_used = self._generate_gemini_api(messages, use_search_grounding=needs_live_search)
         engine = f"google-gemini ({gemini_used or self.gemini_model})"
 
         # Tier 2 (Fallback ONLY if Gemini fails or hits rate limits): Local Gemma-3 4B GGUF
