@@ -17,6 +17,8 @@ services:
         value: all
       - key: HF_DISABLE_LOCAL
         value: "1"
+      - key: USE_LOCAL_HF
+        value: "false"
       - key: DISABLE_FINBERT
         value: "1"
       - key: ALLOW_DEV_OTP
@@ -31,3 +33,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: HF_TOKEN
+        sync: false
+      - key: HF_MODEL
+        value: Qwen/Qwen2.5-72B-Instruct

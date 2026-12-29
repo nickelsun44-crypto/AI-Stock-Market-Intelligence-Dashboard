@@ -2430,7 +2430,7 @@ function setupVoiceInput() {
     const clean = String(queryText || "").trim();
     if (!clean) return;
     document.getElementById("orbTranscript").textContent = `"${clean}"`;
-    setOrbState("thinking", "Thinking with Gemini 4 Neon...");
+    setOrbState("thinking", "Thinking with StockAI Intelligence...");
 
     const feed = document.getElementById("chatFeed");
     const uDiv = document.createElement("div");
@@ -2449,8 +2449,17 @@ function setupVoiceInput() {
           voice_mode: true
         })
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (!res.ok || data.error_code) {
+        const errMsg = data.answer || data.error || `Voice service unavailable (HTTP ${res.status})`;
+        const aDiv = document.createElement("div");
+        aDiv.className = "chat-msg assistant";
+        aDiv.innerHTML = `<div class="chat-meta">StockAI Intelligence · ${escapeHtml(data.error_code || "Notice")}</div><div class="chat-bubble neg">${escapeHtml(errMsg)}</div>`;
+        feed.appendChild(aDiv);
+        document.getElementById("orbReplyBox").textContent = errMsg;
+        speakText(errMsg, data.language_detected || "english", () => setOrbState("", "Tap mic to speak"));
+        return;
+      }
       const ans = data.answer || "No response.";
       state.chatHistory.push({ role: "user", content: clean });
       state.chatHistory.push({ role: "assistant", content: ans });

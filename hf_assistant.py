@@ -108,7 +108,7 @@ DEFAULT_GGUF_REPO = os.getenv("HF_GGUF_REPO", "unsloth/gemma-3-4b-it-GGUF")
 DEFAULT_GGUF_FILE = os.getenv("HF_GGUF_FILE", "gemma-3-4b-it-Q4_K_M.gguf")
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 DEFAULT_GEMINI_FALLBACK = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-flash-latest")
-DEFAULT_CLOUD_MODEL = os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
+DEFAULT_CLOUD_MODEL = os.getenv("HF_MODEL") or os.getenv("HF_CLOUD_MODEL", "Qwen/Qwen2.5-72B-Instruct")
 DEFAULT_CHAT_MODEL = os.getenv("HF_CHAT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 DEFAULT_FINBERT_MODEL = os.getenv("HF_SENTIMENT_MODEL", "ProsusAI/finbert")
 DISCLAIMER = "Educational & analytical intelligence only — not SEBI-registered investment advice."
@@ -230,12 +230,19 @@ class HuggingFaceStockAssistant:
         """No-op warmup when Gemini default key is active; loads Gemma-3 only on explicit fallback."""
         return None
 
+    @staticmethod
+    def _use_local_hf() -> bool:
+        return (
+            os.getenv("USE_LOCAL_HF", "false").strip().lower() == "true"
+            and os.getenv("HF_DISABLE_LOCAL", "0").strip() != "1"
+        )
+
     def status(self) -> Dict[str, Any]:
         hf_token_present = bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN"))
         active_key = self._get_gemini_api_key()
         gemini_present = bool(active_key)
         using_custom_key = bool(DEFAULT_GEMINI_API_KEY and active_key and active_key != DEFAULT_GEMINI_API_KEY)
-        local_disabled = os.getenv("HF_DISABLE_LOCAL", "0") == "1"
+        local_disabled = not self._use_local_hf()
         gguf_cached = False if local_disabled else (self._find_cached_gguf() is not None)
         server_exe = False if local_disabled else (self._find_llama_server_exe() is not None)
         return {
@@ -296,7 +303,7 @@ class HuggingFaceStockAssistant:
     def _ensure_llama_server(self) -> bool:
         if self._llama_proc is not None and self._llama_proc.poll() is None:
             return True
-        if self._llama_server_attempted or os.getenv("HF_DISABLE_LOCAL", "0") == "1":
+        if self._llama_server_attempted or not self._use_local_hf():
             return False
 
         with self._lock:
@@ -360,7 +367,7 @@ class HuggingFaceStockAssistant:
         if self._llama_attempted:
             return False
         llama_cls = _get_llama_cls()
-        if llama_cls is None or os.getenv("HF_DISABLE_LOCAL", "0") == "1":
+        if llama_cls is None or not self._use_local_hf():
             self._llama_attempted = True
             return False
 
@@ -838,6 +845,7 @@ class HuggingFaceStockAssistant:
                 return None, f"Empty output from {model_name}"
         except urllib.error.HTTPError as exc:
             if use_search_grounding and exc.code == 400:
+                print(f"[hf_assistant] Search grounding unsupported on {model_name}; retrying without tool.", flush=True)
                 return self._call_gemini_generate_content(
                     model_name, api_key, system_prompt, contents, use_search_grounding=False
                 )
@@ -846,9 +854,55 @@ class HuggingFaceStockAssistant:
                 err_txt = exc.read().decode("utf-8", "ignore")[:180]
             except Exception:
                 pass
+            if exc.code in (401, 403):
+                print(f"[hf_assistant] Gemini auth error HTTP {exc.code} on {model_name}.", flush=True)
+            elif exc.code == 429:
+                print(f"[hf_assistant] Gemini quota/rate-limit HTTP 429 on {model_name}.", flush=True)
+            else:
+                print(f"[hf_assistant] Gemini HTTP {exc.code} on {model_name}: {err_txt}", flush=True)
             return None, f"HTTP {exc.code} on {model_name}: {err_txt}"
         except Exception as exc:
+            print(f"[hf_assistant] Gemini request error on {model_name}: {exc}", flush=True)
             return None, f"{model_name}: {exc}"
+
+    def _call_gemini_sdk(
+        self,
+        model_name: str,
+        api_key: str,
+        system_prompt: str,
+        user_prompt: str,
+        use_search_grounding: bool = False,
+    ) -> Tuple[Optional[str], Optional[str]]:
+        genai_mod = _get_google_genai()
+        if genai_mod is None:
+            return None, None
+        try:
+            from google.genai import types  # type: ignore
+
+            client = genai_mod.Client(api_key=api_key)
+            cfg_kwargs: Dict[str, Any] = {
+                "temperature": 0.35,
+                "max_output_tokens": 1024,
+            }
+            if system_prompt:
+                cfg_kwargs["system_instruction"] = system_prompt
+            if use_search_grounding:
+                cfg_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+            txt = (getattr(resp, "text", None) or "").strip()
+            if txt:
+                return txt, None
+            return None, f"Empty SDK output from {model_name}"
+        except Exception as exc:
+            msg = str(exc)
+            if use_search_grounding and ("tool" in msg.lower() or "400" in msg):
+                return self._call_gemini_sdk(model_name, api_key, system_prompt, user_prompt, use_search_grounding=False)
+            print(f"[hf_assistant] Gemini SDK error on {model_name}: {msg[:180]}", flush=True)
+            return None, f"SDK ({model_name}): {msg[:180]}"
 
     def _generate_gemini_api(
         self,
@@ -860,10 +914,13 @@ class HuggingFaceStockAssistant:
             return None, None
         system_prompt = "\n".join(m["content"] for m in messages if m["role"] == "system").strip()
         contents = []
+        last_user_text = ""
         for m in messages:
             if m["role"] == "system":
                 continue
             role = "model" if m["role"] == "assistant" else "user"
+            if role == "user":
+                last_user_text = m["content"]
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
 
         primary_models = []
@@ -876,6 +933,16 @@ class HuggingFaceStockAssistant:
         for model_name in primary_models:
             if now_ts < self._model_cooldowns.get(model_name, 0.0):
                 continue
+
+            if len(contents) == 1 and last_user_text:
+                sdk_txt, sdk_err = self._call_gemini_sdk(
+                    model_name, api_key, system_prompt, last_user_text, use_search_grounding=use_search_grounding
+                )
+                if sdk_txt:
+                    self._last_gemini_error = None
+                    return sdk_txt, f"{model_name} · sdk"
+                if sdk_err:
+                    last_err = sdk_err
 
             if model_name == "gemini-4-neon" and not use_search_grounding:
                 text, err = self._call_gemini_interactions(model_name, api_key, system_prompt, contents)
@@ -965,7 +1032,8 @@ class HuggingFaceStockAssistant:
             client = ic_cls(model=self.cloud_model, token=token)
             resp = client.chat_completion(messages=messages, max_tokens=420, temperature=0.35)
             return resp.choices[0].message.content.strip()
-        except Exception:
+        except Exception as exc:
+            print(f"[hf_assistant] Hugging Face Inference API error: {exc}", flush=True)
             return None
 
     def _generate_fallback(
