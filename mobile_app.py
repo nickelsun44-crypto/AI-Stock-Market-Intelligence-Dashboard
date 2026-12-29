@@ -974,7 +974,12 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             country_code = str(body.get("country_code", "+91")).strip()
             res = PORTFOLIO_STORE.register_user(login_id, password, full_name, phone=phone, country_code=country_code)
             if "error" in res:
-                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                if res.get("code") in ("USER_EXISTS", "GOOGLE_ACCOUNT_NO_PASSWORD"):
+                    status = HTTPStatus.CONFLICT
+                elif res.get("code") == "USER_NOT_FOUND":
+                    status = HTTPStatus.NOT_FOUND
+                else:
+                    status = HTTPStatus.BAD_REQUEST
                 self._send_json(res, status=status)
                 return
             # Best-effort cloud backup in Firebase Email/Password so accounts survive Render restarts
@@ -1147,17 +1152,45 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 self._send_json(res)
             return
 
+        if parsed.path == "/api/auth/forgot-password":
+            login_id = str(body.get("login_id") or body.get("email") or "").strip()
+            res = PORTFOLIO_STORE.request_email_password_reset(login_id)
+            if "error" in res:
+                status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/auth/forgot-password/verify":
+            login_id = str(body.get("login_id") or body.get("email") or "").strip()
+            code = str(body.get("code", "")).strip()
+            res = PORTFOLIO_STORE.verify_email_reset_code(login_id, code)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
+            return
+
         if parsed.path == "/api/auth/password/reset":
+            login_id = str(body.get("login_id") or body.get("email") or "").strip()
             phone = str(body.get("phone", "")).strip()
             country_code = str(body.get("country_code", "+91")).strip()
             reset_token = str(body.get("reset_token", "")).strip()
             new_password = str(body.get("new_password", ""))
-            res = PORTFOLIO_STORE.reset_password_with_otp(
-                phone,
-                reset_token=reset_token,
-                new_password=new_password,
-                country_code=country_code,
-            )
+            if login_id:
+                res = PORTFOLIO_STORE.reset_password_by_email(
+                    login_id,
+                    reset_token=reset_token,
+                    new_password=new_password,
+                )
+            else:
+                res = PORTFOLIO_STORE.reset_password_with_otp(
+                    phone,
+                    reset_token=reset_token,
+                    new_password=new_password,
+                    country_code=country_code,
+                )
             if "error" in res:
                 status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
                 self._send_json(res, status=status)

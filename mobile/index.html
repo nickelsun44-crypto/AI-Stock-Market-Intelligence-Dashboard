@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=50" />
+  <link rel="stylesheet" href="/styles.css?v=51" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -224,27 +224,21 @@
         </form>
       </div>
 
-      <!-- STEP 3A: FORGOT PASSWORD PHONE ENTRY -->
+      <!-- STEP 3A: FORGOT PASSWORD EMAIL / LOGIN ID ENTRY -->
       <div id="forgotPhoneStep" class="hidden auth-pane-active">
         <div class="otp-step-head">
           <span class="otp-purpose-pill">Password Recovery</span>
-          <p class="otp-target-copy">Enter your registered mobile number to receive a 6-digit OTP.</p>
+          <p class="otp-target-copy">Enter your registered Email Address to receive a 6-digit reset code.</p>
         </div>
         <form id="forgotPhoneForm" class="liquid-form" novalidate>
-          <div class="phone-input-row">
-            <select id="forgotCountryCode" class="country-code-select" aria-label="Reset Country Code">
-              <option value="+91" selected>🇮🇳 +91</option>
-              <option value="+1">🇺🇸 +1</option>
-              <option value="+44">🇬🇧 +44</option>
-              <option value="+971">🇦🇪 +971</option>
-              <option value="+65">🇸🇬 +65</option>
-            </select>
-            <input type="tel" id="forgotPhoneInput" class="liquid-input phone-num-input" inputmode="numeric" maxlength="10" placeholder="Registered 10-digit Mobile" />
+          <div class="liquid-input-wrap">
+            <label for="forgotEmailInput" class="sr-only">Registered Email Address</label>
+            <input type="email" id="forgotEmailInput" class="liquid-input" placeholder="Registered Email Address" autocomplete="email" inputmode="email" required />
           </div>
-          <div class="sms-mode-hint" id="smsModeHint" style="text-align:left;">Instant Message OTP active</div>
+          <div class="sms-mode-hint" id="smsModeHint" style="text-align:left;">Instant Recovery Code active</div>
           <div id="forgotError" class="auth-error hidden"></div>
           <button type="submit" class="liquid-submit-btn" id="forgotSendOtpBtn">
-            <span class="liquid-btn-label">Send Reset OTP</span>
+            <span class="liquid-btn-label">Send Reset Code</span>
           </button>
           <button type="button" class="auth-back-link" id="forgotBackBtn">← Back to Login</button>
         </form>
@@ -1360,7 +1354,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=50" defer></script>
-  <script src="/app.js?v=50" defer></script>
+  <script src="/otp-service.js?v=51" defer></script>
+  <script src="/app.js?v=51" defer></script>
 </body>
 </html>

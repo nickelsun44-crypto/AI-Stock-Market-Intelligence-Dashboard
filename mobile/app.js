@@ -1129,18 +1129,29 @@ function bindAuthEvents() {
     const vLbl = verifyBtn.querySelector(".liquid-btn-label");
     if (vLbl) vLbl.textContent = "Verifying...";
     try {
-      const data = await window.CelestialOtpService.verifyOtp({
-        phone: state.otpSession.rawPhone || state.otpSession.phone,
-        countryCode: state.otpSession.countryCode,
-        code,
-        purpose: state.otpSession.purpose,
-        fullName: state.otpSession.fullName || ""
-      });
+      let data;
+      if (state.otpSession.purpose === "reset_email") {
+        const res = await fetch("/api/auth/forgot-password/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ login_id: state.otpSession.email, code })
+        });
+        data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Invalid verification code.");
+      } else {
+        data = await window.CelestialOtpService.verifyOtp({
+          phone: state.otpSession.rawPhone || state.otpSession.phone,
+          countryCode: state.otpSession.countryCode,
+          code,
+          purpose: state.otpSession.purpose,
+          fullName: state.otpSession.fullName || ""
+        });
+      }
       renderDevOtpAlert(null);
 
-      if (state.otpSession.purpose === "reset") {
+      if (state.otpSession.purpose === "reset" || state.otpSession.purpose === "reset_email") {
         state.otpSession.resetToken = data.reset_token;
-        document.getElementById("resetTargetPhone").textContent = data.phone;
+        document.getElementById("resetTargetPhone").textContent = data.email || data.phone || state.otpSession.email;
         document.getElementById("resetNewPass").value = "";
         document.getElementById("resetConfirmPass").value = "";
         document.getElementById("resetError").classList.add("hidden");
@@ -1186,18 +1197,29 @@ function bindAuthEvents() {
     const otpErr = document.getElementById("otpError");
     otpErr.classList.add("hidden");
     try {
-      const data = await window.CelestialOtpService.sendOtp({
-        phone: state.otpSession.rawPhone || state.otpSession.phone,
-        countryCode: state.otpSession.countryCode,
-        purpose: state.otpSession.purpose
-      });
+      let data;
+      if (state.otpSession.purpose === "reset_email") {
+        const res = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ login_id: state.otpSession.email })
+        });
+        data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not resend code.");
+      } else {
+        data = await window.CelestialOtpService.sendOtp({
+          phone: state.otpSession.rawPhone || state.otpSession.phone,
+          countryCode: state.otpSession.countryCode,
+          purpose: state.otpSession.purpose
+        });
+      }
       clearOtpBoxes(false);
       startOtpCountdown(30);
       if (data && data.dev_otp) {
         renderDevOtpAlert(data);
       } else {
         renderDevOtpAlert(null);
-        showToast(`New OTP sent to ${data.phone}`);
+        showToast(`New code sent to ${data.email || data.phone}`);
       }
     } catch (err) {
       otpErr.textContent = err.message || "Could not resend OTP.";
@@ -1208,7 +1230,7 @@ function bindAuthEvents() {
   document.getElementById("otpBackBtn").addEventListener("click", () => {
     renderDevOtpAlert(null);
     const purpose = state.otpSession && state.otpSession.purpose;
-    const dest = purpose === "reset" ? "forgotPhoneStep" : (purpose === "login" ? "phoneLoginStep" : "authMainStep");
+    const dest = (purpose === "reset" || purpose === "reset_email") ? "forgotPhoneStep" : (purpose === "login" ? "phoneLoginStep" : "authMainStep");
     showAuthStep(dest);
   });
 
@@ -1299,19 +1321,15 @@ function bindAuthEvents() {
     });
   }
 
-  // Forgot Password via Registered Phone OTP
-  const forgotCc = document.getElementById("forgotCountryCode");
-  const forgotPhone = document.getElementById("forgotPhoneInput");
-  forgotPhone.addEventListener("input", () => {
-    forgotPhone.value = forgotPhone.value.replace(/\D/g, "").slice(0, 10);
-  });
+  // Forgot Password via Registered Email / Login ID
+  const forgotEmailInp = document.getElementById("forgotEmailInput");
 
   document.getElementById("forgotPassLink").addEventListener("click", () => {
-    const rawLogin = loginEmailInp ? loginEmailInp.value.replace(/\D/g, "").slice(-10) : "";
-    forgotCc.value = "+91";
-    if (rawLogin.length === 10) forgotPhone.value = rawLogin;
+    const rawEmail = loginEmailInp ? loginEmailInp.value.trim() : "";
+    if (forgotEmailInp && rawEmail) forgotEmailInp.value = rawEmail;
     document.getElementById("forgotError").classList.add("hidden");
     showAuthStep("forgotPhoneStep");
+    if (forgotEmailInp) forgotEmailInp.focus();
   });
 
   document.getElementById("forgotBackBtn").addEventListener("click", () => showAuthStep("authMainStep"));
@@ -1322,41 +1340,43 @@ function bindAuthEvents() {
     const errF = document.getElementById("forgotError");
     const btn = document.getElementById("forgotSendOtpBtn");
     errF.classList.add("hidden");
-    const digits = forgotPhone.value.replace(/\D/g, "");
-    if (digits.length !== 10) {
-      errF.textContent = "Enter your registered 10-digit mobile number.";
+    const email = (forgotEmailInp ? forgotEmailInp.value : "").trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      errF.textContent = "Enter your registered Email Address.";
       errF.classList.remove("hidden");
       return;
     }
     btn.disabled = true;
     const fLbl = btn.querySelector(".liquid-btn-label");
-    if (fLbl) fLbl.textContent = "Sending OTP...";
+    if (fLbl) fLbl.textContent = "Sending Code...";
     try {
-      const data = await window.CelestialOtpService.sendOtp({
-        phone: digits,
-        countryCode: forgotCc.value,
-        purpose: "reset"
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login_id: email })
       });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || "Registered email not found.");
+      }
       state.otpSession = {
-        phone: data.phone,
-        rawPhone: digits,
-        countryCode: forgotCc.value,
-        purpose: "reset"
+        email: data.email || email,
+        purpose: "reset_email"
       };
-      document.getElementById("otpPurposeBadge").textContent = "Password Reset OTP";
-      document.getElementById("otpTargetLabel").textContent = data.phone;
+      document.getElementById("otpPurposeBadge").textContent = "Password Reset Code";
+      document.getElementById("otpTargetLabel").textContent = state.otpSession.email;
       document.getElementById("otpError").classList.add("hidden");
       renderDevOtpAlert(data);
       clearOtpBoxes(false);
       showAuthStep("otpVerifyStep");
       startOtpCountdown(30);
     } catch (err) {
-      errF.textContent = err.message || "Registered phone not found.";
+      errF.textContent = err.message || "Registered email not found.";
       errF.classList.remove("hidden");
     } finally {
       btn.disabled = false;
       const fLbl = btn.querySelector(".liquid-btn-label");
-      if (fLbl) fLbl.textContent = "Send Reset OTP";
+      if (fLbl) fLbl.textContent = "Send Reset Code";
     }
   });
 
@@ -1381,13 +1401,28 @@ function bindAuthEvents() {
     btn.disabled = true;
     btn.textContent = "Saving...";
     try {
-      await window.CelestialOtpService.resetPassword({
-        phone: state.otpSession.rawPhone || state.otpSession.phone,
-        countryCode: state.otpSession.countryCode,
-        resetToken: state.otpSession.resetToken,
-        newPassword: np
-      });
-      if (loginEmailInp) loginEmailInp.value = state.otpSession.rawPhone || "";
+      if (state.otpSession.purpose === "reset_email") {
+        const res = await fetch("/api/auth/password/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            login_id: state.otpSession.email,
+            reset_token: state.otpSession.resetToken,
+            new_password: np
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not update password.");
+        if (loginEmailInp) loginEmailInp.value = state.otpSession.email || "";
+      } else {
+        await window.CelestialOtpService.resetPassword({
+          phone: state.otpSession.rawPhone || state.otpSession.phone,
+          countryCode: state.otpSession.countryCode,
+          resetToken: state.otpSession.resetToken,
+          newPassword: np
+        });
+        if (loginEmailInp) loginEmailInp.value = state.otpSession.rawPhone || "";
+      }
       if (loginPassInp) loginPassInp.value = "";
       switchAuthPane("login");
       showAuthStep("authMainStep");

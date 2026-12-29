@@ -188,6 +188,11 @@ class UserPortfolioStore:
         return base
 
     @staticmethod
+    def normalize_identifier(identifier: str) -> str:
+        """Single consistent normalization helper for email / login_id across signup, login, and recovery."""
+        return str(identifier or "").strip().lower()
+
+    @staticmethod
     def normalize_phone(phone_raw: str, country_code: str = "+91") -> str:
         raw = str(phone_raw or "").strip()
         if not raw or "@" in raw:
@@ -260,18 +265,26 @@ class UserPortfolioStore:
         country_code: str = "+91",
     ) -> Dict[str, Any]:
         norm_phone = self.normalize_phone(phone or login_id, country_code)
-        clean_id = (login_id or "").strip().lower() or norm_phone
+        clean_id = self.normalize_identifier(login_id) or norm_phone
         if not clean_id or len(password) < 4:
-            return {"error": "Enter a valid Login ID / Phone and password (min 4 chars)."}
+            return {"error": "Enter a valid Email / Login ID and password (min 4 chars)."}
         display_name = full_name.strip() or (clean_id.split("@")[0].title() if "@" in clean_id else "")
         if len(display_name) < 2:
             return {"error": "Please enter your Full Name (min 2 characters)."}
         now = dt.datetime.now().isoformat(timespec="seconds")
         pw_hash = self._hash_password(password)
         with self._lock, self._connect() as conn:
-            existing = conn.execute("SELECT id FROM users WHERE login_id = ?", (clean_id,)).fetchone()
+            existing = conn.execute(
+                "SELECT id, provider, password_hash FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+                (clean_id, clean_id),
+            ).fetchone()
             if existing is not None:
-                return {"error": "Account already exists. Please Sign In."}
+                if (existing["provider"] or "") == "google" and not (existing["password_hash"] or ""):
+                    return {
+                        "error": "This email is linked to Google Sign-In. Please continue with Google or set a password in Settings.",
+                        "code": "GOOGLE_ACCOUNT_NO_PASSWORD",
+                    }
+                return {"error": "Account already exists. Please Sign In.", "code": "USER_EXISTS"}
             if norm_phone:
                 phone_hit = conn.execute("SELECT id FROM users WHERE phone = ?", (norm_phone,)).fetchone()
                 if phone_hit is not None:
@@ -288,8 +301,10 @@ class UserPortfolioStore:
             return self._create_session(conn, user_row)
 
     def authenticate_user(self, login_id: str, password: str, country_code: str = "+91") -> Dict[str, Any]:
-        clean_id = login_id.strip().lower()
+        clean_id = self.normalize_identifier(login_id)
         norm_phone = self.normalize_phone(login_id, country_code)
+        if not clean_id:
+            return {"error": "Please enter your Email / Login ID."}
         with self._lock, self._connect() as conn:
             if norm_phone:
                 user_row = conn.execute(
@@ -301,10 +316,17 @@ class UserPortfolioStore:
                     "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ? OR LOWER(username) = ?",
                     (clean_id, clean_id, clean_id),
                 ).fetchone()
-            if user_row is None or not user_row["password_hash"]:
-                return {"error": "Invalid Login ID / Phone or Password."}
+            if user_row is None:
+                return {"error": "Invalid Login ID or Password."}
+            if not (user_row["password_hash"] or ""):
+                if (user_row["provider"] or "") == "google":
+                    return {
+                        "error": "This account was created with Google Sign-In and has no password yet. Please use 'Continue with Google' or reset/set a password.",
+                        "code": "GOOGLE_ACCOUNT_NO_PASSWORD",
+                    }
+                return {"error": "Invalid Login ID or Password."}
             if not self._verify_password(password, user_row["password_hash"]):
-                return {"error": "Invalid Login ID / Phone or Password."}
+                return {"error": "Invalid Login ID or Password."}
             return self._create_session(conn, user_row)
 
     def social_login(self, provider: str, email: str, full_name: str = "") -> Dict[str, Any]:
@@ -618,6 +640,110 @@ class UserPortfolioStore:
             conn.execute("UPDATE otp_codes SET reset_token = '' WHERE id = ?", (otp_row["id"],))
             conn.commit()
             return {"reset": True, "phone": phone}
+
+    def request_email_password_reset(self, login_id: str) -> Dict[str, Any]:
+        """Generates a 6-digit verification code for Email / Login ID password recovery."""
+        clean_id = self.normalize_identifier(login_id)
+        if not clean_id or "@" not in clean_id:
+            return {"error": "Please enter a valid registered Email Address."}
+        now = dt.datetime.now()
+        expires = (now + dt.timedelta(minutes=10)).isoformat(timespec="seconds")
+        code = f"{secrets.randbelow(900000) + 100000}"
+        code_hash = hashlib.sha256(f"{clean_id}:{code}".encode("utf-8")).hexdigest()
+        with self._lock, self._connect() as conn:
+            user_row = conn.execute(
+                "SELECT id, email, login_id FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+                (clean_id, clean_id),
+            ).fetchone()
+            if user_row is None:
+                return {"error": f"No account found for {clean_id}.", "code": "USER_NOT_FOUND"}
+            conn.execute(
+                "UPDATE otp_codes SET verified = -1 WHERE phone = ? AND purpose = 'reset_email' AND verified = 0",
+                (clean_id,),
+            )
+            conn.execute(
+                """
+                INSERT INTO otp_codes (phone, code_hash, purpose, verified, attempts, max_attempts, reset_token, expires_at, created_at)
+                VALUES (?, ?, 'reset_email', 0, 0, 5, '', ?, ?)
+                """,
+                (clean_id, code_hash, expires, now.isoformat(timespec="seconds")),
+            )
+            conn.commit()
+            return {
+                "ok": True,
+                "email": user_row["email"] or user_row["login_id"],
+                "purpose": "reset_email",
+                "expires_in": 600,
+                "dev_otp": code,
+            }
+
+    def verify_email_reset_code(self, login_id: str, code: str) -> Dict[str, Any]:
+        """Verifies the 6-digit email recovery code and issues a short-lived reset_token."""
+        clean_id = self.normalize_identifier(login_id)
+        clean_code = re.sub(r"\D", "", str(code or ""))
+        if not clean_id or len(clean_code) != 6:
+            return {"error": "Please enter the 6-digit verification code."}
+        now = dt.datetime.now()
+        now_iso = now.isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM otp_codes
+                WHERE phone = ? AND purpose = 'reset_email' AND verified = 0
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean_id,),
+            ).fetchone()
+            if row is None:
+                return {"error": "No active password reset request found. Please request a new code."}
+            if row["expires_at"] < now_iso:
+                conn.execute("UPDATE otp_codes SET verified = -1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return {"error": "Reset code expired. Please request a new one."}
+            expected_hash = hashlib.sha256(f"{clean_id}:{clean_code}".encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(expected_hash, row["code_hash"]):
+                attempts = int(row["attempts"] or 0) + 1
+                conn.execute("UPDATE otp_codes SET attempts = ? WHERE id = ?", (attempts, row["id"]))
+                conn.commit()
+                return {"error": "Invalid verification code."}
+            reset_token = secrets.token_urlsafe(24)
+            conn.execute(
+                "UPDATE otp_codes SET verified = 1, reset_token = ? WHERE id = ?",
+                (reset_token, row["id"]),
+            )
+            conn.commit()
+            return {"verified": True, "email": clean_id, "reset_token": reset_token}
+
+    def reset_password_by_email(self, login_id: str, reset_token: str, new_password: str) -> Dict[str, Any]:
+        """Completes password reset for Email / Login ID using a verified reset_token."""
+        clean_id = self.normalize_identifier(login_id)
+        if not clean_id or not reset_token:
+            return {"error": "Verification required before resetting password."}
+        if len(new_password or "") < 6:
+            return {"error": "New password must be at least 6 characters."}
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            otp_row = conn.execute(
+                """
+                SELECT id, expires_at FROM otp_codes
+                WHERE phone = ? AND purpose = 'reset_email' AND verified = 1 AND reset_token = ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean_id, reset_token),
+            ).fetchone()
+            if otp_row is None or otp_row["expires_at"] < now_iso:
+                return {"error": "Reset session expired. Please verify your email code again."}
+            user_row = conn.execute(
+                "SELECT id FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+                (clean_id, clean_id),
+            ).fetchone()
+            if user_row is None:
+                return {"error": f"Account not found for {clean_id}.", "code": "USER_NOT_FOUND"}
+            pw_hash = self._hash_password(new_password)
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_row["id"]))
+            conn.execute("UPDATE otp_codes SET reset_token = '' WHERE id = ?", (otp_row["id"],))
+            conn.commit()
+            return {"reset": True, "email": clean_id}
 
     def change_or_set_password(
         self,
