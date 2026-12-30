@@ -12,9 +12,12 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=56" />
+  <link rel="stylesheet" href="/styles.css?v=57" />
 </head>
 <body>
+  <!-- Animated Mesh Gradient & Tactile Film Grain Backdrop -->
+  <div class="mesh-ambient-bg" aria-hidden="true"></div>
+  <div class="film-grain-overlay" aria-hidden="true"></div>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
   <div id="fakeSmsNotification" class="fake-sms-notif hidden" role="status" aria-live="polite" title="Tap to dismiss">
     <div class="fake-sms-icon" aria-hidden="true">💬</div>
@@ -307,9 +310,12 @@
         <button type="button" class="chip orb-lang-btn" data-lang="ta-IN">தமிழ்</button>
         <button type="button" class="chip orb-lang-btn" data-lang="hi-IN">हिन्दी</button>
       </div>
-      <button type="button" id="voiceOrbBtn" class="gemini-orb" aria-label="Tap to Speak">
-        <span class="orb-core">🎙</span>
-      </button>
+      <div class="orb-stage-wrap">
+        <canvas id="voice3dCanvas" class="voice-3d-canvas" aria-hidden="true"></canvas>
+        <button type="button" id="voiceOrbBtn" class="gemini-orb magnetic-btn" aria-label="Tap to Speak">
+          <span class="orb-core"><svg class="ui-svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></span>
+        </button>
+      </div>
       <div class="orb-wave-bars" id="orbWaveBars" aria-hidden="true">
         <span></span><span></span><span></span><span></span><span></span>
       </div>
@@ -436,6 +442,18 @@
       <section id="tab-markets" class="tab-panel active">
         <div class="landscape-grid">
           <div class="landscape-main">
+            <!-- Interactive 3D Market Crystal Hero + Kinetic Typography -->
+            <section class="hero-3d-stage" id="hero3dStage" aria-label="3D Market Overview">
+              <canvas id="market3dCanvas" class="hero-3d-canvas" aria-hidden="true"></canvas>
+              <div class="hero-3d-overlay">
+                <div class="hero-3d-kicker kinetic-line" style="--k-delay:0ms;">LIQUID CRYSTAL TERMINAL · LIVE</div>
+                <h2 class="hero-3d-title kinetic-line" style="--k-delay:70ms;">Global Market Intelligence</h2>
+                <div class="hero-3d-stat-row kinetic-line" style="--k-delay:140ms;">
+                  <span class="hero-3d-stat" id="hero3dLiveStat">162 Tracked Assets · Real-Time Sync</span>
+                </div>
+              </div>
+            </section>
+
             <!-- New Weekly Digest Story Trigger Pill -->
             <button type="button" class="story-banner-btn" id="storyTriggerBtn">
               <span class="story-banner-left">
@@ -1367,7 +1385,8 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=56" defer></script>
-  <script src="/app.js?v=56" defer></script>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
+  <script src="/otp-service.js?v=57" defer></script>
+  <script src="/app.js?v=57" defer></script>
 </body>
 </html>

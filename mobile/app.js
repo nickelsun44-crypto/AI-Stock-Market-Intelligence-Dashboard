@@ -3209,6 +3209,12 @@ function renderDailyHfUpdate(ov) {
   const mktDate = ov.latest_market_date || "";
   if (moversDate && mktDate) moversDate.textContent = `Day ${mktDate}`;
 
+  const hero3dStat = document.getElementById("hero3dLiveStat");
+  if (hero3dStat && ov.stocks && ov.stocks.length) {
+    const bullCnt = ov.stocks.filter((s) => s.trend_signal === "Bullish").length;
+    hero3dStat.textContent = `${bullCnt}/${ov.stocks.length} Assets Bullish · ${mktDate || "Live"}`;
+  }
+
   const brief = ov.daily_llm_brief || {};
   if (dateEl) dateEl.textContent = `(${brief.market_date || mktDate || "Today"})`;
   if (engEl) engEl.textContent = formatUserFriendlyEngine(brief.engine || "StockAI Intelligence");
@@ -4649,10 +4655,230 @@ function initLiquidGlassSelects() {
   });
 }
 
+function initThreeJsExperiences() {
+  if (typeof window.THREE === "undefined") return;
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const THREE = window.THREE;
+
+  // 1. Markets Hero: 3D Crystal Globe + Glowing 3D Candlestick Ring
+  const marketCanvas = document.getElementById("market3dCanvas");
+  const heroStage = document.getElementById("hero3dStage");
+  if (marketCanvas && heroStage) {
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas: marketCanvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
+      camera.position.set(0, 0.25, 4.4);
+
+      const group = new THREE.Group();
+      group.position.x = 0.95;
+      scene.add(group);
+
+      // Outer Wireframe Crystal Globe
+      const globeGeo = new THREE.IcosahedronGeometry(1.05, 1);
+      const globeMat = new THREE.MeshBasicMaterial({
+        color: 0x6b9cff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.46,
+      });
+      const globe = new THREE.Mesh(globeGeo, globeMat);
+      group.add(globe);
+
+      // Inner Translucent Core
+      const coreGeo = new THREE.IcosahedronGeometry(0.62, 1);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0x3979ed,
+        transparent: true,
+        opacity: 0.14,
+      });
+      group.add(new THREE.Mesh(coreGeo, coreMat));
+
+      // Glowing 3D Candlestick Ring
+      const ringGroup = new THREE.Group();
+      ringGroup.rotation.x = 0.42;
+      group.add(ringGroup);
+
+      const barCount = 24;
+      for (let i = 0; i < barCount; i++) {
+        const angle = (i / barCount) * Math.PI * 2;
+        const h = 0.16 + ((i * 7) % 5) * 0.065;
+        const isBull = i % 3 !== 0;
+        const barGeo = new THREE.BoxGeometry(0.055, h, 0.055);
+        const barMat = new THREE.MeshBasicMaterial({
+          color: isBull ? 0x20c997 : 0x6b9cff,
+          transparent: true,
+          opacity: 0.85,
+        });
+        const bar = new THREE.Mesh(barGeo, barMat);
+        const radius = 1.48;
+        bar.position.set(Math.cos(angle) * radius, (isBull ? 0.04 : -0.04), Math.sin(angle) * radius);
+        bar.lookAt(0, bar.position.y, 0);
+        ringGroup.add(bar);
+      }
+
+      // Lightweight Particle Halo
+      const ptsCount = 72;
+      const ptsArr = new Float32Array(ptsCount * 3);
+      for (let i = 0; i < ptsCount; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const r = 1.65 + Math.random() * 0.65;
+        ptsArr[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        ptsArr[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+        ptsArr[i * 3 + 2] = r * Math.cos(phi);
+      }
+      const ptsGeo = new THREE.BufferGeometry();
+      ptsGeo.setAttribute("position", new THREE.BufferAttribute(ptsArr, 3));
+      const ptsMat = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.032, transparent: true, opacity: 0.65 });
+      group.add(new THREE.Points(ptsGeo, ptsMat));
+
+      const resizeMarket3d = () => {
+        const w = heroStage.clientWidth || 360;
+        const h = heroStage.clientHeight || 180;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / Math.max(1, h);
+        camera.updateProjectionMatrix();
+        group.position.x = w < 460 ? 0.72 : 1.05;
+      };
+      resizeMarket3d();
+      window.addEventListener("resize", resizeMarket3d);
+
+      let targetRx = 0;
+      let targetRy = 0;
+      heroStage.addEventListener("pointermove", (e) => {
+        const rect = heroStage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        targetRy = nx * 0.45;
+        targetRx = ny * 0.28;
+      });
+      heroStage.addEventListener("pointerleave", () => {
+        targetRx = 0;
+        targetRy = 0;
+      });
+
+      let heroVisible = true;
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver((entries) => {
+          heroVisible = entries[0] ? entries[0].isIntersecting : true;
+        }, { threshold: 0.05 }).observe(heroStage);
+      }
+
+      const animateHero = () => {
+        requestAnimationFrame(animateHero);
+        if (reducedMotion || document.hidden || !heroVisible || state.currentTab !== "markets") return;
+        globe.rotation.y += 0.0045;
+        globe.rotation.x += (targetRx - globe.rotation.x) * 0.06;
+        ringGroup.rotation.y -= 0.006;
+        group.rotation.y += (targetRy - group.rotation.y) * 0.05;
+        renderer.render(scene, camera);
+      };
+      renderer.render(scene, camera);
+      if (!reducedMotion) animateHero();
+    } catch {
+      // Graceful fallback when WebGL is unavailable
+    }
+  }
+
+  // 2. AI Voice Modal: Subtle 3D Wireframe Sphere Behind Orb
+  const voiceCanvas = document.getElementById("voice3dCanvas");
+  const voiceModal = document.getElementById("geminiVoiceModal");
+  if (voiceCanvas && voiceModal) {
+    try {
+      const vRenderer = new THREE.WebGLRenderer({ canvas: voiceCanvas, alpha: true, antialias: true });
+      vRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      vRenderer.setSize(198, 198, false);
+
+      const vScene = new THREE.Scene();
+      const vCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 20);
+      vCamera.position.z = 3.1;
+
+      const vSphere = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.05, 1),
+        new THREE.MeshBasicMaterial({ color: 0x6b9cff, wireframe: true, transparent: true, opacity: 0.36 })
+      );
+      vScene.add(vSphere);
+
+      const animateVoice = () => {
+        requestAnimationFrame(animateVoice);
+        if (reducedMotion || document.hidden || voiceModal.classList.contains("hidden")) return;
+        vSphere.rotation.y += 0.007;
+        vSphere.rotation.x += 0.003;
+        vRenderer.render(vScene, vCamera);
+      };
+      vRenderer.render(vScene, vCamera);
+      if (!reducedMotion) animateVoice();
+    } catch {
+      // Graceful fallback when WebGL is unavailable
+    }
+  }
+}
+
+function initScrollParallax() {
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const heroStage = document.getElementById("hero3dStage");
+  if (reducedMotion || !heroStage) return;
+
+  let ticking = false;
+  const updateScroll = () => {
+    ticking = false;
+    const isSmallPhone = window.innerWidth < 480;
+    const y = window.scrollY || window.pageYOffset || 0;
+    const progress = Math.min(1, Math.max(0, y / 220));
+    const scale = 1 - progress * 0.07;
+    const opacity = 1 - progress * 0.65;
+    const blur = (progress * 5).toFixed(2);
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--hero-scroll-scale", scale.toFixed(3));
+    rootStyle.setProperty("--hero-scroll-opacity", opacity.toFixed(3));
+    rootStyle.setProperty("--hero-scroll-blur", isSmallPhone ? "0px" : `${blur}px`);
+    rootStyle.setProperty("--mesh-parallax-y", isSmallPhone ? "0px" : `${(-y * 0.06).toFixed(1)}px`);
+  };
+
+  window.addEventListener("scroll", () => {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(updateScroll);
+    }
+  }, { passive: true });
+}
+
+function initMagneticButtons() {
+  if (!window.matchMedia || !window.matchMedia("(pointer: fine)").matches) return;
+  const selectors = ["#askFocusBtn", "#watchToggleBtn", "#loginSubmitBtn", "#chatSendBtn", "#openVoiceOrbBtn", "#voiceOrbBtn"];
+  selectors.forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (!el || el.dataset.magneticInit === "1") return;
+    el.dataset.magneticInit = "1";
+    el.classList.add("magnetic-btn");
+    el.addEventListener("mousemove", (e) => {
+      const rect = el.getBoundingClientRect();
+      const dx = ((e.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width / 2)) * 8;
+      const dy = ((e.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height / 2)) * 6;
+      el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    });
+    el.addEventListener("mouseleave", () => {
+      el.style.transform = "";
+    });
+  });
+}
+
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
 initLiquidGlassBottomBar();
 initLiquidCrystalProfile();
 initLiquidGlassSelects();
+initThreeJsExperiences();
+initScrollParallax();
+initMagneticButtons();
 checkAuthAndBoot();
