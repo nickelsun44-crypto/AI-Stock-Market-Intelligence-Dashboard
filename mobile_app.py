@@ -1004,14 +1004,15 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             password = str(body.get("password", ""))
             country_code = str(body.get("country_code", "+91")).strip()
             res = PORTFOLIO_STORE.authenticate_user(login_id, password, country_code=country_code)
-            if "error" in res:
+            if "error" in res and res.get("code") in ("EMAIL_NOT_FOUND", "NO_PASSWORD_SET"):
                 # If local SQLite was reset on Render, verify against Firebase Email/Password backup and restore user
-                fb_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
-                if fb_key and "@" in login_id:
+                fb_key = (os.getenv("FIREBASE_API_KEY") or "").strip()
+                clean_email = login_id.strip().lower()
+                if fb_key and "@" in clean_email:
                     try:
                         fb_req = urllib.request.Request(
                             f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={urllib.parse.quote(fb_key)}",
-                            data=json.dumps({"email": login_id.lower(), "password": password, "returnSecureToken": True}).encode("utf-8"),
+                            data=json.dumps({"email": clean_email, "password": password, "returnSecureToken": True}).encode("utf-8"),
                             headers={"Content-Type": "application/json"},
                             method="POST",
                         )
@@ -1019,12 +1020,23 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                             fb_data = json.loads(fb_resp.read().decode("utf-8"))
                         if fb_data.get("localId"):
                             restored = PORTFOLIO_STORE.register_user(
-                                login_id.lower(),
+                                clean_email,
                                 password,
-                                full_name=fb_data.get("displayName") or login_id.split("@")[0].title(),
+                                full_name=fb_data.get("displayName") or clean_email.split("@")[0].title(),
                             )
                             if "token" in restored:
                                 res = restored
+                    except urllib.error.HTTPError as fb_err:
+                        try:
+                            err_body = json.loads(fb_err.read().decode("utf-8"))
+                            fb_msg = str(err_body.get("error", {}).get("message", ""))
+                            if "INVALID_PASSWORD" in fb_msg or "INVALID_LOGIN_CREDENTIALS" in fb_msg:
+                                res = {
+                                    "error": "Incorrect password. Please try again or use Forgot Password.",
+                                    "code": "INCORRECT_PASSWORD",
+                                }
+                        except Exception:
+                            pass
                     except Exception:
                         pass
             if "error" in res:

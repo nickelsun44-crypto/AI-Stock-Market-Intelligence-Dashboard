@@ -7,6 +7,7 @@ technical alert scanner and historical strategy backtest engine.
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -18,6 +19,8 @@ import sqlite3
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from werkzeug.security import check_password_hash, generate_password_hash
 
 DB_PATH = Path(os.getenv("STOCKAI_DB_PATH", str(Path(__file__).resolve().parent / "stockai_user_data.db")))
 
@@ -153,17 +156,67 @@ class UserPortfolioStore:
 
     @staticmethod
     def _hash_password(password: str, salt: Optional[str] = None) -> str:
-        salt_hex = salt or secrets.token_hex(16)
-        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 120_000).hex()
-        return f"{salt_hex}${dk}"
+        if salt is not None:
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+            return f"{salt}${dk}"
+        return generate_password_hash(password, method="pbkdf2:sha256:260000")
 
     @classmethod
     def _verify_password(cls, password: str, stored_hash: str) -> bool:
+        if not stored_hash:
+            return False
+        if stored_hash.startswith(("pbkdf2:", "scrypt:")):
+            return check_password_hash(stored_hash, password)
         if "$" not in stored_hash:
             return False
         salt_hex, expected_dk = stored_hash.split("$", 1)
         candidate = cls._hash_password(password, salt_hex).split("$", 1)[1]
         return hmac.compare_digest(candidate, expected_dk)
+
+    @staticmethod
+    def _session_secret() -> bytes:
+        sec = (
+            os.getenv("SESSION_SECRET", "").strip()
+            or os.getenv("FIREBASE_API_KEY", "").strip()
+            or os.getenv("GEMINI_API_KEY", "").strip()
+        )
+        if not sec:
+            sec = "stockai-local-dev-session-secret"
+        return hashlib.sha256(sec.encode("utf-8")).digest()
+
+    @classmethod
+    def _sign_session_token(cls, user_row: sqlite3.Row, expires_iso: str) -> str:
+        payload = {
+            "email": (user_row["email"] or user_row["login_id"] or "").strip().lower(),
+            "name": user_row["full_name"] or "",
+            "provider": user_row["provider"] or "local",
+            "exp": expires_iso,
+            "jti": secrets.token_hex(8),
+        }
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        sig = hmac.new(cls._session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        return f"v1.{b64}.{sig}"
+
+    @classmethod
+    def _verify_signed_token(cls, token: str) -> Optional[Dict[str, Any]]:
+        if not token or not token.startswith("v1."):
+            return None
+        parts = token.split(".", 2)
+        if len(parts) != 3:
+            return None
+        _, b64, sig = parts
+        expected = hmac.new(cls._session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        try:
+            pad = "=" * (-len(b64) % 4)
+            data = json.loads(base64.urlsafe_b64decode((b64 + pad).encode("ascii")).decode("utf-8"))
+            if data.get("exp", "") < dt.datetime.now().isoformat(timespec="seconds"):
+                return None
+            return data
+        except Exception:
+            return None
 
     @staticmethod
     def _default_settings() -> Dict[str, Any]:
@@ -243,9 +296,9 @@ class UserPortfolioStore:
         }
 
     def _create_session(self, conn: sqlite3.Connection, user_row: sqlite3.Row) -> Dict[str, Any]:
-        token = secrets.token_urlsafe(32)
         now = dt.datetime.now()
         expires = (now + dt.timedelta(days=14)).isoformat(timespec="seconds")
+        token = self._sign_session_token(user_row, expires)
         conn.execute(
             "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
             (token, user_row["id"], now.isoformat(timespec="seconds"), expires),
@@ -266,8 +319,8 @@ class UserPortfolioStore:
     ) -> Dict[str, Any]:
         norm_phone = self.normalize_phone(phone or login_id, country_code)
         clean_id = self.normalize_identifier(login_id) or norm_phone
-        if not clean_id or len(password) < 4:
-            return {"error": "Enter a valid Email / Login ID and password (min 4 chars)."}
+        if not clean_id or len(password) < 6:
+            return {"error": "Enter a valid Email / Login ID and password (min 6 chars)."}
         display_name = full_name.strip() or (clean_id.split("@")[0].title() if "@" in clean_id else "")
         if len(display_name) < 2:
             return {"error": "Please enter your Full Name (min 2 characters)."}
@@ -317,16 +370,16 @@ class UserPortfolioStore:
                     (clean_id, clean_id, clean_id),
                 ).fetchone()
             if user_row is None:
-                return {"error": "Invalid Login ID or Password."}
+                return {"error": "Email not found. Please check your email or Create Account.", "code": "EMAIL_NOT_FOUND"}
             if not (user_row["password_hash"] or ""):
                 if (user_row["provider"] or "") == "google":
                     return {
                         "error": "This account was created with Google Sign-In and has no password yet. Please use 'Continue with Google' or reset/set a password.",
                         "code": "GOOGLE_ACCOUNT_NO_PASSWORD",
                     }
-                return {"error": "Invalid Login ID or Password."}
+                return {"error": "No password set for this account. Please use Forgot Password.", "code": "NO_PASSWORD_SET"}
             if not self._verify_password(password, user_row["password_hash"]):
-                return {"error": "Invalid Login ID or Password."}
+                return {"error": "Incorrect password. Please try again or use Forgot Password.", "code": "INCORRECT_PASSWORD"}
             return self._create_session(conn, user_row)
 
     def social_login(self, provider: str, email: str, full_name: str = "") -> Dict[str, Any]:
@@ -356,6 +409,7 @@ class UserPortfolioStore:
     def get_session_user(self, token: str) -> Optional[Dict[str, Any]]:
         if not token:
             return None
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 """
@@ -366,13 +420,38 @@ class UserPortfolioStore:
                 """,
                 (token,),
             ).fetchone()
-            if row is None:
+            if row is not None:
+                if row["expires_at"] < now_iso:
+                    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    conn.commit()
+                    return None
+                return self._serialize_user(row)
+
+            # Stateless HMAC fallback if Render restarted and wiped local SQLite sessions
+            claims = self._verify_signed_token(token)
+            if not claims or not claims.get("email"):
                 return None
-            if row["expires_at"] < dt.datetime.now().isoformat(timespec="seconds"):
-                conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
-                conn.commit()
-                return None
-            return self._serialize_user(row)
+            clean_email = self.normalize_identifier(claims["email"])
+            user_row = conn.execute(
+                "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+                (clean_email, clean_email),
+            ).fetchone()
+            if user_row is None:
+                uname = self._make_unique_username(conn, clean_email.split("@")[0])
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                    VALUES (?, ?, ?, ?, '', '', ?, 'celestial-gold', '{}', ?)
+                    """,
+                    (clean_email, clean_email, claims.get("name") or clean_email.split("@")[0].title(), claims.get("provider") or "local", uname, now_iso),
+                )
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            conn.execute(
+                "INSERT OR IGNORE INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                (token, user_row["id"], now_iso, claims.get("exp") or now_iso),
+            )
+            conn.commit()
+            return self._serialize_user(user_row)
 
     def get_user_by_phone(self, phone_raw: str, country_code: str = "+91") -> Optional[Dict[str, Any]]:
         phone = self.normalize_phone(phone_raw, country_code)

@@ -33,6 +33,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: SESSION_SECRET
+        generateValue: true
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
       - key: HF_TOKEN

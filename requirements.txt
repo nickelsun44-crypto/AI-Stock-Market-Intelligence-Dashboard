@@ -7,3 +7,4 @@ yfinance>=0.2.50
 huggingface-hub>=0.25.0
 google-genai>=3.8.0
 firebase-admin>=6.5.0
+werkzeug>=3.0.0
