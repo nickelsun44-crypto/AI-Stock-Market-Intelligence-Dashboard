@@ -2613,6 +2613,10 @@ function setupVoiceInput() {
 }
 
 async function loadPortfolioTab() {
+  const hList = document.getElementById("holdingsList");
+  if (hList && !hList.children.length) {
+    hList.innerHTML = `<div class="card-block skeleton-shimmer" style="min-height:86px;"></div>`;
+  }
   try {
     const [pf, wl, al] = await Promise.all([
       apiGet("/api/portfolio"),
@@ -2637,7 +2641,9 @@ async function loadPortfolioTab() {
 
     const sum = pf.summary;
     document.getElementById("pfCurrentVal").textContent = fmtPortfolioPreferred(sum.current_value);
-    document.getElementById("pfInvestedSub").textContent = `Invested: ${fmtPortfolioPreferred(sum.total_invested)} (${sum.holdings_count} assets)`;
+    document.getElementById("pfInvestedSub").textContent = fmtPortfolioPreferred(sum.total_invested);
+    const cntEl = document.getElementById("pfHoldingsCount");
+    if (cntEl) cntEl.textContent = `${sum.holdings_count} ${sum.holdings_count === 1 ? "Asset" : "Assets"}`;
 
     const pnlEl = document.getElementById("pfTotalPnl");
     pnlEl.textContent = `${sum.total_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.total_pnl)} (${fmtSigned(sum.total_pnl_pct)})`;
@@ -2740,6 +2746,10 @@ async function loadPortfolioTab() {
 }
 
 async function loadSentiment() {
+  const nList = document.getElementById("newsFeedList");
+  if (nList && !nList.children.length) {
+    nList.innerHTML = `<div class="card-block skeleton-shimmer" style="min-height:92px;"></div><div class="card-block skeleton-shimmer" style="min-height:92px;"></div>`;
+  }
   const tickerParam = state.sentScopeFocusOnly ? state.activeTicker : "ALL";
   const url = `/api/sentiment?ticker=${encodeURIComponent(tickerParam)}&label=${encodeURIComponent(state.sentLabel)}&q=${encodeURIComponent(state.sentQuery)}`;
   const data = await apiGetCached(url, API_CACHE_TTL_MS);
@@ -2801,6 +2811,10 @@ async function loadSentiment() {
 }
 
 async function loadFinancials() {
+  const scList = document.getElementById("companyScreenerList");
+  if (scList && !scList.children.length) {
+    scList.innerHTML = `<div class="card-block skeleton-shimmer" style="min-height:88px;"></div><div class="card-block skeleton-shimmer" style="min-height:88px;"></div>`;
+  }
   const data = await apiGetCached(`/api/financials?sector=${encodeURIComponent(state.finSector)}&group=${encodeURIComponent(state.finGroup)}`, API_CACHE_TTL_MS);
 
   const sectorChips = document.getElementById("sectorChips");

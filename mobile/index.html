@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=55" />
+  <link rel="stylesheet" href="/styles.css?v=56" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -797,21 +797,30 @@
       <!-- TAB 3: PORTFOLIO, WATCHLIST & SMART ALERTS -->
       <section id="tab-portfolio" class="tab-panel">
         <div class="section-head">
-          <h2>Portfolio &amp; Alerts</h2>
+          <h2 class="icon-label"><svg class="ui-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg> Portfolio &amp; Alerts</h2>
           <span class="pill" id="alertBadgeCount">0 Alerts</span>
         </div>
 
-        <article class="hero-card" id="portfolioSummaryCard">
-          <div class="kpi-grid" style="margin-bottom:0;">
-            <div>
-              <div class="kpi-label">Current Value</div>
-              <div class="kpi-val" id="pfCurrentVal">₹0.00</div>
+        <article class="hero-card pf-bento-card" id="portfolioSummaryCard">
+          <div class="pf-bento-grid">
+            <div class="pf-bento-featured">
+              <div class="kpi-label">Total Portfolio Value</div>
+              <div class="pf-bento-hero-row">
+                <div class="kpi-val pf-hero-num" id="pfCurrentVal">₹0.00</div>
+                <div class="kpi-val pf-hero-pnl" id="pfTotalPnl">₹0.00</div>
+              </div>
+            </div>
+            <div class="pf-bento-tile">
+              <div class="kpi-label">Invested</div>
               <div class="kpi-sub" id="pfInvestedSub">Invested: ₹0.00</div>
             </div>
-            <div style="text-align:right;">
-              <div class="kpi-label">Total P&amp;L</div>
-              <div class="kpi-val" id="pfTotalPnl">₹0.00</div>
+            <div class="pf-bento-tile">
+              <div class="kpi-label">Today's P&amp;L</div>
               <div class="kpi-sub" id="pfDayPnl">Day P&amp;L: ₹0.00</div>
+            </div>
+            <div class="pf-bento-tile">
+              <div class="kpi-label">Holdings</div>
+              <div class="kpi-sub" id="pfHoldingsCount">0 Assets</div>
             </div>
           </div>
         </article>
@@ -831,7 +840,7 @@
         <div id="holdingsList"></div>
 
         <article class="card-block">
-          <div class="block-title">⭐ Watchlist &amp; Price Targets</div>
+          <div class="block-title icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Watchlist &amp; Price Targets</div>
           <form id="addWatchForm" class="pf-row-3">
             <select id="wlTickerSelect" class="sort-select"></select>
             <input type="number" id="wlTargetInput" class="search-input pf-in" placeholder="Target" step="0.5" />
@@ -841,7 +850,7 @@
         </article>
 
         <article class="card-block">
-          <div class="block-title">🔔 Live Technical &amp; Volume Alerts</div>
+          <div class="block-title icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Live Technical &amp; Volume Alerts</div>
           <div id="smartAlertsList"></div>
         </article>
       </section>
@@ -849,7 +858,7 @@
       <!-- TAB 4: AI PULSE (SENTIMENT & LIVE RSS) -->
       <section id="tab-sentiment" class="tab-panel">
         <div class="section-head">
-          <h2>🧠 AI News Pulse</h2>
+          <h2 class="icon-label"><svg class="ui-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg> AI News Pulse</h2>
           <span class="muted" id="sentCountLabel">0 stories</span>
         </div>
 
@@ -901,7 +910,7 @@
       <!-- TAB 5: GLOBAL SCREENER & LEADERBOARD -->
       <section id="tab-financials" class="tab-panel">
         <div class="section-head">
-          <h2>🏢 Global Screener</h2>
+          <h2 class="icon-label"><svg class="ui-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> Global Screener</h2>
           <select id="finSortSelect" class="sort-select" aria-label="Sort companies">
             <option value="market_cap_b">Sort: Market Cap</option>
             <option value="revenue_growth_yoy_pct">Sort: Rev Growth</option>
@@ -912,16 +921,16 @@
         </div>
 
         <div class="chip-row scrollable-chips" id="finGroupChips">
-          <button class="chip active" data-group="All" type="button">🌐 All</button>
-          <button class="chip" data-group="India Top 50" type="button">🇮🇳 India 50</button>
-          <button class="chip" data-group="US Top 100" type="button">🇺🇸 US 100</button>
-          <button class="chip" data-group="Commodities & Metals" type="button">🪙 Commodities</button>
+          <button class="chip active" data-group="All" type="button">All</button>
+          <button class="chip" data-group="India Top 50" type="button">India 50</button>
+          <button class="chip" data-group="US Top 100" type="button">US 100</button>
+          <button class="chip" data-group="Commodities & Metals" type="button">Commodities</button>
         </div>
         <div class="chip-row scrollable-chips" id="sectorChips"></div>
         <div class="sector-scroll" id="sectorCards"></div>
 
         <article class="card-block">
-          <div class="block-title">🏆 Top 10 Momentum Leaders (6M Return)</div>
+          <div class="block-title icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> Top 10 Momentum Leaders (6M Return)</div>
           <div id="leaderboardList" class="leaderboard-list"></div>
         </article>
 
@@ -929,7 +938,7 @@
       </section>
     </main>
 
-    <!-- iOS 26 Fully Transparent Water-Drop Crystal Glass Floating Bottom Bar -->
+    <!-- iOS 26 Liquid Crystal Floating Bottom Bar -->
     <nav class="bottom-nav ios26-glass-bar" id="bottomNav" aria-label="Primary Navigation">
       <div class="ios26-wave-layer" aria-hidden="true"></div>
       <div class="ios26-specular-glow" aria-hidden="true"></div>
@@ -937,27 +946,27 @@
       <div class="ios26-glass-drop" id="ios26GlassDrop" aria-hidden="true"></div>
 
       <button class="nav-btn active" data-tab="markets" type="button">
-        <span class="nav-ico" aria-hidden="true">📈</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
         <span class="nav-lbl">Markets</span>
       </button>
       <button class="nav-btn" data-tab="assistant" type="button">
-        <span class="nav-ico" aria-hidden="true">🤖</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></span>
         <span class="nav-lbl">AI Voice</span>
       </button>
       <button class="nav-btn" data-tab="portfolio" type="button">
-        <span class="nav-ico" aria-hidden="true">💼</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg></span>
         <span class="nav-lbl">Portfolio</span>
       </button>
       <button class="nav-btn" data-tab="sentiment" type="button">
-        <span class="nav-ico" aria-hidden="true">🧠</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
         <span class="nav-lbl">AI Pulse</span>
       </button>
       <button class="nav-btn" data-tab="financials" type="button">
-        <span class="nav-ico" aria-hidden="true">🏢</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
         <span class="nav-lbl">Markets+</span>
       </button>
       <button class="nav-btn" data-tab="settings" type="button">
-        <span class="nav-ico" aria-hidden="true">⚙️</span>
+        <span class="nav-ico" aria-hidden="true"><svg class="ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
         <span class="nav-lbl">Settings</span>
       </button>
     </nav>
@@ -1358,7 +1367,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=55" defer></script>
-  <script src="/app.js?v=55" defer></script>
+  <script src="/otp-service.js?v=56" defer></script>
+  <script src="/app.js?v=56" defer></script>
 </body>
 </html>

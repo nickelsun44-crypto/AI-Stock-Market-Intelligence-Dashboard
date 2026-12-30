@@ -2468,7 +2468,7 @@ html, body {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0EA5E9, #6366F1);
+  background: linear-gradient(135deg, #3979ED, #6B9CFF);
   transform: scale(0);
   opacity: 0;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
@@ -2631,7 +2631,7 @@ html, body {
 }
 
 .modal-box.dark-glass-modal .liquid-submit-btn {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.42) 0%, rgba(99, 102, 241, 0.42) 100%);
+  background: linear-gradient(135deg, rgba(57, 121, 237, 0.42) 0%, rgba(107, 156, 255, 0.42) 100%);
   border-color: rgba(186, 230, 253, 0.48);
   color: #FFFFFF;
 }
@@ -2655,7 +2655,7 @@ html, body {
 
 .auth-submit-btn {
   width: 100%;
-  background: linear-gradient(90deg, #0EA5E9 0%, #38BDF8 50%, #6366F1 100%);
+  background: linear-gradient(90deg, #3979ED 0%, #6B9CFF 50%, #38BDF8 100%);
   background-size: 200% auto;
   color: #FFFFFF;
   border: none;
@@ -2882,7 +2882,7 @@ html, body {
   border-radius: 50%;
   border: none;
   margin: 16px 0 12px 0;
-  background: conic-gradient(from 0deg, #0EA5E9, #6366F1, #A855F7, #10B981, #0EA5E9);
+  background: conic-gradient(from 0deg, #3979ED, #6B9CFF, #38BDF8, #20C997, #3979ED);
   padding: 5px;
   cursor: pointer;
   display: flex;
@@ -2912,7 +2912,7 @@ html, body {
 
 .gemini-orb.speaking {
   animation: orbSpeak 0.7s ease-in-out infinite alternate;
-  box-shadow: 0 0 48px rgba(168, 85, 247, 0.55);
+  box-shadow: 0 0 42px rgba(107, 156, 255, 0.45);
 }
 
 @keyframes orbListen {
@@ -3454,7 +3454,7 @@ html, body {
   background: conic-gradient(from 0deg, #FDE047, #F59E0B, #38BDF8, #FDE047);
 }
 .ring-celestial-nebula {
-  background: conic-gradient(from 0deg, #A855F7, #EC4899, #38BDF8, #A855F7);
+  background: conic-gradient(from 0deg, #3979ED, #6B9CFF, #38BDF8, #3979ED);
 }
 .ring-celestial-emerald {
   background: conic-gradient(from 0deg, #34D399, #0EA5E9, #A7F3D0, #34D399);
@@ -4068,7 +4068,7 @@ body.no-chart-anim .ticker-marquee-bar .marquee-track {
   width: 4px;
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #38BDF8, #A855F7);
+  background: linear-gradient(180deg, #38BDF8, #3979ED);
 }
 
 .orb-wave-bars.active {
@@ -4085,7 +4085,7 @@ body.no-chart-anim .ticker-marquee-bar .marquee-track {
 .orb-wave-bars.active span:nth-child(5) { animation-delay: 0.48s; }
 
 .orb-wave-bars.speaking span {
-  background: linear-gradient(180deg, #A855F7, #10B981);
+  background: linear-gradient(180deg, #6B9CFF, #20C997);
 }
 
 @keyframes orbWavePulse {
@@ -5267,5 +5267,170 @@ html, body, .app-shell, .main-content, .tab-panel {
 .star-btn:active,
 .send-btn:active,
 .ask-cta-btn:active {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   v56: AI VOICE, PORTFOLIO BENTO, GLOBAL SCREENER, NEWS & SETTINGS UPGRADES
+   ========================================================================== */
+
+/* AI Voice Tab: Frosted Glass Orb + Steel Blue Pulse + Generous Chat Cards */
+.voice-orb-btn,
+#voiceOrbBtn {
+  background: var(--crystal-surface);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: var(--crystal-border);
+  box-shadow: var(--crystal-highlight), 0 10px 30px rgba(57, 121, 237, 0.22);
+}
+
+.voice-orb-btn.listening,
+#voiceOrbBtn.listening {
+  box-shadow: 0 0 0 8px rgba(107, 156, 255, 0.24), 0 12px 32px rgba(57, 121, 237, 0.36);
+}
+
+.chat-feed {
+  gap: 14px;
+}
+
+.chat-bubble {
+  padding: 16px 18px;
+  border-radius: 20px;
+  line-height: 1.55;
+  box-shadow: var(--crystal-highlight), var(--shadow-sm);
+}
+
+/* Portfolio Bag: Asymmetric Bento Grid & Clean Holding Rows */
+.pf-bento-card {
+  padding: 18px;
+}
+
+.pf-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pf-bento-featured {
+  grid-column: span 3;
+  background: var(--surface-2);
+  border: var(--crystal-border);
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.pf-bento-hero-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.pf-bento-tile {
+  background: var(--surface-2);
+  border: var(--crystal-border);
+  border-radius: 16px;
+  padding: 12px;
+  min-width: 0;
+}
+
+#pfHoldingsCount,
+#pfInvestedSub,
+#pfDayPnl,
+.pf-hero-num,
+.pf-hero-pnl,
+.screener-row,
+.leaderboard-row,
+.holding-row {
+  font-variant-numeric: tabular-nums;
+}
+
+#holdingsList .card-block,
+#watchlistList > div,
+#smartAlertsList > div {
+  border-radius: 18px;
+  border: var(--crystal-border);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 430px) {
+  .pf-bento-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pf-bento-featured {
+    grid-column: span 2;
+  }
+  .pf-bento-tile:last-child {
+    grid-column: span 2;
+  }
+}
+
+/* Markets+ / Global Screener: Frosted Filter Controls & 390px Zero Overflow */
+#tab-financials .chip,
+#tab-financials .search-input,
+#tab-financials .glass-select-trigger,
+#tab-sentiment .chip,
+#tab-sentiment .search-input {
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+.screener-list,
+.leaderboard-list,
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.screener-list > *,
+.news-list > *,
+.leaderboard-list > * {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 20px;
+}
+
+/* News, Alerts & Profile/Settings: Grouped iOS Translucent Cards (18px gap) */
+#tab-portfolio,
+#tab-sentiment,
+#tab-financials,
+#tab-assistant {
+  gap: 18px;
+}
+
+.sent-summary-card,
+.setting-row,
+.lc-glass-group {
+  border-radius: 20px;
+  border: var(--crystal-border);
+}
+
+.setting-row {
+  padding: 15px 16px;
+  margin-bottom: 12px;
+  background: var(--crystal-surface);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Snappy <300ms Spring Press Micro-Interactions */
+.mic-btn,
+.chip,
+.setting-row,
+.celestial-switch,
+#holdingsList .card-block,
+#watchlistList > div,
+.lc-row {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.mic-btn:active,
+.chip:active,
+.celestial-switch:active,
+.lc-row:active {
   transform: scale(0.96);
 }
