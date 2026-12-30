@@ -3199,6 +3199,7 @@ function renderDailyHfUpdate(ov) {
   if (dateEl) dateEl.textContent = `(${brief.market_date || mktDate || "Today"})`;
   if (engEl) engEl.textContent = formatUserFriendlyEngine(brief.engine || "StockAI Intelligence");
   if (sumEl) {
+    sumEl.classList.remove("skeleton-shimmer");
     if (brief.summary) {
       sumEl.innerHTML = formatChatMarkdown(brief.summary);
     } else if (ov.stocks && ov.stocks.length) {

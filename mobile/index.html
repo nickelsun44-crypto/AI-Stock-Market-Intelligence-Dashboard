@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=54" />
+  <link rel="stylesheet" href="/styles.css?v=55" />
 </head>
 <body>
   <!-- Simulated Mobile SMS Notification Banner (Active when no live SMS gateway keys are configured) -->
@@ -299,7 +299,7 @@
   <div id="geminiVoiceModal" class="modal-backdrop hidden">
     <div class="voice-orb-box">
       <div class="modal-head" style="width:100%;">
-        <span class="pill" style="background:rgba(167,139,250,0.16);color:#C084FC;border-color:rgba(167,139,250,0.35);">✨ StockAI Intelligence · Voice Active</span>
+        <span class="pill" style="background:rgba(107,156,255,0.16);color:#6B9CFF;border-color:rgba(107,156,255,0.35);">StockAI Intelligence · Voice Active</span>
         <button type="button" class="icon-btn" id="closeVoiceOrbBtn">✕</button>
       </div>
       <div class="chip-row" style="justify-content:center;margin:8px 0;">
@@ -415,8 +415,8 @@
       </div>
 
       <div class="top-actions">
-        <span class="clock-pill" id="liveClockPill" title="Exact Local & Server Synced Time">🕒 --:--:--</span>
-        <button class="mode-pill online" id="netModeBtn" type="button" title="Toggle Online / Offline Mode">🟢 Online</button>
+        <span class="clock-pill" id="liveClockPill" title="Exact Local & Server Synced Time">--:--:--</span>
+        <button class="mode-pill online" id="netModeBtn" type="button" title="Toggle Online / Offline Mode">Online</button>
         <button class="header-profile-pill" id="headerProfileBtn" type="button" title="Account Profile & Settings">
           <span class="hdr-avatar" id="headerAvatarBadge">--</span>
           <span class="hdr-user-meta">
@@ -445,13 +445,13 @@
               <span>Tap to View →</span>
             </button>
 
-            <!-- Daily Auto-Updated Hugging Face LLM Market Pulse -->
+            <!-- Daily Auto-Updated Market Pulse -->
             <article class="card-block daily-hf-card" id="dailyHfCard">
-              <div class="ai-card-head" style="margin-bottom:6px;">
-                <span>🤖 Daily AI Market Update <span class="muted" id="dailyHfDate" style="font-size:0.74rem;font-weight:600;">--</span></span>
-                <span class="engine-pill" id="dailyHfEngine">Hugging Face · Gemini Sync</span>
+              <div class="ai-card-head" style="margin-bottom:8px;">
+                <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg> Daily AI Market Update <span class="muted" id="dailyHfDate" style="font-size:0.74rem;font-weight:600;">--</span></span>
+                <span class="engine-pill" id="dailyHfEngine">StockAI Intelligence</span>
               </div>
-              <div class="daily-hf-body" id="dailyHfSummary">Loading today's automated Hugging Face LLM stock &amp; metals briefing...</div>
+              <div class="daily-hf-body skeleton-shimmer" id="dailyHfSummary">Loading today's market &amp; metals briefing...</div>
             </article>
 
             <!-- Market & Sectors Animated SVG Sparklines -->
@@ -459,13 +459,17 @@
               <h2>Market &amp; Metals Pulse</h2>
               <button type="button" class="chip" id="seeAllSectorsBtn">See All →</button>
             </div>
-            <div class="market-spark-strip" id="marketSparkStrip"></div>
+            <div class="market-spark-strip" id="marketSparkStrip">
+              <div class="spark-card skeleton-shimmer" style="min-height:84px;"></div>
+              <div class="spark-card skeleton-shimmer" style="min-height:84px;"></div>
+              <div class="spark-card skeleton-shimmer" style="min-height:84px;"></div>
+            </div>
 
             <div class="chip-row scrollable-chips" id="marketGroupChips" aria-label="Market Group Filter">
-              <button class="chip active" data-group="All" type="button">🌐 All Markets</button>
-              <button class="chip" data-group="India Top 50" type="button">🇮🇳 India Top 50</button>
-              <button class="chip" data-group="US Top 100" type="button">🇺🇸 US Top 100</button>
-              <button class="chip" data-group="Commodities & Metals" type="button">🪙 Gold · Silver · Copper</button>
+              <button class="chip active" data-group="All" type="button">All Markets</button>
+              <button class="chip" data-group="India Top 50" type="button">India Top 50</button>
+              <button class="chip" data-group="US Top 100" type="button">US Top 100</button>
+              <button class="chip" data-group="Commodities & Metals" type="button">Gold · Silver · Copper</button>
             </div>
             <input type="search" id="tickerSearchInput" class="search-input" style="margin-bottom:8px;padding:8px 11px;font-size:0.82rem;" placeholder="Jump to Gold (GC=F), Silver (SI=F), Copper (HG=F), NVDA, RELIANCE..." />
             <div class="ticker-strip" id="tickerStrip" aria-label="Stock Ticker Selector"></div>
@@ -571,11 +575,11 @@
             <h2 style="font-size:1rem;">Today's Stocks</h2>
             <span class="muted" style="font-size:0.72rem;" id="moversDateTag">Live</span>
           </div>
-          <div class="chip-row scrollable-chips" id="moversTabChips" style="margin-bottom:6px;">
-            <button type="button" class="chip active" data-mover="gainers">🔥 Gainers</button>
-            <button type="button" class="chip" data-mover="losers">📉 Losers</button>
-            <button type="button" class="chip" data-mover="active">⚡ Most Active</button>
-            <button type="button" class="chip" data-mover="bullish">🎯 AI Bullish</button>
+          <div class="chip-row scrollable-chips" id="moversTabChips" style="margin-bottom:8px;">
+            <button type="button" class="chip active" data-mover="gainers">Gainers</button>
+            <button type="button" class="chip" data-mover="losers">Losers</button>
+            <button type="button" class="chip" data-mover="active">Most Active</button>
+            <button type="button" class="chip" data-mover="bullish">AI Bullish</button>
           </div>
           <div id="todaysMoversList"></div>
         </article>
@@ -672,7 +676,7 @@
         <!-- Strategy Backtester (Collapsible Glass Accordion) -->
         <details class="card-block glass-accordion">
           <summary class="accordion-summary">
-            <span>🧪 Strategy Backtester (6M Simulation)</span>
+            <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v5l-4.5 9A2 2 0 0 0 7.3 20h9.4a2 2 0 0 0 1.8-3L14 8V3"/></svg> Strategy Backtester (6M Simulation)</span>
             <span class="accordion-chevron" aria-hidden="true">⌄</span>
           </summary>
           <div class="accordion-body">
@@ -706,7 +710,7 @@
         <!-- Interactive SIP Compounding Calculator (Collapsible Glass Accordion) -->
         <details class="card-block glass-accordion">
           <summary class="accordion-summary">
-            <span>🪙 Calculate &amp; Simulate Monthly SIP</span>
+            <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H10a2 2 0 0 0 0 4h5"/></svg> Calculate &amp; Simulate Monthly SIP</span>
             <span class="accordion-chevron" aria-hidden="true">⌄</span>
           </summary>
           <div class="accordion-body">
@@ -730,7 +734,7 @@
         <!-- Interactive FAQ Accordion (Collapsible Glass Accordion) -->
         <details class="card-block glass-accordion">
           <summary class="accordion-summary">
-            <span>❓ Frequently Asked Questions</span>
+            <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Frequently Asked Questions</span>
             <span class="accordion-chevron" aria-hidden="true">⌄</span>
           </summary>
           <div class="accordion-body">
@@ -757,34 +761,34 @@
       <!-- TAB 2: VOICE + STOCKAI INTELLIGENCE ASSISTANT -->
       <section id="tab-assistant" class="tab-panel">
         <div class="section-head">
-          <h2>✨ StockAI Intelligence</h2>
+          <h2 class="icon-label"><svg class="ui-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg> StockAI Intelligence</h2>
           <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
-            <button class="chip active" id="openVoiceOrbBtn" type="button">🎙 Live Voice</button>
+            <button class="chip active" id="openVoiceOrbBtn" type="button">Live Voice</button>
             <button class="chip" id="micLangToggle" type="button">EN/Tanglish</button>
-            <button class="chip" id="autoSpeakToggle" type="button">🔊 Off</button>
+            <button class="chip" id="autoSpeakToggle" type="button">TTS Off</button>
           </div>
         </div>
 
         <div class="quick-prompts" id="quickPrompts">
           <button class="chip" data-q="Stock na enna? Simple ah Tanglish la sollu." type="button">Stock na enna?</button>
           <button class="chip" data-q="RELIANCE.NS epdi iruku? Technicals, MACD & sentiment sollu." type="button">RELIANCE epdi iruku?</button>
-          <button class="chip" data-q="How is my portfolio performing and what is on my watchlist?" type="button">💼 Portfolio Summary</button>
+          <button class="chip" data-q="How is my portfolio performing and what is on my watchlist?" type="button">Portfolio Summary</button>
           <button class="chip" data-q="தங்கம் (Gold) மற்றும் வெள்ளி (Silver) விலை நிலவரம் எப்படி உள்ளது?" type="button">தமிழ்: Gold &amp; Silver</button>
-          <button class="chip" data-q="Compare NVDA vs AAPL and give me top 5 US Top 100 stocks." type="button">🇺🇸 Top 5 US Stocks</button>
-          <button class="chip" data-q="Open NVDA chart and explain its trend." type="button">📈 Voice Cmd: Open NVDA</button>
+          <button class="chip" data-q="Compare NVDA vs AAPL and give me top 5 US Top 100 stocks." type="button">Top 5 US Stocks</button>
+          <button class="chip" data-q="Open NVDA chart and explain its trend." type="button">Voice Cmd: Open NVDA</button>
         </div>
 
         <div class="chat-feed" id="chatFeed">
           <div class="chat-msg assistant">
             <div class="chat-meta">AI Stock Analysis · StockAI Intelligence Active</div>
             <div class="chat-bubble">
-              Vanakkam! <strong>StockAI Intelligence</strong> is active with full Market, Portfolio &amp; Watchlist context. Tap <strong>🎙 Live Voice</strong> or type in <strong>English, தமிழ், or Tanglish</strong>!
+              Vanakkam! <strong>StockAI Intelligence</strong> is active with full Market, Portfolio &amp; Watchlist context. Tap <strong>Live Voice</strong> or type in <strong>English, தமிழ், or Tanglish</strong>.
             </div>
           </div>
         </div>
 
         <form class="chat-input-bar" id="chatForm">
-          <button type="button" class="mic-btn" id="micBtn" title="Speak your question">🎤</button>
+          <button type="button" class="mic-btn" id="micBtn" title="Speak your question" aria-label="Speak your question"><svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
           <input type="text" id="chatInput" class="search-input chat-field" placeholder="Ask anything in English, தமிழ், or Tanglish..." autocomplete="off" />
           <button type="submit" class="send-btn" id="chatSendBtn">Ask</button>
         </form>
@@ -793,7 +797,7 @@
       <!-- TAB 3: PORTFOLIO, WATCHLIST & SMART ALERTS -->
       <section id="tab-portfolio" class="tab-panel">
         <div class="section-head">
-          <h2>💼 Portfolio &amp; Alerts</h2>
+          <h2>Portfolio &amp; Alerts</h2>
           <span class="pill" id="alertBadgeCount">0 Alerts</span>
         </div>
 
@@ -1354,7 +1358,7 @@
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <script src="/otp-service.js?v=54" defer></script>
-  <script src="/app.js?v=54" defer></script>
+  <script src="/otp-service.js?v=55" defer></script>
+  <script src="/app.js?v=55" defer></script>
 </body>
 </html>
