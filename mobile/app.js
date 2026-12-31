@@ -4701,7 +4701,7 @@ function initThreeJsExperiences() {
       });
       group.add(new THREE.Mesh(coreGeo, coreMat));
 
-      // Glowing 3D Candlestick Ring
+      // Glowing 3D Bullish/Bearish Candlestick Ring (bodies + wicks)
       const ringGroup = new THREE.Group();
       ringGroup.rotation.x = 0.42;
       group.add(ringGroup);
@@ -4709,20 +4709,38 @@ function initThreeJsExperiences() {
       const barCount = 24;
       for (let i = 0; i < barCount; i++) {
         const angle = (i / barCount) * Math.PI * 2;
-        const h = 0.16 + ((i * 7) % 5) * 0.065;
-        const isBull = i % 3 !== 0;
-        const barGeo = new THREE.BoxGeometry(0.055, h, 0.055);
-        const barMat = new THREE.MeshBasicMaterial({
-          color: isBull ? 0x20c997 : 0x6b9cff,
-          transparent: true,
-          opacity: 0.85,
-        });
-        const bar = new THREE.Mesh(barGeo, barMat);
+        const h = 0.16 + ((i * 7) % 5) * 0.068;
+        const isBull = i % 3 !== 1;
+        const col = isBull ? 0x20c997 : 0xff6470;
         const radius = 1.48;
-        bar.position.set(Math.cos(angle) * radius, (isBull ? 0.04 : -0.04), Math.sin(angle) * radius);
-        bar.lookAt(0, bar.position.y, 0);
-        ringGroup.add(bar);
+        const cx = Math.cos(angle) * radius;
+        const cz = Math.sin(angle) * radius;
+        const cy = isBull ? 0.05 : -0.05;
+
+        const barMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.062, h, 0.062),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 })
+        );
+        barMesh.position.set(cx, cy, cz);
+        barMesh.lookAt(0, cy, 0);
+        ringGroup.add(barMesh);
+
+        const wickMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.014, h + 0.16, 0.014),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55 })
+        );
+        wickMesh.position.set(cx, cy, cz);
+        wickMesh.lookAt(0, cy, 0);
+        ringGroup.add(wickMesh);
       }
+
+      // AI Pulse Energy Torus Ring
+      const pulseTorus = new THREE.Mesh(
+        new THREE.TorusGeometry(1.18, 0.025, 12, 64),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.0 })
+      );
+      pulseTorus.rotation.x = Math.PI / 2.4;
+      group.add(pulseTorus);
 
       // Lightweight Particle Halo
       const ptsCount = 72;
@@ -4737,23 +4755,49 @@ function initThreeJsExperiences() {
       }
       const ptsGeo = new THREE.BufferGeometry();
       ptsGeo.setAttribute("position", new THREE.BufferAttribute(ptsArr, 3));
-      const ptsMat = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.032, transparent: true, opacity: 0.65 });
+      const ptsMat = new THREE.PointsMaterial({ color: 0x22d3ee, size: 0.034, transparent: true, opacity: 0.68 });
       group.add(new THREE.Points(ptsGeo, ptsMat));
 
       const resizeMarket3d = () => {
         const w = heroStage.clientWidth || 360;
-        const h = heroStage.clientHeight || 180;
+        const h = heroStage.clientHeight || 196;
         renderer.setSize(w, h, false);
         camera.aspect = w / Math.max(1, h);
         camera.updateProjectionMatrix();
-        group.position.x = w < 460 ? 0.72 : 1.05;
+        group.position.x = w < 460 ? 0.68 : 1.05;
       };
       resizeMarket3d();
       window.addEventListener("resize", resizeMarket3d);
 
+      let activeMode = "globe";
+      const modePills = document.getElementById("hero3dModePills");
+      if (modePills) {
+        modePills.querySelectorAll(".seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            modePills.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            activeMode = btn.dataset["3dMode"] || "globe";
+          });
+        });
+      }
+
       let targetRx = 0;
       let targetRy = 0;
+      let dragging = false;
+      let lastX = 0;
+      let dragOrbitY = 0;
+
+      heroStage.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastX = e.clientX;
+      });
+      window.addEventListener("pointerup", () => { dragging = false; });
       heroStage.addEventListener("pointermove", (e) => {
+        if (dragging) {
+          dragOrbitY += (e.clientX - lastX) * 0.012;
+          lastX = e.clientX;
+          return;
+        }
         const rect = heroStage.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -4773,13 +4817,26 @@ function initThreeJsExperiences() {
         }, { threshold: 0.05 }).observe(heroStage);
       }
 
+      let pulsePhase = 0;
       const animateHero = () => {
         requestAnimationFrame(animateHero);
         if (reducedMotion || document.hidden || !heroVisible || state.currentTab !== "markets") return;
-        globe.rotation.y += 0.0045;
+        pulsePhase += 0.04;
+        const targetGlobeScale = activeMode === "candles" ? 0.55 : (activeMode === "pulse" ? 0.78 : 1.0);
+        const targetRingScale = activeMode === "candles" ? 1.24 : (activeMode === "pulse" ? 0.75 : 1.0);
+        const targetTorusOp = activeMode === "pulse" ? (0.45 + Math.sin(pulsePhase) * 0.22) : 0.0;
+
+        globe.scale.setScalar(globe.scale.x + (targetGlobeScale - globe.scale.x) * 0.08);
+        ringGroup.scale.setScalar(ringGroup.scale.x + (targetRingScale - ringGroup.scale.x) * 0.08);
+        pulseTorus.material.opacity += (targetTorusOp - pulseTorus.material.opacity) * 0.1;
+        pulseTorus.scale.setScalar(1 + Math.sin(pulsePhase) * 0.08);
+        pulseTorus.rotation.z += 0.01;
+
+        globe.rotation.y += activeMode === "pulse" ? 0.011 : 0.0045;
         globe.rotation.x += (targetRx - globe.rotation.x) * 0.06;
-        ringGroup.rotation.y -= 0.006;
-        group.rotation.y += (targetRy - group.rotation.y) * 0.05;
+        ringGroup.rotation.y -= activeMode === "candles" ? 0.009 : 0.0055;
+        group.rotation.y += (targetRy + dragOrbitY - group.rotation.y) * 0.07;
+        dragOrbitY *= 0.96;
         renderer.render(scene, camera);
       };
       renderer.render(scene, camera);
@@ -4789,9 +4846,10 @@ function initThreeJsExperiences() {
     }
   }
 
-  // 2. AI Voice Modal: Subtle 3D Wireframe Sphere Behind Orb
+  // 2. AI Voice Modal: Reactive 3D Wireframe Energy Orb
   const voiceCanvas = document.getElementById("voice3dCanvas");
   const voiceModal = document.getElementById("geminiVoiceModal");
+  const voiceOrbBtn = document.getElementById("voiceOrbBtn");
   if (voiceCanvas && voiceModal) {
     try {
       const vRenderer = new THREE.WebGLRenderer({ canvas: voiceCanvas, alpha: true, antialias: true });
@@ -4802,17 +4860,21 @@ function initThreeJsExperiences() {
       const vCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 20);
       vCamera.position.z = 3.1;
 
-      const vSphere = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(1.05, 1),
-        new THREE.MeshBasicMaterial({ color: 0x6b9cff, wireframe: true, transparent: true, opacity: 0.36 })
-      );
+      const vMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.42 });
+      const vSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 1), vMat);
       vScene.add(vSphere);
 
+      let vPhase = 0;
       const animateVoice = () => {
         requestAnimationFrame(animateVoice);
         if (reducedMotion || document.hidden || voiceModal.classList.contains("hidden")) return;
-        vSphere.rotation.y += 0.007;
-        vSphere.rotation.x += 0.003;
+        const listening = Boolean(voiceOrbBtn && voiceOrbBtn.classList.contains("listening"));
+        vPhase += listening ? 0.12 : 0.04;
+        const s = listening ? (1.06 + Math.sin(vPhase) * 0.12) : 1.0;
+        vSphere.scale.setScalar(s);
+        vMat.opacity = listening ? 0.72 : 0.40;
+        vSphere.rotation.y += listening ? 0.018 : 0.007;
+        vSphere.rotation.x += listening ? 0.008 : 0.003;
         vRenderer.render(vScene, vCamera);
       };
       vRenderer.render(vScene, vCamera);
