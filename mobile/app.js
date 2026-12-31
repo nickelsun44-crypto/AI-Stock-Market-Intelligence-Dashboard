@@ -950,6 +950,80 @@ function bindAuthEvents() {
     });
   });
 
+  const evaluatePasswordStrength = (val) => {
+    const s = String(val || "");
+    if (!s) return { level: "", text: "" };
+    const hasLower = /[a-z]/.test(s);
+    const hasUpper = /[A-Z]/.test(s);
+    const hasNum = /\d/.test(s);
+    const hasSym = /[^A-Za-z0-9]/.test(s);
+    const variety = [hasLower, hasUpper, hasNum, hasSym].filter(Boolean).length;
+    if (s.length >= 8 && variety >= 3) return { level: "strong", text: "Strong password" };
+    if (s.length >= 6 && variety >= 2) return { level: "medium", text: "Medium — add numbers or symbols" };
+    if (s.length >= 6) return { level: "medium", text: "Fair — mix uppercase or digits" };
+    return { level: "weak", text: "Weak — use 6+ characters" };
+  };
+
+  const bindPasswordWave = (inpEl, pathEl, hintEl) => {
+    if (!inpEl || !pathEl) return;
+    const update = () => {
+      const val = inpEl.value || "";
+      const { level, text } = evaluatePasswordStrength(val);
+      pathEl.classList.remove("weak", "medium", "strong");
+      if (level) pathEl.classList.add(level);
+      const amp = level === "weak" ? 3.5 : (level === "medium" ? 2.2 : (level === "strong" ? 1.0 : 0));
+      const lenShift = (val.length % 2 === 0) ? amp : -amp;
+      pathEl.setAttribute("d", `M0 6 Q 80 ${6 + lenShift} 160 6 T 320 6`);
+      if (hintEl) {
+        hintEl.classList.remove("weak", "medium", "strong");
+        if (level) hintEl.classList.add(level);
+        hintEl.textContent = text;
+      }
+    };
+    inpEl.addEventListener("input", update);
+  };
+
+  const triggerPasswordDotScatter = (wrapEl, charCount = 8) => {
+    if (!wrapEl) return;
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const stage = wrapEl.querySelector(".pw-dots-stage");
+    if (!stage) return;
+    stage.innerHTML = "";
+    const count = Math.min(12, Math.max(5, charCount || 6));
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement("span");
+      dot.className = "pw-drop-dot";
+      dot.style.left = `${40 + i * 11}px`;
+      dot.style.setProperty("--dx", `${((i % 2 === 0 ? 1 : -1) * (6 + (i * 3) % 18)).toFixed(0)}px`);
+      dot.style.setProperty("--delay", `${(i * 22)}ms`);
+      stage.appendChild(dot);
+    }
+    setTimeout(() => { stage.innerHTML = ""; }, 650);
+  };
+
+  const setButtonRingSpinner = (btnEl, active) => {
+    if (!btnEl) return;
+    const old = btnEl.querySelector(".pw-ring-spinner");
+    if (old) old.remove();
+    if (!active) return;
+    const ring = document.createElement("span");
+    ring.className = "pw-ring-spinner";
+    ring.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 8; i++) {
+      const dot = document.createElement("i");
+      const angle = (i / 8) * Math.PI * 2;
+      const r = 7;
+      dot.style.transform = `translate(${(Math.cos(angle) * r).toFixed(1)}px, ${(Math.sin(angle) * r).toFixed(1)}px)`;
+      dot.style.opacity = (0.35 + (i / 8) * 0.65).toFixed(2);
+      ring.appendChild(dot);
+    }
+    btnEl.prepend(ring);
+  };
+
+  bindPasswordWave(loginPassInp, document.getElementById("loginWavePath"), document.getElementById("loginStrengthHint"));
+  bindPasswordWave(regPassInp, document.getElementById("regWavePath"), document.getElementById("regStrengthHint"));
+
   // VIEW 1: LOGIN SUBMIT
   const loginSpinner = document.getElementById("loginSpinner");
   const googleSignBtnRef = document.getElementById("googleSignBtn");
@@ -959,10 +1033,11 @@ function bindAuthEvents() {
     if (loginBtn) {
       loginBtn.disabled = loading;
       loginBtn.setAttribute("aria-busy", loading ? "true" : "false");
+      setButtonRingSpinner(loginBtn, loading);
       const lbl = loginBtn.querySelector(".liquid-btn-label");
       if (lbl) lbl.textContent = loading ? "Signing in..." : "Login";
     }
-    if (loginSpinner) loginSpinner.classList.toggle("hidden", !loading);
+    if (loginSpinner) loginSpinner.classList.add("hidden");
     if (googleSignBtnRef) googleSignBtnRef.disabled = loading;
   };
 
@@ -982,6 +1057,7 @@ function bindAuthEvents() {
         return;
       }
       if (pass.length < 4) {
+        triggerPasswordDotScatter(document.getElementById("loginPassWrap"), pass.length);
         if (loginErr) {
           loginErr.textContent = "Password must be at least 4 characters.";
           loginErr.classList.remove("hidden");
@@ -1002,6 +1078,7 @@ function bindAuthEvents() {
         });
         const data = await res.json();
         if (!res.ok || data.error) {
+          triggerPasswordDotScatter(document.getElementById("loginPassWrap"), pass.length);
           if (loginErr) {
             loginErr.textContent = data.error || "Invalid Email Address or Password.";
             loginErr.classList.remove("hidden");
@@ -1060,15 +1137,17 @@ function bindAuthEvents() {
         if (regEmailInp) regEmailInp.focus();
         return;
       }
-      if (pass.length < 4) {
+      if (pass.length < 6) {
+        triggerPasswordDotScatter(document.getElementById("regPassWrap"), pass.length);
         if (regErr) {
-          regErr.textContent = "Password must be at least 4 characters.";
+          regErr.textContent = "Password must be at least 6 characters.";
           regErr.classList.remove("hidden");
         }
         if (regPassInp) regPassInp.focus();
         return;
       }
       if (pass !== confirmPass) {
+        triggerPasswordDotScatter(document.getElementById("regPassWrap"), pass.length);
         syncConfirmMismatch();
         if (regErr) {
           regErr.textContent = "Passwords do not match. Please confirm your password.";
@@ -1080,6 +1159,7 @@ function bindAuthEvents() {
 
       if (regBtn) {
         regBtn.disabled = true;
+        setButtonRingSpinner(regBtn, true);
         const lbl = regBtn.querySelector(".liquid-btn-label");
         if (lbl) lbl.textContent = "Creating Account...";
       }
@@ -1095,6 +1175,7 @@ function bindAuthEvents() {
         });
         const data = await res.json();
         if (!res.ok || data.error) {
+          triggerPasswordDotScatter(document.getElementById("regPassWrap"), pass.length);
           if (regErr) {
             regErr.textContent = data.error || "Could not create account.";
             regErr.classList.remove("hidden");
@@ -1121,6 +1202,7 @@ function bindAuthEvents() {
       } finally {
         if (regBtn) {
           regBtn.disabled = false;
+          setButtonRingSpinner(regBtn, false);
           const lbl = regBtn.querySelector(".liquid-btn-label");
           if (lbl) lbl.textContent = "Create Account";
         }

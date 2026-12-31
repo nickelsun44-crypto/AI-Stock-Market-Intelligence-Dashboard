@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=58" />
+  <link rel="stylesheet" href="/styles.css?v=59" />
 </head>
 <body>
   <!-- Animated Mesh Gradient & Tactile Film Grain Backdrop -->
@@ -48,10 +48,9 @@
         <div id="loginView" class="auth-pane auth-pane-active">
           <div class="crystal-badge-wrap">
             <div class="crystal-badge" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="4" y="11" width="16" height="10" rx="3"></rect>
-                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-                <circle cx="12" cy="16" r="1.2" fill="currentColor"></circle>
+              <svg class="ui-svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+                <polyline points="16 7 22 7 22 13"></polyline>
               </svg>
             </div>
           </div>
@@ -60,20 +59,35 @@
           <p class="crystal-subtitle">Login to continue your journey</p>
 
           <form id="loginForm" class="liquid-form" novalidate>
-            <div class="liquid-input-wrap">
+            <div class="liquid-input-wrap has-leading">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                </svg>
+              </span>
               <label for="loginEmailInput" class="sr-only">Email Address</label>
               <input type="email" id="loginEmailInput" name="email" class="liquid-input" placeholder="Email Address" autocomplete="email" inputmode="email" required />
             </div>
 
-            <div class="liquid-input-wrap has-trailing">
+            <div class="liquid-input-wrap has-leading has-trailing pw-fx-wrap" id="loginPassWrap">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                </svg>
+              </span>
               <label for="loginPassInput" class="sr-only">Password</label>
               <input type="password" id="loginPassInput" name="password" class="liquid-input" placeholder="Password" autocomplete="current-password" required />
+              <div class="pw-dots-stage" aria-hidden="true"></div>
+              <svg class="pw-wave-svg" viewBox="0 0 320 12" preserveAspectRatio="none" aria-hidden="true">
+                <path class="pw-wave-path" id="loginWavePath" d="M0 6 Q 80 6 160 6 T 320 6" />
+              </svg>
               <button type="button" class="eye-toggle-btn" id="loginEyeBtn" aria-label="Toggle password visibility" aria-pressed="false">
-                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-open ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
-                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-closed ui-svg hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 3l18 18"></path>
                   <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
                   <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
@@ -81,6 +95,7 @@
                 </svg>
               </button>
             </div>
+            <div class="pw-strength-hint" id="loginStrengthHint" aria-live="polite"></div>
 
             <div class="liquid-helper-row">
               <label class="remember-label" for="rememberMeCheck">
@@ -139,22 +154,43 @@
           <p class="crystal-subtitle">Join to start investing</p>
 
           <form id="registerForm" class="liquid-form" novalidate>
-            <div class="liquid-input-wrap">
+            <div class="liquid-input-wrap has-leading">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="4"></circle>
+                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path>
+                </svg>
+              </span>
               <input type="text" id="regNameInput" class="liquid-input" placeholder="Full Name" autocomplete="name" required />
             </div>
 
-            <div class="liquid-input-wrap">
+            <div class="liquid-input-wrap has-leading">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                </svg>
+              </span>
               <input type="email" id="regEmailInput" class="liquid-input" placeholder="Email Address" autocomplete="email" required />
             </div>
 
-            <div class="liquid-input-wrap has-trailing">
-              <input type="password" id="regPassInput" class="liquid-input" placeholder="Password" autocomplete="new-password" required />
+            <div class="liquid-input-wrap has-leading has-trailing pw-fx-wrap" id="regPassWrap">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                </svg>
+              </span>
+              <input type="password" id="regPassInput" class="liquid-input" placeholder="Password (min 6 chars)" autocomplete="new-password" required />
+              <div class="pw-dots-stage" aria-hidden="true"></div>
+              <svg class="pw-wave-svg" viewBox="0 0 320 12" preserveAspectRatio="none" aria-hidden="true">
+                <path class="pw-wave-path" id="regWavePath" d="M0 6 Q 80 6 160 6 T 320 6" />
+              </svg>
               <button type="button" class="eye-toggle-btn" id="regEyeBtn" aria-label="Toggle password visibility" aria-pressed="false">
-                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-open ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
-                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-closed ui-svg hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 3l18 18"></path>
                   <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
                   <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
@@ -162,16 +198,22 @@
                 </svg>
               </button>
             </div>
+            <div class="pw-strength-hint" id="regStrengthHint" aria-live="polite"></div>
 
-            <div class="liquid-input-wrap has-trailing" id="regConfirmWrap">
+            <div class="liquid-input-wrap has-leading has-trailing" id="regConfirmWrap">
+              <span class="liquid-input-icon" aria-hidden="true">
+                <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                </svg>
+              </span>
               <input type="password" id="regConfirmPassInput" class="liquid-input" placeholder="Confirm Password" autocomplete="new-password" required />
               <span id="regConfirmWarn" class="confirm-warn-badge hidden" aria-hidden="true" title="Passwords do not match">!</span>
               <button type="button" class="eye-toggle-btn" id="regConfirmEyeBtn" aria-label="Toggle confirm password visibility" aria-pressed="false">
-                <svg class="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-open ui-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
-                <svg class="eye-icon-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="eye-icon-closed ui-svg hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 3l18 18"></path>
                   <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
                   <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-4.3 5.2"></path>
@@ -1391,7 +1433,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=58" defer></script>
-  <script src="/app.js?v=58" defer></script>
+  <script src="/otp-service.js?v=59" defer></script>
+  <script src="/app.js?v=59" defer></script>
 </body>
 </html>
