@@ -5859,3 +5859,98 @@ html, body, .app-shell, .main-content, .tab-panel {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   v60: COMPANY LOGOS, MONOGRAM FALLBACKS & 390PX TRUNCATION SAFETY
+   ========================================================================== */
+
+.hero-brand-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hero-brand-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.hero-company {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stock-logo-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.stock-logo-box.is-monogram {
+  background: linear-gradient(135deg, #3979ED, #6B9CFF);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.stock-logo-box img {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  display: block;
+}
+
+.stock-logo-mono {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.stock-logo-xs { width: 18px; height: 18px; border-radius: 6px; }
+.stock-logo-xs .stock-logo-mono { font-size: 0.56rem; }
+.stock-logo-sm { width: 28px; height: 28px; border-radius: 9px; }
+.stock-logo-md { width: 34px; height: 34px; border-radius: 10px; }
+.stock-logo-lg { width: 42px; height: 42px; border-radius: 12px; }
+.stock-logo-lg .stock-logo-mono { font-size: 0.88rem; }
+
+.stock-row-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.stock-row-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.stock-row-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 430px) {
+  .stock-logo-lg { width: 38px; height: 38px; }
+  .sc-top { gap: 8px; }
+}

@@ -1933,6 +1933,81 @@ function switchTab(tabName, pushHist = true) {
   }
 }
 
+const STOCK_DOMAIN_MAP = {
+  // India Top 50 (NSE)
+  RELIANCE: "ril.com", TCS: "tcs.com", INFY: "infosys.com", HDFCBANK: "hdfcbank.com",
+  ICICIBANK: "icicibank.com", SBIN: "sbi.co.in", TATAMOTORS: "tatamotors.com", ITC: "itcportal.com",
+  WIPRO: "wipro.com", BHARTIARTL: "airtel.in", AXISBANK: "axisbank.com", KOTAKBANK: "kotak.com",
+  LT: "larsentoubro.com", HINDUNILVR: "hul.co.in", MARUTI: "marutisuzuki.com", BAJFINANCE: "bajajfinserv.in",
+  ASIANPAINT: "asianpaints.com", SUNPHARMA: "sunpharma.com", TITAN: "titan.co.in", ADANIENT: "adani.com",
+  ADANIPORTS: "adaniports.com", POWERGRID: "powergrid.in", NTPC: "ntpc.co.in", ONGC: "ongcindia.com",
+  COALINDIA: "coalindia.in", JSWSTEEL: "jsw.in", TATASTEEL: "tatasteel.com", ULTRACEMCO: "ultratechcement.com",
+  TECHM: "techmahindra.com", HCLTECH: "hcltech.com", NESTLEIND: "nestle.in", DRREDDY: "drreddys.com",
+  CIPLA: "cipla.com", BAJAJFINSV: "bajajfinserv.in", "M&M": "mahindra.com", EICHERMOT: "eicher.in",
+  HEROMOTOCO: "heromotocorp.com", INDUSINDBK: "indusind.com", APOLLOHOSP: "apollohospitals.com",
+  DIVISLAB: "divislabs.com", GRASIM: "grasim.com", BRITANNIA: "britannia.co.in", HINDALCO: "hindalco.com",
+  TATACONSUM: "tataconsum.com", BPCL: "bharatpetroleum.in", IOC: "iocl.com", ZOMATO: "zomato.com",
+  PAYTM: "paytm.com", DMART: "dmartindia.com", HAL: "hal-india.co.in", BEL: "bel-india.in",
+  // US Top 100
+  AAPL: "apple.com", MSFT: "microsoft.com", NVDA: "nvidia.com", GOOGL: "google.com", GOOG: "google.com",
+  TSLA: "tesla.com", AMZN: "amazon.com", META: "meta.com", NFLX: "netflix.com", AMD: "amd.com",
+  INTC: "intel.com", AVGO: "broadcom.com", ORCL: "oracle.com", CRM: "salesforce.com", ADBE: "adobe.com",
+  CSCO: "cisco.com", QCOM: "qualcomm.com", UBER: "uber.com", ABNB: "airbnb.com", SHOP: "shopify.com",
+  COIN: "coinbase.com", PLTR: "palantir.com", SNOW: "snowflake.com", CRWD: "crowdstrike.com",
+  JPM: "jpmorganchase.com", BAC: "bankofamerica.com", GS: "goldmansachs.com", V: "visa.com",
+  MA: "mastercard.com", JNJ: "jnj.com", UNH: "unitedhealthgroup.com", LLY: "lilly.com", PFE: "pfizer.com",
+  PG: "pg.com", KO: "coca-colacompany.com", PEP: "pepsico.com", WMT: "walmart.com", COST: "costco.com",
+  DIS: "thewaltdisneycompany.com", NKE: "nike.com", SBUX: "starbucks.com", XOM: "exxonmobil.com",
+  CVX: "chevron.com", BA: "boeing.com", CAT: "caterpillar.com", GE: "ge.com",
+  // Crypto
+  "BTC-USD": "bitcoin.org", "ETH-USD": "ethereum.org",
+};
+
+const __stockLogoCache = new Map();
+const __stockLogoFailed = new Set();
+
+function getStockLogoUrl(symbol, companyName = "") {
+  const raw = String(symbol || "").trim().toUpperCase();
+  if (!raw) return "";
+  if (__stockLogoCache.has(raw)) return __stockLogoCache.get(raw);
+  const base = raw.replace(/\.(NS|BO)$/i, "");
+  let domain = STOCK_DOMAIN_MAP[raw] || STOCK_DOMAIN_MAP[base] || "";
+  if (!domain && !raw.endsWith("=F") && companyName) {
+    const cleanWord = String(companyName).toLowerCase().replace(/\b(inc|corp|corporation|ltd|limited|co|group|plc|technologies|industries)\b/g, "").replace(/[^a-z0-9]/g, "");
+    if (cleanWord.length >= 3) domain = `${cleanWord}.com`;
+  }
+  const url = domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128` : "";
+  __stockLogoCache.set(raw, url);
+  return url;
+}
+
+function getStockMonogram(symbol) {
+  const raw = String(symbol || "").trim().toUpperCase();
+  if (raw === "GC=F") return "Au";
+  if (raw === "SI=F") return "Ag";
+  if (raw === "HG=F") return "Cu";
+  if (raw === "CL=F") return "OIL";
+  return raw.replace(/\.(NS|BO)$/i, "").replace(/-USD$/, "").slice(0, 2) || "--";
+}
+
+window.__handleStockLogoError = function (imgEl, mono) {
+  if (!imgEl || !imgEl.parentElement) return;
+  const src = imgEl.getAttribute("data-logo-src") || imgEl.src || "";
+  if (src) __stockLogoFailed.add(src);
+  const box = imgEl.parentElement;
+  box.classList.add("is-monogram");
+  box.innerHTML = `<span class="stock-logo-mono">${escapeHtml(mono)}</span>`;
+};
+
+function renderStockLogoHtml(symbol, companyName = "", sizeClass = "stock-logo-sm") {
+  const mono = getStockMonogram(symbol);
+  const url = getStockLogoUrl(symbol, companyName);
+  if (!url || __stockLogoFailed.has(url)) {
+    return `<span class="stock-logo-box is-monogram ${sizeClass}" aria-hidden="true"><span class="stock-logo-mono">${escapeHtml(mono)}</span></span>`;
+  }
+  return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(url)}" data-logo-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
+}
+
 function renderTickerStrip() {
   const strip = document.getElementById("tickerStrip");
   if (!state.overview) return;
@@ -1958,7 +2033,7 @@ function renderTickerStrip() {
     const shortTick = stock.ticker.replace(".NS", "");
     const star = state.watchlistSet.has(stock.ticker) ? "★ " : "";
     btn.innerHTML = `
-      <div class="tp-sym">${star}${shortTick}</div>
+      <div class="tp-head-row">${renderStockLogoHtml(stock.ticker, stock.company_name, "stock-logo-xs")}<div class="tp-sym">${star}${shortTick}</div></div>
       <div class="tp-price">${sym}${stock.close.toFixed(2)}</div>
       <div class="tp-chg ${cls}">${fmtSigned(stock.daily_return_pct)}</div>
     `;
@@ -2032,6 +2107,8 @@ async function loadStockDetail(ticker) {
   state.currencySymbol = sym;
 
   const latest = data.latest;
+  const heroLogoEl = document.getElementById("heroStockLogo");
+  if (heroLogoEl) heroLogoEl.innerHTML = renderStockLogoHtml(data.ticker, data.company_name, "stock-logo-lg");
   document.getElementById("heroTicker").textContent = data.ticker;
   document.getElementById("heroSector").textContent = data.sector;
   document.getElementById("heroCompany").textContent = data.company_name;
@@ -2747,7 +2824,13 @@ async function loadPortfolioTab() {
         card.className = "screener-card";
         card.innerHTML = `
           <div class="sc-top">
-            <div><strong>${h.ticker}</strong> <span class="muted" style="font-size:0.76rem;">Qty ${h.quantity} · Avg ${sym}${h.buy_price.toFixed(2)}</span></div>
+            <div class="stock-row-identity">
+              ${renderStockLogoHtml(h.ticker, h.company_name || "", "stock-logo-sm")}
+              <div class="stock-row-text">
+                <strong>${h.ticker}</strong>
+                <span class="muted stock-row-name" style="font-size:0.76rem;">Qty ${h.quantity} · Avg ${sym}${h.buy_price.toFixed(2)}</span>
+              </div>
+            </div>
             <button type="button" class="del-btn" data-id="${h.id}">Remove</button>
           </div>
           <div class="sc-metrics">
@@ -2782,9 +2865,12 @@ async function loadPortfolioTab() {
       const targetText = w.target_price ? ` · Target ${sym}${w.target_price.toFixed(0)} ${w.target_triggered ? "🔥 HIT" : ""}` : "";
       row.innerHTML = `
         <div class="sc-top" style="margin-bottom:0;">
-          <div>
-            <strong>${w.ticker}</strong> <span class="${cls}" style="font-size:0.78rem;">${sym}${w.close.toFixed(2)} (${fmtSigned(w.daily_return_pct)})</span>
-            <div class="muted" style="font-size:0.72rem;">RSI ${w.rsi_14.toFixed(1)} · ${w.trend_signal}${targetText}</div>
+          <div class="stock-row-identity">
+            ${renderStockLogoHtml(w.ticker, w.company_name || "", "stock-logo-sm")}
+            <div class="stock-row-text">
+              <strong>${w.ticker}</strong> <span class="${cls}" style="font-size:0.78rem;">${sym}${w.close.toFixed(2)} (${fmtSigned(w.daily_return_pct)})</span>
+              <div class="muted stock-row-name" style="font-size:0.72rem;">RSI ${w.rsi_14.toFixed(1)} · ${w.trend_signal}${targetText}</div>
+            </div>
           </div>
           <button type="button" class="del-btn">✕</button>
         </div>
@@ -2941,11 +3027,14 @@ async function loadFinancials() {
     const sym = curSym(c.currency);
     card.innerHTML = `
       <div class="sc-top">
-        <div>
-          <strong style="font-size:0.95rem;">${c.ticker}</strong>
-          <span class="muted" style="font-size:0.76rem;margin-left:5px;">${c.company_name}</span>
+        <div class="stock-row-identity">
+          ${renderStockLogoHtml(c.ticker, c.company_name, "stock-logo-sm")}
+          <div class="stock-row-text">
+            <strong style="font-size:0.95rem;">${c.ticker}</strong>
+            <span class="muted stock-row-name" style="font-size:0.76rem;">${escapeHtml(c.company_name)}</span>
+          </div>
         </div>
-        <div style="text-align:right;">
+        <div style="text-align:right;flex-shrink:0;">
           <strong>${sym}${c.close.toFixed(2)}</strong>
           <span class="${retCls}" style="font-size:0.76rem;margin-left:5px;">${fmtSigned(c.period_return_pct)}</span>
         </div>
@@ -2983,7 +3072,7 @@ function renderLeaderboard(customList) {
     row.className = "lb-row";
     row.innerHTML = `
       <div class="lb-top">
-        <span>${s.ticker} <span class="muted" style="font-weight:400;">(${s.sector})</span></span>
+        <span class="icon-label">${renderStockLogoHtml(s.ticker, s.company_name || "", "stock-logo-xs")} <span>${s.ticker} <span class="muted" style="font-weight:400;">(${s.sector})</span></span></span>
         <span style="color:${color};">${fmtSigned(s.period_return_pct)}</span>
       </div>
       <div class="bar-track"><div class="bar-fill" style="width:${widthPct}%;background:${color};"></div></div>
@@ -3012,6 +3101,7 @@ function renderLiveMarquee(stocks) {
     const up = s.daily_return_pct >= 0;
     const arrow = up ? "▲" : "▼";
     return `<button type="button" class="mq-item" data-jump="${s.ticker}">` +
+      renderStockLogoHtml(s.ticker, s.company_name, "stock-logo-xs") +
       `<span>${s.ticker.replace(".NS", "")}</span>` +
       `<span>${sym}${s.close.toFixed(2)}</span>` +
       `<span class="${up ? "mq-up" : "mq-down"}">${arrow} ${Math.abs(s.daily_return_pct).toFixed(2)}%</span>` +
@@ -3158,10 +3248,10 @@ function renderTodaysMovers(mode = "gainers") {
     row.className = "mover-row";
     row.style.animationDelay = `${i * 55}ms`;
     row.innerHTML = `
-      <div class="mover-left">
-        <div class="mover-badge">${s.ticker.replace(".NS", "").slice(0, 4)}</div>
-        <div>
-          <div class="mover-name">${escapeHtml(s.company_name.slice(0, 24))}</div>
+      <div class="mover-left" style="min-width:0;flex:1;">
+        ${renderStockLogoHtml(s.ticker, s.company_name, "stock-logo-md")}
+        <div class="stock-row-text">
+          <div class="mover-name stock-row-name">${escapeHtml(s.company_name)}</div>
           <div class="mover-sub">${s.ticker} · RSI ${s.rsi_14.toFixed(0)} · AI ${s.avg_sentiment >= 0 ? "+" : ""}${s.avg_sentiment.toFixed(2)}</div>
         </div>
       </div>

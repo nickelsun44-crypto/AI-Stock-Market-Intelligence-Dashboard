@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=59" />
+  <link rel="stylesheet" href="/styles.css?v=60" />
 </head>
 <body>
   <!-- Animated Mesh Gradient & Tactile Film Grain Backdrop -->
@@ -541,13 +541,16 @@
 
             <article class="hero-card" id="heroCard">
           <div class="hero-top">
-            <div>
-              <div class="hero-ticker-row">
-                <span class="hero-ticker" id="heroTicker">--</span>
-                <span class="pill pill-sector" id="heroSector">--</span>
-                <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist">☆ Watch</button>
+            <div class="hero-brand-left">
+              <div id="heroStockLogo" class="hero-logo-slot"></div>
+              <div class="hero-brand-text">
+                <div class="hero-ticker-row">
+                  <span class="hero-ticker" id="heroTicker">--</span>
+                  <span class="pill pill-sector" id="heroSector">--</span>
+                  <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist">☆ Watch</button>
+                </div>
+                <div class="hero-company" id="heroCompany">Loading company...</div>
               </div>
-              <div class="hero-company" id="heroCompany">Loading company...</div>
             </div>
             <div class="hero-price-col">
               <div class="hero-price" id="heroPrice">₹0.00</div>
@@ -1433,7 +1436,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=59" defer></script>
-  <script src="/app.js?v=59" defer></script>
+  <script src="/otp-service.js?v=60" defer></script>
+  <script src="/app.js?v=60" defer></script>
 </body>
 </html>
