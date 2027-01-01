@@ -63,11 +63,13 @@ class _PersistentCloudAdapter:
                         phone TEXT DEFAULT '',
                         username TEXT DEFAULT '',
                         avatar_style TEXT DEFAULT 'celestial-gold',
+                        photo_url TEXT DEFAULT '',
                         settings_json TEXT DEFAULT '{}',
                         created_at TEXT NOT NULL
                     )
                     """
                 )
+                cur.execute("ALTER TABLE stockai_users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT ''")
                 conn.commit()
                 conn.close()
                 self.mode = "postgres"
@@ -136,6 +138,7 @@ class _PersistentCloudAdapter:
             "phone": (row["phone"] if "phone" in keys else "") or "",
             "username": (row["username"] if "username" in keys else "") or "",
             "avatar_style": (row["avatar_style"] if "avatar_style" in keys else "celestial-gold") or "celestial-gold",
+            "photo_url": (row["photo_url"] if "photo_url" in keys else "") or "",
             "settings_json": (row["settings_json"] if "settings_json" in keys else "{}") or "{}",
             "created_at": row["created_at"] or dt.datetime.now().isoformat(timespec="seconds"),
         }
@@ -145,8 +148,8 @@ class _PersistentCloudAdapter:
                 cur = conn.cursor()
                 cur.execute(
                     """
-                    INSERT INTO stockai_users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO stockai_users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, photo_url, settings_json, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (login_id) DO UPDATE SET
                         email = EXCLUDED.email,
                         full_name = EXCLUDED.full_name,
@@ -155,12 +158,13 @@ class _PersistentCloudAdapter:
                         phone = EXCLUDED.phone,
                         username = EXCLUDED.username,
                         avatar_style = EXCLUDED.avatar_style,
+                        photo_url = EXCLUDED.photo_url,
                         settings_json = EXCLUDED.settings_json
                     """,
                     (
                         rec["login_id"], rec["email"], rec["full_name"], rec["provider"],
                         rec["password_hash"], rec["phone"], rec["username"], rec["avatar_style"],
-                        rec["settings_json"], rec["created_at"],
+                        rec["photo_url"], rec["settings_json"], rec["created_at"],
                     ),
                 )
                 conn.commit()
@@ -180,7 +184,7 @@ class _PersistentCloudAdapter:
                 cur = conn.cursor()
                 cur.execute(
                     """
-                    SELECT login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at
+                    SELECT login_id, email, full_name, provider, password_hash, phone, username, avatar_style, photo_url, settings_json, created_at
                     FROM stockai_users
                     WHERE LOWER(login_id) = %s OR LOWER(email) = %s OR LOWER(username) = %s OR phone = %s
                     LIMIT 1
@@ -193,7 +197,7 @@ class _PersistentCloudAdapter:
                 return {
                     "login_id": r[0], "email": r[1], "full_name": r[2], "provider": r[3],
                     "password_hash": r[4], "phone": r[5], "username": r[6],
-                    "avatar_style": r[7], "settings_json": r[8], "created_at": r[9],
+                    "avatar_style": r[7], "photo_url": r[8] or "", "settings_json": r[9], "created_at": r[10],
                 }
             finally:
                 conn.close()
@@ -275,6 +279,8 @@ class UserPortfolioStore:
                 conn.execute("ALTER TABLE users ADD COLUMN username TEXT DEFAULT ''")
             if "avatar_style" not in existing_cols:
                 conn.execute("ALTER TABLE users ADD COLUMN avatar_style TEXT DEFAULT 'celestial-gold'")
+            if "photo_url" not in existing_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN photo_url TEXT DEFAULT ''")
             if "settings_json" not in existing_cols:
                 conn.execute("ALTER TABLE users ADD COLUMN settings_json TEXT DEFAULT '{}'")
 
@@ -463,6 +469,7 @@ class UserPortfolioStore:
 
     def _serialize_user(self, row: sqlite3.Row) -> Dict[str, Any]:
         keys = set(row.keys())
+        photo_url = (row["photo_url"] if "photo_url" in keys else "") or ""
         return {
             "id": row["id"],
             "login_id": row["login_id"],
@@ -472,6 +479,8 @@ class UserPortfolioStore:
             "phone": (row["phone"] if "phone" in keys else "") or "",
             "username": (row["username"] if "username" in keys else "") or "",
             "avatar_style": (row["avatar_style"] if "avatar_style" in keys else "celestial-gold") or "celestial-gold",
+            "photo_url": photo_url,
+            "photoURL": photo_url,
             "has_password": bool(row["password_hash"]) if "password_hash" in keys else False,
             "settings": self._parse_settings(row["settings_json"] if "settings_json" in keys else "{}"),
         }
@@ -556,8 +565,8 @@ class UserPortfolioStore:
         uname = rec.get("username") or self._make_unique_username(conn, clean_id.split("@")[0])
         cur = conn.execute(
             """
-            INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, photo_url, settings_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 clean_id,
@@ -568,6 +577,7 @@ class UserPortfolioStore:
                 rec.get("phone") or "",
                 uname,
                 rec.get("avatar_style") or "celestial-gold",
+                rec.get("photo_url") or "",
                 rec.get("settings_json") or "{}",
                 rec.get("created_at") or dt.datetime.now().isoformat(timespec="seconds"),
             ),
@@ -606,9 +616,12 @@ class UserPortfolioStore:
                 return {"error": "Incorrect password. Please try again or use Forgot Password.", "code": "INCORRECT_PASSWORD"}
             return self._create_session(conn, user_row)
 
-    def social_login(self, provider: str, email: str, full_name: str = "") -> Dict[str, Any]:
+    def social_login(self, provider: str, email: str, full_name: str = "", photo_url: str = "") -> Dict[str, Any]:
         clean_provider = provider.strip().lower()
         clean_email = email.strip().lower()
+        clean_photo = str(photo_url or "").strip()
+        if clean_photo and not (clean_photo.startswith("https://") or clean_photo.startswith("http://")):
+            clean_photo = ""
         if clean_provider not in ("google", "facebook") or "@" not in clean_email:
             return {"error": "Please enter a valid email for social sign-in."}
         display_name = full_name.strip() or clean_email.split("@")[0].replace(".", " ").title()
@@ -622,13 +635,17 @@ class UserPortfolioStore:
                 uname = self._make_unique_username(conn, clean_email.split("@")[0])
                 cur = conn.execute(
                     """
-                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
-                    VALUES (?, ?, ?, ?, '', '', ?, 'celestial-nebula', '{}', ?)
+                    INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, photo_url, settings_json, created_at)
+                    VALUES (?, ?, ?, ?, '', '', ?, 'celestial-nebula', ?, '{}', ?)
                     """,
-                    (clean_email, clean_email, display_name, clean_provider, uname, now),
+                    (clean_email, clean_email, display_name, clean_provider, uname, clean_photo, now),
                 )
                 user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
                 conn.commit()
+            elif clean_photo and not (user_row["photo_url"] if "photo_url" in user_row.keys() else ""):
+                conn.execute("UPDATE users SET photo_url = ? WHERE id = ?", (clean_photo, user_row["id"]))
+                conn.commit()
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
             if user_row is not None:
                 self._cloud.upsert_user(user_row)
             return self._create_session(conn, user_row)
@@ -1084,6 +1101,7 @@ class UserPortfolioStore:
         full_name: str,
         username: str,
         avatar_style: str = "celestial-gold",
+        photo_url: Optional[str] = None,
     ) -> Dict[str, Any]:
         clean_name = str(full_name or "").strip()
         if len(clean_name) < 2:
@@ -1098,10 +1116,23 @@ class UserPortfolioStore:
             ).fetchone()
             if conflict is not None:
                 return {"error": f"@{clean_uname} is already taken. Try another username."}
-            conn.execute(
-                "UPDATE users SET full_name = ?, username = ?, avatar_style = ? WHERE id = ?",
-                (clean_name, clean_uname, str(avatar_style or "celestial-gold"), user_id),
-            )
+            if photo_url is not None:
+                clean_photo = str(photo_url or "").strip()
+                if clean_photo and not (
+                    clean_photo.startswith("https://")
+                    or clean_photo.startswith("http://")
+                    or (clean_photo.startswith("data:image/") and len(clean_photo) <= 350000)
+                ):
+                    return {"error": "Invalid profile photo format or size."}
+                conn.execute(
+                    "UPDATE users SET full_name = ?, username = ?, avatar_style = ?, photo_url = ? WHERE id = ?",
+                    (clean_name, clean_uname, str(avatar_style or "celestial-gold"), clean_photo, user_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET full_name = ?, username = ?, avatar_style = ? WHERE id = ?",
+                    (clean_name, clean_uname, str(avatar_style or "celestial-gold"), user_id),
+                )
             conn.commit()
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if row is not None:

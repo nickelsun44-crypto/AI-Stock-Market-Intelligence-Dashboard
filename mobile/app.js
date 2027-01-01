@@ -159,10 +159,64 @@ function fmtPortfolioPreferred(inrAmount) {
   return fmtMoney(val, "₹");
 }
 
-function getInitials(name) {
-  const parts = String(name || "TR").trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return (parts[0] || "TR").slice(0, 2).toUpperCase();
+function getUserInitials(fullName, email) {
+  const cleanName = String(fullName || "").trim();
+  if (cleanName) {
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    if (parts.length === 1) {
+      return parts[0].slice(0, 2).toUpperCase();
+    }
+  }
+  const cleanEmail = String(email || "").trim();
+  if (cleanEmail) {
+    const prefix = cleanEmail.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
+    if (prefix) return prefix.slice(0, 2).toUpperCase();
+  }
+  return "--";
+}
+
+function getInitials(name, email) {
+  return getUserInitials(name, email);
+}
+
+function isValidAvatarPhotoUrl(url) {
+  const s = String(url || "").trim();
+  return Boolean(s && (s.startsWith("https://") || s.startsWith("http://") || s.startsWith("data:image/")));
+}
+
+function renderHybridAvatar(el, opts = {}) {
+  if (!el) return;
+  const fullName = String(opts.fullName || "").trim();
+  const email = String(opts.email || "").trim();
+  const photoURL = isValidAvatarPhotoUrl(opts.photoURL) ? String(opts.photoURL).trim() : "";
+  const initials = opts.fallbackText || getUserInitials(fullName, email);
+
+  if (opts.baseClass) {
+    const ring = opts.ringStyle ? ` ring-${opts.ringStyle}` : "";
+    el.className = `${opts.baseClass}${ring}`;
+  }
+
+  el.textContent = "";
+  const span = document.createElement("span");
+  span.className = "avatar-initials";
+  span.textContent = initials;
+  el.appendChild(span);
+
+  if (photoURL) {
+    const img = document.createElement("img");
+    img.className = "avatar-photo";
+    img.alt = fullName || email || "User avatar";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => {
+      img.remove();
+    };
+    img.src = photoURL;
+    el.appendChild(img);
+  }
 }
 
 function applyUserSettings(incomingSettings) {
@@ -227,13 +281,11 @@ function syncUserProfileUI() {
   const dispPhone = document.getElementById("acctPhoneDisplay");
 
   if (!u) {
-    if (hdrAvatar) {
-      hdrAvatar.textContent = "--";
-      hdrAvatar.className = "hdr-avatar ring-celestial-gold";
-    }
+    renderHybridAvatar(hdrAvatar, { fallbackText: "--", baseClass: "hdr-avatar", ringStyle: "celestial-gold" });
     if (hdrName) hdrName.textContent = "Sign In";
     if (hdrHandle) hdrHandle.textContent = "";
-    if (lgAvatar) lgAvatar.textContent = "--";
+    renderHybridAvatar(lgAvatar, { fallbackText: "--", baseClass: "acct-avatar-lg", ringStyle: "celestial-gold" });
+    renderHybridAvatar(document.getElementById("acctEditAvatarPreview"), { fallbackText: "--", baseClass: "acct-edit-avatar-preview", ringStyle: "celestial-gold" });
     if (hName) hName.textContent = "Not Signed In";
     if (hHandle) hHandle.textContent = "";
     if (hPhone) hPhone.textContent = "📱 --";
@@ -244,24 +296,38 @@ function syncUserProfileUI() {
   }
 
   const fullName = String(u.full_name || "").trim();
+  const email = String(u.email || u.login_id || "").trim();
+  const photoURL = String(u.photo_url || u.photoURL || "").trim();
   const rawUname = String(u.username || "").replace(/^@/, "").trim();
   const handle = rawUname ? `@${rawUname}` : "";
-  const initials = fullName ? getInitials(fullName) : "--";
   const avatarStyle = u.avatar_style || "celestial-gold";
   const phoneLabel = u.phone ? `📱 ${u.phone}` : "📱 Phone not linked";
 
-  if (hdrAvatar) {
-    hdrAvatar.textContent = initials;
-    hdrAvatar.className = `hdr-avatar ring-${avatarStyle}`;
-  }
-  if (hdrName) hdrName.textContent = fullName || u.phone || u.email || "Profile";
+  renderHybridAvatar(hdrAvatar, {
+    fullName,
+    email,
+    photoURL,
+    baseClass: "hdr-avatar",
+    ringStyle: avatarStyle
+  });
+  if (hdrName) hdrName.textContent = fullName || u.phone || email || "Profile";
   if (hdrHandle) hdrHandle.textContent = handle;
 
-  if (lgAvatar) {
-    lgAvatar.textContent = initials;
-    lgAvatar.className = `acct-avatar-lg ring-${avatarStyle}`;
-  }
-  if (hName) hName.textContent = fullName || u.phone || u.email || "Profile";
+  renderHybridAvatar(lgAvatar, {
+    fullName,
+    email,
+    photoURL,
+    baseClass: "acct-avatar-lg",
+    ringStyle: avatarStyle
+  });
+  renderHybridAvatar(document.getElementById("acctEditAvatarPreview"), {
+    fullName,
+    email,
+    photoURL,
+    baseClass: "acct-edit-avatar-preview",
+    ringStyle: avatarStyle
+  });
+  if (hName) hName.textContent = fullName || u.phone || email || "Profile";
   if (hHandle) hHandle.textContent = handle;
   if (hPhone) hPhone.textContent = phoneLabel;
 
@@ -3867,7 +3933,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=29").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=61").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -3880,6 +3946,22 @@ function bindAccountEvents() {
   if (!modal || !openBtn) return;
 
   let selectedAvatarStyle = (state.user && state.user.avatar_style) || "celestial-gold";
+  let pendingPhotoUrl = (state.user && (state.user.photo_url || state.user.photoURL)) || "";
+
+  const refreshEditAvatarPreview = () => {
+    const preview = document.getElementById("acctEditAvatarPreview");
+    const rmBtn = document.getElementById("acctRemovePhotoBtn");
+    const nameVal = (document.getElementById("acctFullName") && document.getElementById("acctFullName").value) || (state.user && state.user.full_name) || "";
+    const emailVal = (state.user && (state.user.email || state.user.login_id)) || "";
+    renderHybridAvatar(preview, {
+      fullName: nameVal,
+      email: emailVal,
+      photoURL: pendingPhotoUrl,
+      baseClass: "acct-edit-avatar-preview",
+      ringStyle: selectedAvatarStyle
+    });
+    if (rmBtn) rmBtn.classList.toggle("hidden", !isValidAvatarPhotoUrl(pendingPhotoUrl));
+  };
 
   const switchAcctTab = (tabKey) => {
     document.querySelectorAll("#acctTabs .acct-tab-btn").forEach((b) => {
@@ -3932,7 +4014,9 @@ function bindAccountEvents() {
 
   const openAcctTab = (tabKey = "profile") => {
     selectedAvatarStyle = (state.user && state.user.avatar_style) || "celestial-gold";
+    pendingPhotoUrl = (state.user && (state.user.photo_url || state.user.photoURL)) || "";
     syncUserProfileUI();
+    refreshEditAvatarPreview();
     applyUserSettings();
     document.getElementById("acctProfileMsg").classList.add("hidden");
     document.getElementById("linkPhoneMsg").classList.add("hidden");
@@ -3984,9 +4068,63 @@ function bindAccountEvents() {
         c.classList.toggle("active", c === chip);
       });
       const lgAvatar = document.getElementById("acctHeroAvatar");
-      if (lgAvatar) lgAvatar.className = `acct-avatar-lg ring-${selectedAvatarStyle}`;
+      if (lgAvatar) {
+        lgAvatar.className = `acct-avatar-lg ring-${selectedAvatarStyle}`;
+      }
+      refreshEditAvatarPreview();
     });
   });
+
+  // Optional Profile Photo Upload & Removal
+  const photoInput = document.getElementById("acctPhotoInput");
+  const changePhotoBtn = document.getElementById("acctChangePhotoBtn");
+  const removePhotoBtn = document.getElementById("acctRemovePhotoBtn");
+  const fullNameInput = document.getElementById("acctFullName");
+
+  if (fullNameInput) {
+    fullNameInput.addEventListener("input", () => {
+      if (!isValidAvatarPhotoUrl(pendingPhotoUrl)) {
+        refreshEditAvatarPreview();
+      }
+    });
+  }
+
+  if (changePhotoBtn && photoInput) {
+    changePhotoBtn.addEventListener("click", () => photoInput.click());
+    photoInput.addEventListener("change", () => {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 192;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            const minDim = Math.min(img.width, img.height);
+            const sx = (img.width - minDim) / 2;
+            const sy = (img.height - minDim) / 2;
+            ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+            pendingPhotoUrl = canvas.toDataURL("image/jpeg", 0.84);
+            refreshEditAvatarPreview();
+          }
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+      photoInput.value = "";
+    });
+  }
+
+  if (removePhotoBtn) {
+    removePhotoBtn.addEventListener("click", () => {
+      pendingPhotoUrl = "";
+      refreshEditAvatarPreview();
+    });
+  }
 
   // Save Edit Profile
   document.getElementById("acctProfileForm").addEventListener("submit", async (e) => {
@@ -4019,7 +4157,8 @@ function bindAccountEvents() {
         body: JSON.stringify({
           full_name: fullName,
           username: rawUser,
-          avatar_style: selectedAvatarStyle
+          avatar_style: selectedAvatarStyle,
+          photo_url: pendingPhotoUrl
         })
       });
       const data = await res.json();
@@ -4516,9 +4655,11 @@ function initLiquidCrystalProfile() {
 
   const syncData = () => {
     const u = state.user || {};
-    const name = String(u.full_name || u.email || "Trader").trim();
+    const rawName = String(u.full_name || "").trim();
+    const email = String(u.email || u.login_id || "").trim();
+    const name = rawName || email || "Trader";
     const handle = String(u.username || "").replace(/^@/, "").trim();
-    const initials = getInitials(name);
+    const photoURL = String(u.photo_url || u.photoURL || "").trim();
     const savedAddr = localStorage.getItem("aistock_user_address") || "";
 
     const av = document.getElementById("lcAvatarBadge");
@@ -4528,7 +4669,13 @@ function initLiquidCrystalProfile() {
     const ph = document.getElementById("lcValPhone");
     const ad = document.getElementById("lcValAddress");
 
-    if (av) av.textContent = initials;
+    renderHybridAvatar(av, {
+      fullName: rawName,
+      email,
+      photoURL,
+      baseClass: "lc-avatar-circle",
+      ringStyle: u.avatar_style || ""
+    });
     if (nm) nm.textContent = name;
     if (rl) rl.textContent = handle ? `@${handle} · Investor` : "Investor · AI Stock Analysis";
     if (em) em.textContent = u.email || u.login_id || "Add email";

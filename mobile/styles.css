@@ -3382,32 +3382,45 @@ html, body {
   gap: 7px;
   padding: 3px 9px 3px 4px;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 27, 75, 0.92));
-  border: 1px solid rgba(196, 181, 253, 0.42);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(107, 156, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 14px rgba(2, 6, 23, 0.24);
   color: #F8FAFC;
   cursor: pointer;
   max-width: 175px;
-  transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .header-profile-pill:hover {
-  border-color: #FDE047;
-  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.26);
+  border-color: rgba(107, 156, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(57, 121, 237, 0.24);
   transform: translateY(-1px);
 }
 
+.header-profile-pill:active {
+  transform: scale(0.97);
+}
+
 .hdr-avatar {
+  position: relative;
+  overflow: hidden;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
   font-size: 0.68rem;
-  font-weight: 900;
-  color: #0F172A;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #FFFFFF;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #FDE047, #38BDF8);
+  background: linear-gradient(145deg, rgba(57, 121, 237, 0.92), rgba(107, 156, 255, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 4px 12px rgba(57, 121, 237, 0.28);
 }
 
 .hdr-user-meta {
@@ -3430,7 +3443,7 @@ html, body {
 
 .hdr-user-handle {
   font-size: 0.6rem;
-  color: #C4B5FD;
+  color: #93C5FD;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3529,20 +3542,125 @@ html, body {
 }
 
 .acct-avatar-lg {
+  position: relative;
+  overflow: hidden;
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  padding: 2.5px;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
   font-size: 1rem;
-  font-weight: 900;
+  font-weight: 800;
+  letter-spacing: 0.02em;
   color: #FFFFFF;
-  background: linear-gradient(145deg, #1E3A8A, #0EA5E9);
+  background: linear-gradient(145deg, rgba(57, 121, 237, 0.92), rgba(107, 156, 255, 0.76));
   flex-shrink: 0;
-  border: 2px solid var(--ac-border);
-  box-shadow: 0 8px 20px rgba(10, 132, 255, 0.26);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 20px rgba(57, 121, 237, 0.28);
+}
+
+/* Hybrid Avatar Layers (Initials + Optional Photo with Fallback) */
+.avatar-initials {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  color: #FFFFFF;
+  font-weight: 800;
+  line-height: 1;
+  user-select: none;
+}
+
+.avatar-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+.acct-edit-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+.acct-edit-avatar-preview {
+  position: relative;
+  overflow: hidden;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  background: linear-gradient(145deg, rgba(57, 121, 237, 0.92), rgba(107, 156, 255, 0.78));
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 10px 24px rgba(57, 121, 237, 0.28);
+}
+
+.acct-edit-avatar-actions {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.acct-photo-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acct-photo-btn,
+.acct-photo-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 999px;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.acct-photo-btn:active,
+.acct-photo-remove-btn:active {
+  transform: scale(0.96);
+}
+
+.acct-photo-remove-btn {
+  color: #F87171;
+  border-color: rgba(248, 113, 113, 0.36);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-profile-pill,
+  .acct-photo-btn,
+  .acct-photo-remove-btn {
+    transition: none;
+  }
 }
 
 .acct-hero-name {
@@ -4269,18 +4387,23 @@ body.no-chart-anim .ticker-marquee-bar .marquee-track {
 }
 
 .lc-avatar-circle {
+  position: relative;
+  overflow: hidden;
   width: 88px;
   height: 88px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #1E3A8A 0%, #0EA5E9 58%, #38BDF8 100%);
+  background: linear-gradient(145deg, rgba(57, 121, 237, 0.92) 0%, rgba(107, 156, 255, 0.78) 100%);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   color: #FFFFFF;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
   font-size: 1.72rem;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 3px solid var(--lc-border);
-  box-shadow: 0 14px 32px rgba(10, 132, 255, 0.26), inset 0 2px 4px rgba(255, 255, 255, 0.55);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 14px 32px rgba(57, 121, 237, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .lc-avatar-plus {

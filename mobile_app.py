@@ -698,7 +698,8 @@ def _verify_google_id_token(id_token: str, expected_client_id: str) -> Dict[str,
     if not email or not email_verified:
         return {"error": "Google account email is missing or not verified."}
     full_name = str(data.get("name") or email.split("@")[0]).strip()
-    return {"ok": True, "email": email, "full_name": full_name, "google_sub": str(data.get("sub", ""))}
+    photo_url = str(data.get("picture") or "").strip()
+    return {"ok": True, "email": email, "full_name": full_name, "photo_url": photo_url, "google_sub": str(data.get("sub", ""))}
 
 
 def _verify_google_access_token(access_token: str, expected_client_id: str) -> Dict[str, Any]:
@@ -728,7 +729,8 @@ def _verify_google_access_token(access_token: str, expected_client_id: str) -> D
     if not email or not profile.get("email_verified"):
         return {"error": "Google account email is missing or not verified."}
     full_name = str(profile.get("name") or email.split("@")[0]).strip()
-    return {"ok": True, "email": email, "full_name": full_name, "google_sub": str(profile.get("sub", ""))}
+    photo_url = str(profile.get("picture") or "").strip()
+    return {"ok": True, "email": email, "full_name": full_name, "photo_url": photo_url, "google_sub": str(profile.get("sub", ""))}
 
 
 def _verify_firebase_google_id_token(id_token: str) -> Dict[str, Any]:
@@ -753,7 +755,8 @@ def _verify_firebase_google_id_token(id_token: str) -> Dict[str, Any]:
                 return {"error": "Google email is not verified."}
             email = str(u["email"]).strip().lower()
             full_name = str(u.get("displayName") or email.split("@")[0]).strip()
-            return {"ok": True, "email": email, "full_name": full_name}
+            photo_url = str(u.get("photoUrl") or "").strip()
+            return {"ok": True, "email": email, "full_name": full_name, "photo_url": photo_url}
     except Exception as exc:
         return {"error": f"Firebase Google token verification failed: {exc}"}
 
@@ -1223,11 +1226,13 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             if current_user is None:
                 self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
                 return
+            photo_url = body.get("photo_url") if "photo_url" in body else None
             res = PORTFOLIO_STORE.update_user_profile(
                 user_id=current_user["id"],
                 full_name=str(body.get("full_name", "")),
                 username=str(body.get("username", "")),
                 avatar_style=str(body.get("avatar_style", "celestial-gold")),
+                photo_url=str(photo_url) if photo_url is not None else None,
             )
             if "error" in res:
                 status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
@@ -1321,7 +1326,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             if "error" in ginfo:
                 self._send_json(ginfo, status=HTTPStatus.UNAUTHORIZED)
                 return
-            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"])
+            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"], photo_url=ginfo.get("photo_url", ""))
             if "error" in res:
                 self._send_json(res, status=HTTPStatus.BAD_REQUEST)
                 return
@@ -1335,7 +1340,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             if "error" in ginfo:
                 self._send_json(ginfo, status=HTTPStatus.UNAUTHORIZED)
                 return
-            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"])
+            res = PORTFOLIO_STORE.social_login("google", ginfo["email"], ginfo["full_name"], photo_url=ginfo.get("photo_url", ""))
             if "error" in res:
                 self._send_json(res, status=HTTPStatus.BAD_REQUEST)
                 return
