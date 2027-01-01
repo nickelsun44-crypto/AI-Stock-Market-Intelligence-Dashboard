@@ -623,9 +623,14 @@ def _extract_yf_bars_from_df(sub: Any) -> List[Dict[str, Any]]:
     return bars
 
 
-def fetch_live_quotes_batch(tickers: List[str], force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
+def fetch_live_quotes_batch(
+    tickers: List[str],
+    force_refresh: bool = False,
+    max_seconds: float = 9.0,
+) -> Dict[str, Dict[str, Any]]:
     """
-    Unified batch-safe live quote fetcher with short TTL cache (LIVE_QUOTE_TTL_SEC).
+    Unified batch-safe live quote fetcher with short TTL cache (LIVE_QUOTE_TTL_SEC)
+    and a strict per-call time budget (max_seconds) so Render HTTP requests never time out.
     Primary: yfinance batch download; Secondary per-symbol fallback: Yahoo Finance v8 JSON API.
     """
     clean_tickers = []
@@ -639,16 +644,19 @@ def fetch_live_quotes_batch(tickers: List[str], force_refresh: bool = False) -> 
         return {}
 
     now = time.time()
+    deadline = time.monotonic() + max(1.5, float(max_seconds or 9.0))
     out: Dict[str, Dict[str, Any]] = {}
     missing: List[str] = []
 
     with _LIVE_QUOTE_LOCK:
         for t in clean_tickers:
             cached = _LIVE_QUOTE_CACHE.get(t)
-            if not force_refresh and cached and (now - cached[0]) < LIVE_QUOTE_TTL_SEC:
+            if cached:
                 rec = dict(cached[1])
                 rec["data_source"] = "cached"
                 out[t] = rec
+                if force_refresh or (now - cached[0]) >= LIVE_QUOTE_TTL_SEC:
+                    missing.append(t)
             else:
                 missing.append(t)
 
@@ -661,17 +669,25 @@ def fetch_live_quotes_batch(tickers: List[str], force_refresh: bool = False) -> 
     if yf_mod is not None:
         chunk_size = 40
         for idx in range(0, len(missing), chunk_size):
+            if time.monotonic() >= deadline:
+                break
             chunk = missing[idx : idx + chunk_size]
             try:
-                df = yf_mod.download(
-                    tickers=chunk if len(chunk) > 1 else chunk[0],
-                    period="1mo",
-                    interval="1d",
-                    group_by="ticker",
-                    threads=True,
-                    progress=False,
-                    auto_adjust=False,
-                )
+                def _dl(ch=chunk):
+                    return yf_mod.download(
+                        tickers=ch if len(ch) > 1 else ch[0],
+                        period="1mo",
+                        interval="1d",
+                        group_by="ticker",
+                        threads=True,
+                        progress=False,
+                        auto_adjust=False,
+                    )
+
+                rem = max(1.0, deadline - time.monotonic())
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as dl_pool:
+                    fut = dl_pool.submit(_dl)
+                    df = fut.result(timeout=min(6.0, rem))
                 if df is None or df.empty:
                     continue
                 multi = hasattr(df.columns, "levels")
@@ -688,17 +704,21 @@ def fetch_live_quotes_batch(tickers: List[str], force_refresh: bool = False) -> 
                 continue
 
     still_missing = [t for t in missing if t not in newly_fetched]
-    if still_missing:
+    if still_missing and time.monotonic() < deadline:
+        rem = max(0.5, deadline - time.monotonic())
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             futs = {pool.submit(_fetch_yahoo_v8_quote, t): t for t in still_missing}
-            for fut in concurrent.futures.as_completed(futs):
-                t = futs[fut]
-                try:
-                    rec = fut.result()
-                    if rec is not None:
-                        newly_fetched[t] = rec
-                except Exception:
-                    continue
+            try:
+                for fut in concurrent.futures.as_completed(futs, timeout=rem):
+                    t = futs[fut]
+                    try:
+                        rec = fut.result(timeout=0.1)
+                        if rec is not None:
+                            newly_fetched[t] = rec
+                    except Exception:
+                        continue
+            except concurrent.futures.TimeoutError:
+                pass
 
     if newly_fetched:
         ts_now = time.time()

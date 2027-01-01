@@ -2161,20 +2161,32 @@ async function loadStockDetail(ticker, forceRefresh = false) {
     }
     try {
       data = forceRefresh ? await apiGet(url) : await apiGetCached(url, API_CACHE_TTL_MS);
-      state.stockCache[ticker] = data;
-      try {
-        localStorage.setItem(`aistock_detail_${ticker}`, JSON.stringify(data));
-      } catch {}
+      if (data && data.latest) {
+        state.stockCache[ticker] = data;
+        try {
+          localStorage.setItem(`aistock_detail_${ticker}`, JSON.stringify(data));
+        } catch {}
+      } else {
+        data = null;
+      }
     } catch {
-      const saved = localStorage.getItem(`aistock_detail_${ticker}`);
-      if (saved) data = JSON.parse(saved);
+      data = state.stockCache[ticker] || null;
+      if (!data) {
+        try {
+          const saved = localStorage.getItem(`aistock_detail_${ticker}`);
+          if (saved) data = JSON.parse(saved);
+        } catch {}
+      }
+      if (data && forceRefresh) {
+        showToast("Refresh failed — showing last loaded data");
+      }
     } finally {
       if (priceEl) priceEl.classList.remove("skeleton-shimmer");
       if (kpiGridEl) kpiGridEl.classList.remove("skeleton-shimmer");
     }
   }
-  if (!data) {
-    showToast("Connect Online once to cache this stock");
+  if (!data || !data.latest) {
+    showToast(forceRefresh ? "Refresh failed — showing last loaded data" : "Connect Online once to cache this stock");
     return;
   }
 
@@ -3488,6 +3500,7 @@ function renderDailyHfUpdate(ov) {
 }
 
 async function bootstrap(forceRefresh = false) {
+  let refreshErrored = false;
   try {
     if (state.offlineMode) {
       const cachedOv = localStorage.getItem("aistock_overview");
@@ -3499,15 +3512,39 @@ async function bootstrap(forceRefresh = false) {
       const ovUrl = forceRefresh
         ? `/api/overview?refresh=1&_ts=${Date.now()}`
         : `/api/overview?_ts=${Date.now()}`;
-      const [ov, wl] = await Promise.all([
-        apiGet(ovUrl),
-        apiGet(`/api/watchlist?_ts=${Date.now()}`).catch(() => ({ items: [] }))
-      ]);
-      state.overview = ov;
-      state.watchlistSet = new Set((wl.items || []).map((i) => i.ticker));
       try {
-        localStorage.setItem("aistock_overview", JSON.stringify(ov));
-      } catch {}
+        const [ov, wl] = await Promise.all([
+          apiGet(ovUrl),
+          apiGet(`/api/watchlist?_ts=${Date.now()}`).catch(() => ({ items: [] }))
+        ]);
+        if (ov && Array.isArray(ov.stocks) && ov.stocks.length > 0) {
+          if (forceRefresh) clearApiCache();
+          state.overview = ov;
+          state.watchlistSet = new Set((wl.items || []).map((i) => i.ticker));
+          try {
+            localStorage.setItem("aistock_overview", JSON.stringify(ov));
+          } catch {}
+        } else {
+          refreshErrored = true;
+        }
+      } catch {
+        refreshErrored = true;
+        if (!state.overview || !Array.isArray(state.overview.stocks) || !state.overview.stocks.length) {
+          try {
+            const cachedOv = localStorage.getItem("aistock_overview");
+            if (cachedOv) state.overview = JSON.parse(cachedOv);
+          } catch {}
+        }
+      }
+    }
+
+    if (!state.overview || !Array.isArray(state.overview.stocks) || !state.overview.stocks.length) {
+      showToast("Failed to load market data");
+      return false;
+    }
+
+    if (refreshErrored && forceRefresh) {
+      showToast("Refresh failed — showing last loaded data");
     }
 
     if (state.overview.stocks.length && !state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
@@ -3540,8 +3577,10 @@ async function bootstrap(forceRefresh = false) {
         if (!state.offlineMode && !document.hidden) bootstrap();
       }, 60000);
     }
+    return !refreshErrored;
   } catch {
-    showToast("Failed to load market data");
+    showToast(state.overview ? "Refresh failed — showing last loaded data" : "Failed to load market data");
+    return false;
   }
 }
 
@@ -3895,7 +3934,6 @@ function bindEvents() {
     btn.textContent = "⏳";
     btn.disabled = true;
     try {
-      clearApiCache();
       await fetch("/api/refresh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3906,11 +3944,13 @@ function bindEvents() {
           focus_ticker: state.activeTicker,
           include_rss: !state.offlineMode
         })
-      });
-      await bootstrap(true);
-      showToast(state.offlineMode ? "Reloaded from Offline Cache" : "Fast sync complete!");
+      }).catch(() => null);
+      const ok = await bootstrap(true);
+      if (ok) {
+        showToast(state.offlineMode ? "Reloaded from Offline Cache" : "Fast sync complete!");
+      }
     } catch {
-      showToast("Refresh failed");
+      showToast("Refresh failed — showing last loaded data");
     } finally {
       btn.textContent = "↻";
       btn.disabled = false;
@@ -3955,7 +3995,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=62").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=63").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

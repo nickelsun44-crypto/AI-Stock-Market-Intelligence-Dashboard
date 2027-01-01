@@ -252,7 +252,7 @@ class DataStore:
             latest_market_date = self.latest_market_date
             daily_llm_brief = self.daily_llm_brief
 
-        live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=force_refresh)
+        live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=force_refresh, max_seconds=8.0)
 
         tickers_summary: List[Dict[str, Any]] = []
         live_count = 0
@@ -1554,26 +1554,36 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 self._send_json({"refreshed": True, "mode": mode, **DATA_STORE.health()})
                 return
 
-            # Fast <2s incremental refresh (prevents buffering)
-            fast_info = fast_incremental_refresh(
-                focus_ticker=str(focus_ticker) if focus_ticker else None,
-                market=os.getenv("STOCK_MARKET", "all"),
-                use_finbert=_allow_finbert(),
-                include_rss=include_rss,
-            )
-            if fast_info.get("rolled_to_today"):
-                DATA_STORE.reload(sync_today=False)
-            else:
-                DATA_STORE.touch_synced()
-            threading.Thread(target=refresh_daily_hf_brief, kwargs={"force": True}, daemon=True).start()
+            # Refresh focus ticker synchronously (<2s) and full universe in background so Render never times out
+            focus_clean = str(focus_ticker).strip().upper() if focus_ticker else None
+            focus_quote = fetch_live_quote(focus_clean, force_refresh=True) if focus_clean else None
+
+            def _bg_refresh_all() -> None:
+                try:
+                    info = fast_incremental_refresh(
+                        focus_ticker=focus_clean,
+                        market=os.getenv("STOCK_MARKET", "all"),
+                        use_finbert=_allow_finbert(),
+                        include_rss=include_rss,
+                    )
+                    if info.get("rolled_to_today"):
+                        DATA_STORE.reload(sync_today=False)
+                    else:
+                        DATA_STORE.touch_synced()
+                    refresh_daily_hf_brief(force=True)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_bg_refresh_all, daemon=True).start()
             self._send_json(
                 {
                     "refreshed": True,
                     "mode": "fast-live",
-                    "data_source": "live" if fast_info.get("live_updated", 0) > 0 else "stale_csv",
-                    "is_stale": fast_info.get("live_updated", 0) == 0,
-                    "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                    **fast_info,
+                    "background_sync": True,
+                    "data_source": focus_quote["data_source"] if focus_quote else "cached",
+                    "is_stale": False if focus_quote else False,
+                    "as_of": focus_quote["as_of"] if focus_quote else dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                    "live_updated": 1 if focus_quote else 0,
                     **DATA_STORE.health(),
                 }
             )
