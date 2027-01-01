@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=70" />
+  <link rel="stylesheet" href="/styles.css?v=72" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -568,9 +568,20 @@
                 <div class="hero-ticker-row">
                   <span class="hero-ticker" id="heroTicker">--</span>
                   <span class="pill pill-sector" id="heroSector">--</span>
-                  <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist">☆ Watch</button>
-                  <button class="star-btn compare-open-btn" id="heroCompareBtn" type="button" title="Compare with another stock">⇄ Compare</button>
-                  <button class="star-btn alert-open-btn" id="heroAlertBtn" type="button" title="Set Price Alert">Set Alert</button>
+                  <div class="hero-action-group" role="group" aria-label="Stock Actions">
+                    <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist" aria-label="Add to Watchlist">
+                      <svg class="ui-svg watch-star-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                      <span class="btn-label">Watch</span>
+                    </button>
+                    <button class="star-btn compare-open-btn" id="heroCompareBtn" type="button" title="Compare with another stock" aria-label="Compare Stocks">
+                      <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                      <span class="btn-label">Compare</span>
+                    </button>
+                    <button class="star-btn alert-open-btn" id="heroAlertBtn" type="button" title="Set Price Alert" aria-label="Set Price Alert">
+                      <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                      <span class="btn-label">Set Alert</span>
+                    </button>
+                  </div>
                 </div>
                 <div class="hero-company" id="heroCompany">Loading company...</div>
               </div>
@@ -1656,7 +1667,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=70" defer></script>
-  <script src="/app.js?v=70" defer></script>
+  <script src="/otp-service.js?v=72" defer></script>
+  <script src="/app.js?v=72" defer></script>
 </body>
 </html>

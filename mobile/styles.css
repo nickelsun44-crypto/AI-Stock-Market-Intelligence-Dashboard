@@ -6895,3 +6895,83 @@ html, body, .app-shell, .main-content, .tab-panel {
   border: 1px solid rgba(107, 156, 255, 0.36);
   color: #6B9CFF;
 }
+
+/* Stock Detail Action Group (Desktop Full Pills vs Mobile Portrait Icon Row) */
+.hero-action-group {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hero-action-group .star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.hero-action-group #watchToggleBtn.watched {
+  color: #F59E0B;
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.hero-action-group #watchToggleBtn.watched .watch-star-svg {
+  fill: #F59E0B;
+}
+
+.hero-action-group .compare-open-btn {
+  color: #6B9CFF;
+  border-color: rgba(107, 156, 255, 0.38);
+  background: rgba(57, 121, 237, 0.14);
+}
+
+.hero-action-group .alert-open-btn {
+  color: #20C997;
+  border-color: rgba(32, 201, 151, 0.38);
+  background: rgba(32, 201, 151, 0.14);
+}
+
+.stock-logo-box.is-monogram {
+  background: linear-gradient(145deg, rgba(57, 121, 237, 0.92), rgba(107, 156, 255, 0.76));
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  flex-shrink: 0;
+}
+
+.stock-logo-mono {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  font-size: 0.64rem;
+  line-height: 1;
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .hero-action-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .hero-action-group .btn-label {
+    display: none;
+  }
+
+  .hero-action-group .star-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+}

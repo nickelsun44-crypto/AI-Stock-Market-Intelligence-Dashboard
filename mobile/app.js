@@ -791,9 +791,67 @@ function playBotLaunchAnimation(_userName, onReadyToBoot) {
   return Promise.resolve();
 }
 
+function loadExternalScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) {
+      resolve();
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+async function handleFirebaseRedirectResult() {
+  if (sessionStorage.getItem("aistock_fb_redirect_pending") !== "1") return false;
+  sessionStorage.removeItem("aistock_fb_redirect_pending");
+  try {
+    const cfgRes = await fetch("/api/auth/google/config");
+    const cfg = await cfgRes.json();
+    if (!cfg || !cfg.firebase_configured || !cfg.firebase_config) return false;
+    await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js");
+    await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js");
+    if (!window.firebase.apps.length) {
+      window.firebase.initializeApp(cfg.firebase_config);
+    }
+    const cred = await window.firebase.auth().getRedirectResult();
+    if (cred && cred.user) {
+      const idToken = await cred.user.getIdToken();
+      const res = await fetch("/api/auth/firebase/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_token: idToken })
+      });
+      const data = await res.json();
+      if (res.ok && data.user) {
+        await fetchRealUserProfile({
+          phone: data.user.phone || "",
+          token: data.token || ""
+        });
+        document.getElementById("authOverlay").classList.add("hidden");
+        document.getElementById("appShell").classList.remove("hidden");
+        await bootstrap(true);
+        return true;
+      }
+    }
+  } catch (err) {
+    const gErr = document.getElementById("googleInlineError");
+    if (gErr) {
+      gErr.textContent = (err && err.message) || "Google redirect sign-in failed.";
+      gErr.classList.remove("hidden");
+    }
+  }
+  return false;
+}
+
 async function checkAuthAndBoot() {
   applyUserSettings();
   syncUserProfileUI();
+  if (await handleFirebaseRedirectResult()) return;
   if (window.CelestialOtpService) {
     window.CelestialOtpService.getConfig().then((cfg) => {
       const hint = document.getElementById("smsModeHint");
@@ -1731,20 +1789,46 @@ function bindAuthEvents() {
         return;
       }
 
-      // Option 2: Real Firebase Google Sign-In popup when Firebase Web App keys are configured
+      // Option 2: Real Firebase Google Sign-In popup with automatic redirect fallback
       if (cfg && cfg.firebase_configured && cfg.firebase_config) {
         await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js");
         await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js");
         if (!window.firebase.apps.length) {
           window.firebase.initializeApp(cfg.firebase_config);
         }
+        const auth = window.firebase.auth();
         const provider = new window.firebase.auth.GoogleAuthProvider();
         provider.setCustomParameters({ prompt: "select_account" });
-        const cred = await window.firebase.auth().signInWithPopup(provider);
-        const idToken = await cred.user.getIdToken();
-        await completeGoogleBackendLogin("/api/auth/firebase/google", { id_token: idToken });
-        setGoogleLoading(false);
-        return;
+
+        const isStandalonePwa = Boolean(
+          (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+          window.navigator.standalone === true
+        );
+        if (isStandalonePwa) {
+          sessionStorage.setItem("aistock_fb_redirect_pending", "1");
+          await auth.signInWithRedirect(provider);
+          return;
+        }
+
+        try {
+          const cred = await auth.signInWithPopup(provider);
+          const idToken = await cred.user.getIdToken();
+          await completeGoogleBackendLogin("/api/auth/firebase/google", { id_token: idToken });
+          setGoogleLoading(false);
+          return;
+        } catch (popErr) {
+          const code = popErr && popErr.code ? String(popErr.code) : "";
+          if (
+            code === "auth/popup-blocked" ||
+            code === "auth/popup-closed-by-user" ||
+            code === "auth/operation-not-supported-in-this-environment"
+          ) {
+            sessionStorage.setItem("aistock_fb_redirect_pending", "1");
+            await auth.signInWithRedirect(provider);
+            return;
+          }
+          throw popErr;
+        }
       }
 
       // Never fall back to fake manual Name+Email popup — inform user honestly
@@ -2069,7 +2153,8 @@ function getStockMonogram(symbol) {
   if (raw === "SI=F") return "Ag";
   if (raw === "HG=F") return "Cu";
   if (raw === "CL=F") return "OIL";
-  return raw.replace(/\.(NS|BO)$/i, "").replace(/-USD$/, "").slice(0, 2) || "--";
+  const clean = raw.replace(/\.(NS|BO)$/i, "").replace(/-USD$/, "");
+  return clean.slice(0, 3) || "--";
 }
 
 window.__handleStockLogoError = function (imgEl, mono) {
@@ -2087,7 +2172,7 @@ function renderStockLogoHtml(symbol, companyName = "", sizeClass = "stock-logo-s
   if (!url || __stockLogoFailed.has(url)) {
     return `<span class="stock-logo-box is-monogram ${sizeClass}" aria-hidden="true"><span class="stock-logo-mono">${escapeHtml(mono)}</span></span>`;
   }
-  return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(url)}" data-logo-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
+  return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(url)}" data-logo-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" onload="if(this.naturalWidth<=16&&this.naturalHeight<=16){window.__handleStockLogoError(this,'${escapeHtml(mono)}')}" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
 }
 
 function formatAsOfDate(asOf, fallbackDate) {
@@ -2146,8 +2231,16 @@ function renderTickerStrip() {
 
 function updateWatchButton() {
   const btn = document.getElementById("watchToggleBtn");
+  if (!btn) return;
   const watched = state.watchlistSet.has(state.activeTicker);
-  btn.textContent = watched ? "★ Watched" : "☆ Watch";
+  const lbl = btn.querySelector(".btn-label");
+  if (lbl) {
+    lbl.textContent = watched ? "Watched" : "Watch";
+  } else {
+    btn.textContent = watched ? "★ Watched" : "☆ Watch";
+  }
+  btn.title = watched ? "Remove from Watchlist" : "Add to Watchlist";
+  btn.setAttribute("aria-label", btn.title);
   btn.classList.toggle("watched", watched);
 }
 
@@ -4472,7 +4565,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=70").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=72").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
