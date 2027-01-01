@@ -2128,7 +2128,7 @@ function switchTab(tabName, pushHist = true) {
 const STOCK_DOMAIN_MAP = {
   // India Top 50 (NSE)
   RELIANCE: "ril.com", TCS: "tcs.com", INFY: "infosys.com", HDFCBANK: "hdfcbank.com",
-  ICICIBANK: "icicibank.com", SBIN: "sbi.co.in", TATAMOTORS: "tatamotors.com", ITC: "itcportal.com",
+  ICICIBANK: "icicibank.com", SBIN: "bank.sbi", TATAMOTORS: "tatamotors.com", ITC: "itcportal.com",
   WIPRO: "wipro.com", BHARTIARTL: "airtel.in", AXISBANK: "axisbank.com", KOTAKBANK: "kotak.com",
   LT: "larsentoubro.com", HINDUNILVR: "hul.co.in", MARUTI: "marutisuzuki.com", BAJFINANCE: "bajajfinserv.in",
   ASIANPAINT: "asianpaints.com", SUNPHARMA: "sunpharma.com", TITAN: "titan.co.in", ADANIENT: "adani.com",
@@ -2181,17 +2181,27 @@ const TICKER_DOMAIN_MAP = STOCK_DOMAIN_MAP;
 const __stockLogoCache = new Map();
 const __stockLogoFailed = new Set();
 
-function getStockLogoUrl(symbol, companyName = "") {
+function getStockLogoSources(symbol, companyName = "") {
   const raw = String(symbol || "").trim().toUpperCase();
-  if (!raw) return "";
-  if (__stockLogoCache.has(raw)) return __stockLogoCache.get(raw);
+  if (!raw) return [];
   const base = raw.replace(/\.(NS|BO)$/i, "");
   let domain = STOCK_DOMAIN_MAP[raw] || STOCK_DOMAIN_MAP[base] || "";
   if (!domain && !raw.endsWith("=F") && companyName) {
     const cleanWord = String(companyName).toLowerCase().replace(/\b(inc|corp|corporation|ltd|limited|co|group|plc|technologies|industries)\b/g, "").replace(/[^a-z0-9]/g, "");
     if (cleanWord.length >= 3) domain = `${cleanWord}.com`;
   }
-  const url = domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128` : "";
+  if (!domain) return [];
+  return [
+    `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(domain)}&size=128`,
+    `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`
+  ];
+}
+
+function getStockLogoUrl(symbol, companyName = "") {
+  const raw = String(symbol || "").trim().toUpperCase();
+  if (__stockLogoCache.has(raw)) return __stockLogoCache.get(raw);
+  const srcs = getStockLogoSources(symbol, companyName);
+  const url = srcs[0] || "";
   __stockLogoCache.set(raw, url);
   return url;
 }
@@ -2210,6 +2220,13 @@ window.__handleStockLogoError = function (imgEl, mono) {
   if (!imgEl || !imgEl.parentElement) return;
   const src = imgEl.getAttribute("data-logo-src") || imgEl.src || "";
   if (src) __stockLogoFailed.add(src);
+  const fallback = imgEl.getAttribute("data-logo-fallback") || "";
+  if (fallback && !__stockLogoFailed.has(fallback) && src !== fallback) {
+    imgEl.setAttribute("data-logo-src", fallback);
+    imgEl.removeAttribute("data-logo-fallback");
+    imgEl.src = fallback;
+    return;
+  }
   const box = imgEl.parentElement;
   box.classList.add("is-monogram");
   box.innerHTML = `<span class="stock-logo-mono">${escapeHtml(mono)}</span>`;
@@ -2217,11 +2234,13 @@ window.__handleStockLogoError = function (imgEl, mono) {
 
 function renderStockLogoHtml(symbol, companyName = "", sizeClass = "stock-logo-sm") {
   const mono = getStockMonogram(symbol);
-  const url = getStockLogoUrl(symbol, companyName);
-  if (!url || __stockLogoFailed.has(url)) {
+  const srcs = getStockLogoSources(symbol, companyName).filter((u) => !__stockLogoFailed.has(u));
+  if (!srcs.length) {
     return `<span class="stock-logo-box is-monogram ${sizeClass}" aria-hidden="true"><span class="stock-logo-mono">${escapeHtml(mono)}</span></span>`;
   }
-  return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(url)}" data-logo-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" onload="if(this.naturalWidth<=16&&this.naturalHeight<=16){window.__handleStockLogoError(this,'${escapeHtml(mono)}')}" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
+  const primary = srcs[0];
+  const secondary = srcs[1] || "";
+  return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(primary)}" data-logo-src="${escapeHtml(primary)}" data-logo-fallback="${escapeHtml(secondary)}" alt="" loading="lazy" decoding="async" onload="if(this.naturalWidth<16&&this.naturalHeight<16){window.__handleStockLogoError(this,'${escapeHtml(mono)}')}" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
 }
 
 function formatAsOfDate(asOf, fallbackDate) {
@@ -4630,7 +4649,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=73").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=74").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
