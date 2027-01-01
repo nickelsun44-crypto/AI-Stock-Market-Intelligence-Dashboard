@@ -791,6 +791,15 @@ function playBotLaunchAnimation(_userName, onReadyToBoot) {
   return Promise.resolve();
 }
 
+async function safeReadJson(res) {
+  const ct = (res.headers && res.headers.get ? res.headers.get("content-type") || "" : "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    await res.text().catch(() => "");
+    throw new Error("Server is waking up, please try again in a few seconds");
+  }
+  return res.json();
+}
+
 function loadExternalScript(src) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) {
@@ -820,21 +829,25 @@ async function handleFirebaseRedirectResult() {
     }
     const cred = await window.firebase.auth().getRedirectResult();
     if (cred && cred.user) {
-      const idToken = await cred.user.getIdToken();
+      const idToken = await cred.user.getIdToken(true);
       const res = await fetch("/api/auth/firebase/google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id_token: idToken })
       });
-      const data = await res.json();
+      const data = await safeReadJson(res);
       if (res.ok && data.user) {
-        await fetchRealUserProfile({
-          phone: data.user.phone || "",
-          token: data.token || ""
-        });
+        state.user = data.user;
+        state.token = data.token || "";
+        try {
+          localStorage.setItem("aistock_user", JSON.stringify(data.user));
+          if (state.token) localStorage.setItem("aistock_token", state.token);
+        } catch {}
+        syncUserProfileUI();
         document.getElementById("authOverlay").classList.add("hidden");
         document.getElementById("appShell").classList.remove("hidden");
-        await bootstrap(true);
+        bootstrap(false);
+        fetchRealUserProfile({ phone: data.user.phone || "", token: state.token }).catch(() => {});
         return true;
       }
     }
@@ -1216,7 +1229,7 @@ function bindAuthEvents() {
             country_code: "+91"
           })
         });
-        const data = await res.json();
+        const data = await safeReadJson(res);
         if (!res.ok || data.error) {
           triggerPasswordDotScatter(document.getElementById("loginPassWrap"), pass.length);
           if (loginErr) {
@@ -1230,15 +1243,23 @@ function bindAuthEvents() {
         } else {
           localStorage.removeItem("aistock_remember_email");
         }
-        const realUser = await fetchRealUserProfile({
+        if (data.user) {
+          state.user = data.user;
+          state.token = data.token || "";
+          try {
+            localStorage.setItem("aistock_user", JSON.stringify(data.user));
+            if (state.token) localStorage.setItem("aistock_token", state.token);
+          } catch {}
+          syncUserProfileUI();
+        }
+        document.getElementById("authOverlay").classList.add("hidden");
+        document.getElementById("appShell").classList.remove("hidden");
+        bootstrap(false);
+        fetchRealUserProfile({
           phone: (data.user && data.user.phone) || "",
           countryCode: "+91",
           token: data.token || ""
-        });
-        let bootPromise = null;
-        await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
-          bootPromise = bootstrap();
-        });
+        }).catch(() => {});
         if (bootPromise) await bootPromise;
       } catch {
         if (loginErr) {
@@ -1313,7 +1334,7 @@ function bindAuthEvents() {
             full_name: fullName
           })
         });
-        const data = await res.json();
+        const data = await safeReadJson(res);
         if (!res.ok || data.error) {
           triggerPasswordDotScatter(document.getElementById("regPassWrap"), pass.length);
           if (regErr) {
@@ -1728,20 +1749,25 @@ function bindAuthEvents() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-    const data = await res.json();
+    const data = await safeReadJson(res);
     if (!res.ok || !data.user) {
       showGoogleError(data.error || "Google account verification failed.");
       return;
     }
-    const realUser = await fetchRealUserProfile({
+    state.user = data.user;
+    state.token = data.token || "";
+    try {
+      localStorage.setItem("aistock_user", JSON.stringify(data.user));
+      if (state.token) localStorage.setItem("aistock_token", state.token);
+    } catch {}
+    syncUserProfileUI();
+    document.getElementById("authOverlay").classList.add("hidden");
+    document.getElementById("appShell").classList.remove("hidden");
+    bootstrap(false);
+    fetchRealUserProfile({
       phone: data.user.phone || "",
-      token: data.token || ""
-    });
-    let bootPromise = null;
-    await playBotLaunchAnimation(realUser.full_name || realUser.email || "User", () => {
-      bootPromise = bootstrap();
-    });
-    if (bootPromise) await bootPromise;
+      token: state.token
+    }).catch(() => {});
   };
 
   const startRealGoogleOAuth = async () => {
@@ -1812,7 +1838,7 @@ function bindAuthEvents() {
 
         try {
           const cred = await auth.signInWithPopup(provider);
-          const idToken = await cred.user.getIdToken();
+          const idToken = await cred.user.getIdToken(true);
           await completeGoogleBackendLogin("/api/auth/firebase/google", { id_token: idToken });
           setGoogleLoading(false);
           return;
@@ -2114,6 +2140,13 @@ const STOCK_DOMAIN_MAP = {
   DIVISLAB: "divislabs.com", GRASIM: "grasim.com", BRITANNIA: "britannia.co.in", HINDALCO: "hindalco.com",
   TATACONSUM: "tataconsum.com", BPCL: "bharatpetroleum.in", IOC: "iocl.com", ZOMATO: "zomato.com",
   PAYTM: "paytm.com", DMART: "dmartindia.com", HAL: "hal-india.co.in", BEL: "bel-india.in",
+  "BAJAJ-AUTO": "bajajauto.com", SBILIFE: "sbilife.co.in", HDFCLIFE: "hdfclife.com",
+  TRENT: "trentlimited.com", SHRIRAMFIN: "shriramfinance.in", HINDCOPPER: "hindustancopper.com",
+  GOLDBEES: "mf.nipponindiaim.com", SILVERBEES: "mf.nipponindiaim.com",
+  // Commodities
+  "GC=F": "gold.org", "SI=F": "silverinstitute.org", "HG=F": "copper.org",
+  "PL=F": "platinuminvestment.com", "CL=F": "cmegroup.com", "NG=F": "cmegroup.com",
+  "ALI=F": "cmegroup.com",
   // US Top 100
   AAPL: "apple.com", MSFT: "microsoft.com", NVDA: "nvidia.com", GOOGL: "google.com", GOOG: "google.com",
   TSLA: "tesla.com", AMZN: "amazon.com", META: "meta.com", NFLX: "netflix.com", AMD: "amd.com",
@@ -2125,9 +2158,25 @@ const STOCK_DOMAIN_MAP = {
   PG: "pg.com", KO: "coca-colacompany.com", PEP: "pepsico.com", WMT: "walmart.com", COST: "costco.com",
   DIS: "thewaltdisneycompany.com", NKE: "nike.com", SBUX: "starbucks.com", XOM: "exxonmobil.com",
   CVX: "chevron.com", BA: "boeing.com", CAT: "caterpillar.com", GE: "ge.com",
+  "BRK-B": "berkshirehathaway.com", HD: "homedepot.com", ABBV: "abbvie.com", TMO: "thermofisher.com",
+  MRK: "merck.com", ACN: "accenture.com", LIN: "linde.com", MCD: "mcdonalds.com",
+  ABT: "abbott.com", TXN: "ti.com", INTU: "intuit.com", DHR: "danaher.com",
+  AMAT: "appliedmaterials.com", WFC: "wellsfargo.com", PM: "pmi.com", VZ: "verizon.com",
+  IBM: "ibm.com", ISRG: "intuitive.com", NOW: "servicenow.com", AMGN: "amgen.com",
+  RTX: "rtx.com", SPGI: "spglobal.com", AXP: "americanexpress.com", BKNG: "bookingholdings.com",
+  BLK: "blackrock.com", T: "att.com", LOW: "lowes.com", UNP: "up.com",
+  MS: "morganstanley.com", NEE: "nexteraenergy.com", HON: "honeywell.com", SYK: "stryker.com",
+  ETN: "eaton.com", PANW: "paloaltonetworks.com", COP: "conocophillips.com", VRTX: "vrtx.com",
+  LRCX: "lamresearch.com", SCHW: "schwab.com", BMY: "bms.com", C: "citigroup.com",
+  MU: "micron.com", KLAC: "kla.com", DE: "deere.com", ADI: "analog.com",
+  GILD: "gilead.com", ADP: "adp.com", MDT: "medtronic.com", MMC: "marshmclennan.com",
+  CB: "chubb.com", FI: "fiserv.com", TJX: "tjx.com", SO: "southerncompany.com",
+  DUK: "duke-energy.com", SNPS: "synopsys.com", CDNS: "cadence.com", ICE: "ice.com",
+  CME: "cmegroup.com", REGN: "regeneron.com", PYPL: "paypal.com",
   // Crypto
   "BTC-USD": "bitcoin.org", "ETH-USD": "ethereum.org",
 };
+const TICKER_DOMAIN_MAP = STOCK_DOMAIN_MAP;
 
 const __stockLogoCache = new Map();
 const __stockLogoFailed = new Set();
@@ -2377,6 +2426,22 @@ async function loadStockDetail(ticker, forceRefresh = false) {
     if (fallback && fallback.latest) {
       renderDetailFrame(fallback, false);
       preRendered = true;
+    } else if (state.overview && Array.isArray(state.overview.stocks)) {
+      const ovItem = state.overview.stocks.find((s) => s.ticker === norm);
+      if (ovItem) {
+        const sym = curSym(ovItem.currency);
+        const heroLogoEl = document.getElementById("heroStockLogo");
+        if (heroLogoEl) heroLogoEl.innerHTML = renderStockLogoHtml(ovItem.ticker, ovItem.company_name, "stock-logo-lg");
+        document.getElementById("heroTicker").textContent = ovItem.ticker;
+        document.getElementById("heroSector").textContent = ovItem.sector;
+        document.getElementById("heroCompany").textContent = ovItem.company_name;
+        document.getElementById("heroPrice").textContent = `${sym}${Number(ovItem.close).toFixed(2)}`;
+        const chgEl = document.getElementById("heroChange");
+        const isUp = Number(ovItem.daily_return_pct) >= 0;
+        chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
+        chgEl.textContent = `${fmtSigned(ovItem.daily_return_pct)} ${ovItem.is_stale ? "· Cached" : "today"}`;
+        updateWatchButton();
+      }
     }
   }
 
@@ -4565,7 +4630,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=72").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=73").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

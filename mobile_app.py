@@ -1131,8 +1131,26 @@ def _verify_google_access_token(access_token: str, expected_client_id: str) -> D
 
 
 def _verify_firebase_google_id_token(id_token: str) -> Dict[str, Any]:
+    if not id_token:
+        return {"error": "Missing Firebase ID token."}
+
+    try:
+        import firebase_admin  # type: ignore
+        from firebase_admin import auth as fb_auth  # type: ignore
+
+        if firebase_admin._apps:
+            decoded = fb_auth.verify_id_token(id_token, check_revoked=False, clock_skew_seconds=10)
+            email = str(decoded.get("email") or "").strip().lower()
+            if not email or not decoded.get("email_verified", True):
+                return {"error": "Firebase Google token has no verified email."}
+            full_name = str(decoded.get("name") or email.split("@")[0]).strip()
+            photo_url = str(decoded.get("picture") or "").strip()
+            return {"ok": True, "email": email, "full_name": full_name, "photo_url": photo_url}
+    except Exception as exc:
+        print(f"[auth] firebase_admin.verify_id_token fallback: {exc}", flush=True)
+
     api_key = (os.getenv("FIREBASE_API_KEY") or os.getenv("VITE_FIREBASE_API_KEY") or "").strip()
-    if not api_key or not id_token:
+    if not api_key:
         return {"error": "Firebase Google Auth is not configured on this server."}
     payload = json.dumps({"idToken": id_token}).encode("utf-8")
     req = urllib.request.Request(
@@ -1155,7 +1173,8 @@ def _verify_firebase_google_id_token(id_token: str) -> Dict[str, Any]:
             photo_url = str(u.get("photoUrl") or "").strip()
             return {"ok": True, "email": email, "full_name": full_name, "photo_url": photo_url}
     except Exception as exc:
-        return {"error": f"Firebase Google token verification failed: {exc}"}
+        print(f"[auth] Firebase Google token verification failed: {exc}", flush=True)
+        return {"error": "Invalid or expired Google sign-in token. Please try again."}
 
 
 class MobilePWAHandler(BaseHTTPRequestHandler):
