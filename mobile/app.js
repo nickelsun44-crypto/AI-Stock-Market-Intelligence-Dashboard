@@ -3968,10 +3968,123 @@ function bindEvents() {
   });
 
   let tickerSearchTimer = null;
-  document.getElementById("tickerSearchInput").addEventListener("input", (e) => {
-    state.tickerFilter = e.target.value;
+  let globalSearchSeq = 0;
+  const searchInp = document.getElementById("tickerSearchInput");
+  const searchDrop = document.getElementById("globalSearchDropdown");
+
+  const closeSearchDropdown = () => {
+    if (searchDrop) searchDrop.classList.add("hidden");
+  };
+
+  const renderSearchDropdown = (q, localItems, remoteItems, isLoadingRemote = false) => {
+    if (!searchDrop) return;
+    const cleanQ = String(q || "").trim();
+    if (!cleanQ) {
+      closeSearchDropdown();
+      return;
+    }
+
+    const parts = [];
+    if (localItems.length) {
+      parts.push(`<div class="gs-section-hdr">Curated Markets (${localItems.length})</div>`);
+      for (const s of localItems.slice(0, 6)) {
+        const exch = s.ticker.endsWith(".NS") ? "NSE" : (s.ticker.endsWith(".BO") ? "BSE" : (s.ticker.endsWith("=F") ? "COMEX" : "US"));
+        parts.push(`
+          <button type="button" class="gs-item" data-gs-sym="${escapeHtml(s.ticker)}">
+            <span class="gs-left">
+              ${renderStockLogoHtml(s.ticker, s.company_name, "stock-logo-xs")}
+              <span class="gs-meta">
+                <div class="gs-sym">${escapeHtml(s.ticker)}</div>
+                <div class="gs-name">${escapeHtml(s.company_name)}</div>
+              </span>
+            </span>
+            <span class="gs-badges">
+              <span class="gs-exch-pill">${exch}</span>
+            </span>
+          </button>
+        `);
+      }
+    }
+
+    if (cleanQ.length >= 2) {
+      parts.push(`<div class="gs-section-hdr">Search global markets for &ldquo;${escapeHtml(cleanQ)}&rdquo;${isLoadingRemote ? "…" : ""}</div>`);
+      if (remoteItems.length) {
+        for (const r of remoteItems.slice(0, 8)) {
+          parts.push(`
+            <button type="button" class="gs-item" data-gs-sym="${escapeHtml(r.symbol)}">
+              <span class="gs-left">
+                ${renderStockLogoHtml(r.symbol, r.name, "stock-logo-xs")}
+                <span class="gs-meta">
+                  <div class="gs-sym">${escapeHtml(r.symbol)}</div>
+                  <div class="gs-name">${escapeHtml(r.name)}</div>
+                </span>
+              </span>
+              <span class="gs-badges">
+                ${r.exchange ? `<span class="gs-exch-pill">${escapeHtml(r.exchange)}</span>` : ""}
+                ${r.in_universe ? "" : `<span class="gs-ondemand-pill">On-Demand</span>`}
+              </span>
+            </button>
+          `);
+        }
+      } else if (!isLoadingRemote) {
+        parts.push(`<div class="gs-section-hdr" style="padding-bottom:8px;">No additional global matches found.</div>`);
+      }
+    }
+
+    searchDrop.innerHTML = parts.join("");
+    searchDrop.classList.remove("hidden");
+    searchDrop.querySelectorAll(".gs-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.dataset.gsSym;
+        closeSearchDropdown();
+        if (sym) jumpToAsset(sym);
+      });
+    });
+  };
+
+  searchInp.addEventListener("input", (e) => {
+    const val = e.target.value;
+    state.tickerFilter = val;
     clearTimeout(tickerSearchTimer);
-    tickerSearchTimer = setTimeout(renderTickerStrip, 260);
+    tickerSearchTimer = setTimeout(async () => {
+      renderTickerStrip();
+      const q = String(val || "").trim();
+      if (!q) {
+        closeSearchDropdown();
+        return;
+      }
+      const qLow = q.toLowerCase();
+      const stocks = (state.overview && Array.isArray(state.overview.stocks)) ? state.overview.stocks : [];
+      const localMatches = stocks.filter((s) =>
+        s.ticker.toLowerCase().includes(qLow) ||
+        String(s.company_name || "").toLowerCase().includes(qLow)
+      );
+      const localSet = new Set(localMatches.map((s) => s.ticker));
+      renderSearchDropdown(q, localMatches, [], q.length >= 2);
+
+      if (q.length >= 2 && !state.offlineMode) {
+        const seq = ++globalSearchSeq;
+        try {
+          const res = await apiGetCached(`/api/search?q=${encodeURIComponent(q)}`, 60000);
+          if (seq !== globalSearchSeq) return;
+          const remote = (res && Array.isArray(res.results) ? res.results : [])
+            .filter((r) => !localSet.has(r.symbol));
+          renderSearchDropdown(q, localMatches, remote, false);
+        } catch {
+          if (seq === globalSearchSeq) renderSearchDropdown(q, localMatches, [], false);
+        }
+      }
+    }, 280);
+  });
+
+  searchInp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSearchDropdown();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (searchDrop && !searchDrop.classList.contains("hidden")) {
+      if (!e.target.closest(".global-search-wrap")) closeSearchDropdown();
+    }
   });
 
   document.querySelectorAll("#finGroupChips .chip").forEach((chip) => {
@@ -4307,7 +4420,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=66").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=67").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

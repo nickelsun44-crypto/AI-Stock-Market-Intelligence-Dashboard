@@ -496,6 +496,8 @@ def _build_quote_record(
     latest_override: Optional[float] = None,
     prev_override: Optional[float] = None,
     as_of_iso: Optional[str] = None,
+    company_name: Optional[str] = None,
+    exchange: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     if not bars:
         return None
@@ -515,6 +517,8 @@ def _build_quote_record(
     day_change_pct = round(((latest_price - prev_close) / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
     return {
         "ticker": ticker.upper(),
+        "company_name": (company_name or ticker.upper()).strip(),
+        "exchange": (exchange or "").strip(),
         "close": round(latest_price, 2),
         "open": round(float(last_bar.get("open") or latest_price), 2),
         "high": round(float(last_bar.get("high") or latest_price), 2),
@@ -594,9 +598,50 @@ def _fetch_yahoo_v8_quote(ticker: str) -> Optional[Dict[str, Any]]:
             latest_override=float(reg_price) if reg_price else None,
             prev_override=float(prev_meta) if prev_meta else None,
             as_of_iso=as_of_iso,
+            company_name=str(meta.get("shortName") or meta.get("longName") or t).strip(),
+            exchange=str(meta.get("fullExchangeName") or meta.get("exchangeName") or "").strip(),
         )
     except Exception:
         return None
+
+
+def search_yahoo_symbols(query: str, limit: int = 8) -> List[Dict[str, Any]]:
+    """Lightweight Yahoo Finance autocomplete search with strict 3.0s timeout."""
+    clean_q = str(query or "").strip()
+    if len(clean_q) < 1:
+        return []
+    url = (
+        f"https://query2.finance.yahoo.com/v1/finance/search?"
+        f"q={urllib.parse.quote(clean_q)}&quotesCount={max(1, min(12, int(limit)))}&newsCount=0"
+    )
+    req = urllib.request.Request(url, headers=_BROWSER_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        out: List[Dict[str, Any]] = []
+        for item in payload.get("quotes") or []:
+            sym = str(item.get("symbol") or "").strip().upper()
+            if not sym:
+                continue
+            qtype = str(item.get("quoteType") or "EQUITY").upper()
+            if qtype not in ("EQUITY", "ETF", "INDEX", "FUTURE", "CRYPTOCURRENCY", "CURRENCY", "MUTUALFUND"):
+                continue
+            name = str(item.get("shortname") or item.get("longname") or sym).strip()
+            exch = str(item.get("exchDisp") or item.get("exchange") or "").strip()
+            out.append(
+                {
+                    "symbol": sym,
+                    "name": name,
+                    "exchange": exch,
+                    "type": qtype,
+                    "in_universe": False,
+                }
+            )
+            if len(out) >= limit:
+                break
+        return out
+    except Exception:
+        return []
 
 
 def _extract_yf_bars_from_df(sub: Any) -> List[Dict[str, Any]]:

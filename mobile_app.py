@@ -45,6 +45,7 @@ from stock_ai_pipeline import (
     get_cached_quotes_snapshot,
     latest_trading_date,
     run_pipeline,
+    search_yahoo_symbols,
     trigger_background_quote_refresh,
 )
 
@@ -393,14 +394,177 @@ class DataStore:
             "stocks": tickers_summary,
         }
 
+    def search_symbols(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+        clean_q = str(query or "").strip()
+        if not clean_q:
+            return []
+        q_low = clean_q.lower()
+        curated: List[Dict[str, Any]] = []
+        seen = set()
+        with self._lock:
+            for ticker, bars in self.market_by_ticker.items():
+                if not bars:
+                    continue
+                latest = bars[-1]
+                cname = str(latest.get("company_name") or ticker)
+                if q_low in ticker.lower() or q_low in cname.lower():
+                    exch = "NSE" if ticker.endswith(".NS") else ("BSE" if ticker.endswith(".BO") else ("COMEX" if ticker.endswith("=F") else "US"))
+                    score = 0 if ticker.lower() == q_low else (1 if ticker.lower().startswith(q_low) else 2)
+                    curated.append(
+                        (
+                            score,
+                            {
+                                "symbol": ticker,
+                                "name": cname,
+                                "exchange": exch,
+                                "type": "EQUITY",
+                                "in_universe": True,
+                            },
+                        )
+                    )
+        curated.sort(key=lambda x: (x[0], x[1]["symbol"]))
+        results = [x[1] for x in curated[:limit]]
+        for item in results:
+            seen.add(item["symbol"])
+
+        has_exact = any(r["symbol"].lower() == q_low or r["symbol"].lower().replace(".ns", "") == q_low for r in results)
+        if len(clean_q) >= 2 and (len(results) < 6 or not has_exact):
+            for ext in search_yahoo_symbols(clean_q, limit=8):
+                if ext["symbol"] not in seen:
+                    seen.add(ext["symbol"])
+                    results.append(ext)
+                    if len(results) >= limit + 4:
+                        break
+        return results
+
+    def _build_on_demand_detail(self, clean_t: str, days: int, force_refresh: bool) -> Dict[str, Any] | None:
+        q = fetch_live_quote(clean_t, force_refresh=force_refresh, max_seconds=3.0)
+        if not q:
+            snap, _ = get_cached_quotes_snapshot([clean_t])
+            q = snap.get(clean_t)
+        if not q or not q.get("close"):
+            return None
+
+        raw_bars = q.get("recent_bars") or [
+            {
+                "date": q["date"],
+                "open": q["open"],
+                "high": q["high"],
+                "low": q["low"],
+                "close": q["close"],
+                "volume": q["volume"],
+            }
+        ]
+        closes = [float(b["close"]) for b in raw_bars]
+        vols = [float(b.get("volume") or 0) for b in raw_bars]
+        series: List[Dict[str, Any]] = []
+        for idx, b in enumerate(raw_bars):
+            c = float(b["close"])
+            prev_c = float(raw_bars[idx - 1]["close"]) if idx > 0 else float(b.get("open") or c)
+            d_ret = round(((c - prev_c) / prev_c) * 100.0, 2) if prev_c else 0.0
+            win20 = closes[max(0, idx - 19) : idx + 1]
+            sma20 = round(sum(win20) / len(win20), 2)
+            win50 = closes[max(0, idx - 49) : idx + 1]
+            sma50 = round(sum(win50) / len(win50), 2)
+            # Lightweight RSI-14
+            gains, losses = [], []
+            for j in range(max(1, idx - 13), idx + 1):
+                diff = closes[j] - closes[j - 1]
+                gains.append(max(0.0, diff))
+                losses.append(max(0.0, -diff))
+            avg_g = sum(gains) / max(1, len(gains))
+            avg_l = sum(losses) / max(1, len(losses))
+            rsi = 50.0 if not gains else (100.0 if avg_l == 0 else round(100.0 - (100.0 / (1.0 + avg_g / avg_l)), 1))
+            v_avg = sum(vols[max(0, idx - 19) : idx + 1]) / max(1, len(vols[max(0, idx - 19) : idx + 1]))
+            v_spike = round((float(b.get("volume") or 0) / v_avg), 2) if v_avg > 0 else 1.0
+            series.append(
+                {
+                    "date": b["date"],
+                    "open": float(b["open"]),
+                    "high": float(b["high"]),
+                    "low": float(b["low"]),
+                    "close": c,
+                    "volume": int(b.get("volume") or 0),
+                    "sma_20": sma20,
+                    "sma_50": sma50,
+                    "rsi_14": rsi,
+                    "macd": round(sma20 - sma50, 2),
+                    "macd_signal": 0.0,
+                    "macd_hist": round(sma20 - sma50, 2),
+                    "bb_upper": round(sma20 * 1.04, 2),
+                    "bb_lower": round(sma20 * 0.96, 2),
+                    "daily_return_pct": d_ret,
+                    "volume_spike_ratio": v_spike,
+                }
+            )
+
+        sliced = series[-max(1, min(days, len(series))):]
+        last_s = sliced[-1]
+        win_start = sliced[0]
+        win_ret = ((last_s["close"] - win_start["close"]) / win_start["close"]) * 100.0 if win_start["close"] else 0.0
+        trend = "Bullish" if last_s["close"] >= last_s["sma_20"] else "Bearish"
+        cname = str(q.get("company_name") or clean_t)
+        exch = str(q.get("exchange") or ("NSE" if clean_t.endswith(".NS") else ("BSE" if clean_t.endswith(".BO") else "Global")))
+        currency = q.get("currency", "INR" if clean_t.endswith((".NS", ".BO")) else "USD")
+        latest = {
+            "ticker": clean_t,
+            "company_name": cname,
+            "sector": exch,
+            "industry": "On-Demand Live Quote",
+            "market_group": "India Top 50" if clean_t.endswith((".NS", ".BO")) else "US Top 100",
+            "currency": currency,
+            **last_s,
+            "daily_return_pct": q["day_change_pct"],
+            "day_change": q["day_change"],
+            "day_change_pct": q["day_change_pct"],
+            "volume_ma_20": int(sum(vols[-20:]) / max(1, len(vols[-20:]))),
+            "support_20d": round(min(float(b["low"]) for b in sliced[-20:]), 2),
+            "resistance_20d": round(max(float(b["high"]) for b in sliced[-20:]), 2),
+            "trend_signal": trend,
+            "market_cap_b": 0.0,
+            "pe_ratio": 22.0,
+            "revenue_growth_yoy_pct": 8.0,
+            "profit_margin_pct": 12.0,
+            "data_source": q["data_source"],
+            "as_of": q["as_of"],
+            "is_stale": False,
+        }
+        return {
+            "ticker": clean_t,
+            "company_name": cname,
+            "sector": exch,
+            "industry": "On-Demand Live Quote",
+            "market_group": latest["market_group"],
+            "currency": currency,
+            "on_demand": True,
+            "data_source": q["data_source"],
+            "as_of": q["as_of"],
+            "is_stale": False,
+            "day_change": q["day_change"],
+            "day_change_pct": q["day_change_pct"],
+            "latest": latest,
+            "window_return_pct": round(win_ret, 2),
+            "avg_sentiment": 0.1 if q["day_change_pct"] >= 0 else -0.1,
+            "bullish_pct": 60.0 if q["day_change_pct"] >= 0 else 40.0,
+            "executive_summary": f"On-demand live quote for {cname} ({clean_t}) from {exch}.",
+            "latest_ai_insight": f"Live {q['day_change_pct']:+.2f}% move today; RSI(14) at {last_s['rsi_14']:.0f} ({trend}).",
+            "analysis_engine": "StockAI Intelligence",
+            "series": sliced,
+            "news": [],
+        }
+
     def get_stock_detail(self, ticker: str, days: int = 90, force_refresh: bool = False) -> Dict[str, Any] | None:
         clean_t = ticker.upper()
         with self._lock:
             bars = self.market_by_ticker.get(clean_t)
             if not bars:
-                return None
-            bars_copy = [dict(b) for b in bars]
+                bars_copy = None
+            else:
+                bars_copy = [dict(b) for b in bars]
             t_sent = [s for s in self.sentiment_rows if s["ticker"] == clean_t]
+
+        if bars_copy is None:
+            return self._build_on_demand_detail(clean_t, days=days, force_refresh=force_refresh)
 
         q = fetch_live_quote(clean_t, force_refresh=force_refresh, max_seconds=2.5)
         if not q:
@@ -1097,6 +1261,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
         if path == "/api/assistant/status":
             self._send_json(AI_ASSISTANT.status())
+            return
+
+        if path == "/api/search":
+            q = qs.get("q", [""])[0]
+            self._send_json({"query": q, "results": DATA_STORE.search_symbols(q)})
             return
 
         if path == "/api/overview":

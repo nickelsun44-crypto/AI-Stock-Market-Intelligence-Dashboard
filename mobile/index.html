@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=66" />
+  <link rel="stylesheet" href="/styles.css?v=67" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -537,7 +537,10 @@
               <button class="chip" data-group="US Top 100" type="button">US Top 100</button>
               <button class="chip" data-group="Commodities & Metals" type="button">Gold · Silver · Copper</button>
             </div>
-            <input type="search" id="tickerSearchInput" class="search-input" style="margin-bottom:8px;padding:8px 11px;font-size:0.82rem;" placeholder="Jump to Gold (GC=F), Silver (SI=F), Copper (HG=F), NVDA, RELIANCE..." />
+            <div class="global-search-wrap">
+              <input type="search" id="tickerSearchInput" class="search-input" style="margin-bottom:8px;padding:8px 11px;font-size:0.82rem;" placeholder="Search any global stock (AMD, ZOMATO.NS, PLTR, NVDA, RELIANCE)..." autocomplete="off" />
+              <div id="globalSearchDropdown" class="global-search-dropdown hidden" role="listbox" aria-label="Global Stock Search Results"></div>
+            </div>
             <div class="ticker-strip" id="tickerStrip" aria-label="Stock Ticker Selector"></div>
 
             <article class="hero-card" id="heroCard">
@@ -1530,7 +1533,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=66" defer></script>
-  <script src="/app.js?v=66" defer></script>
+  <script src="/otp-service.js?v=67" defer></script>
+  <script src="/app.js?v=67" defer></script>
 </body>
 </html>
