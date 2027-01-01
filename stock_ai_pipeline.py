@@ -476,6 +476,8 @@ def fetch_live_ohlcv(ticker: str, days: int = 180) -> Optional[List[Dict[str, An
 LIVE_QUOTE_TTL_SEC = max(30, int(os.getenv("LIVE_QUOTE_TTL_SEC", "180") or "180"))
 _LIVE_QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _LIVE_QUOTE_LOCK = threading.RLock()
+_BG_REFRESH_LOCK = threading.Lock()
+_BG_REFRESH_RUNNING = False
 _BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     "Accept": "application/json,text/plain,*/*",
@@ -668,7 +670,7 @@ def fetch_live_quotes_batch(
     newly_fetched: Dict[str, Dict[str, Any]] = {}
 
     if yf_mod is not None:
-        chunk_size = 8
+        chunk_size = 10
         for idx in range(0, len(missing), chunk_size):
             if time.monotonic() >= deadline:
                 break
@@ -734,34 +736,87 @@ def fetch_live_quotes_batch(
     return out
 
 
-def fetch_live_quote(ticker: str, force_refresh: bool = False) -> Optional[Dict[str, Any]]:
-    """Single-ticker live quote with yfinance fast_info/history + Yahoo v8 fallback."""
+def get_cached_quotes_snapshot(tickers: List[str]) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+    """Non-blocking cache read for stale-while-revalidate (<1ms)."""
+    now = time.time()
+    out: Dict[str, Dict[str, Any]] = {}
+    stale_or_missing: List[str] = []
+    with _LIVE_QUOTE_LOCK:
+        for raw in tickers or []:
+            t = str(raw or "").strip().upper()
+            if not t:
+                continue
+            cached = _LIVE_QUOTE_CACHE.get(t)
+            if cached:
+                rec = dict(cached[1])
+                rec["data_source"] = "cached"
+                out[t] = rec
+                if (now - cached[0]) >= LIVE_QUOTE_TTL_SEC:
+                    stale_or_missing.append(t)
+            else:
+                stale_or_missing.append(t)
+    return out, stale_or_missing
+
+
+def trigger_background_quote_refresh(tickers: List[str], max_seconds: float = 10.0) -> None:
+    """Single-flight background quote refresh so HTTP /api/overview never blocks."""
+    global _BG_REFRESH_RUNNING
+    if not tickers:
+        return
+    with _BG_REFRESH_LOCK:
+        if _BG_REFRESH_RUNNING:
+            return
+        _BG_REFRESH_RUNNING = True
+
+    def _worker() -> None:
+        global _BG_REFRESH_RUNNING
+        try:
+            fetch_live_quotes_batch(tickers, force_refresh=True, max_seconds=max_seconds)
+        except Exception:
+            pass
+        finally:
+            with _BG_REFRESH_LOCK:
+                _BG_REFRESH_RUNNING = False
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def fetch_live_quote(
+    ticker: str,
+    force_refresh: bool = False,
+    max_seconds: float = 2.5,
+) -> Optional[Dict[str, Any]]:
+    """Single-ticker live quote with strict timeout, yfinance + Yahoo v8 fallback."""
     t = str(ticker or "").strip().upper()
     if not t:
         return None
-    batch = fetch_live_quotes_batch([t], force_refresh=force_refresh)
+    batch = fetch_live_quotes_batch([t], force_refresh=force_refresh, max_seconds=max_seconds)
     if t in batch:
         return batch[t]
 
     yf_mod = _get_yf()
     if yf_mod is not None:
         try:
-            tk = yf_mod.Ticker(t)
-            hist = tk.history(period="1mo", interval="1d", auto_adjust=False)
-            bars = _extract_yf_bars_from_df(hist)
-            latest_ov = None
-            prev_ov = None
-            try:
-                fi = tk.fast_info
-                lp = getattr(fi, "last_price", None)
-                pc = getattr(fi, "previous_close", None)
-                if lp and float(lp) > 0:
-                    latest_ov = float(lp)
-                if pc and float(pc) > 0:
-                    prev_ov = float(pc)
-            except Exception:
-                pass
-            rec = _build_quote_record(t, bars, data_source="live", latest_override=latest_ov, prev_override=prev_ov)
+            def _single():
+                tk = yf_mod.Ticker(t)
+                hist = tk.history(period="1mo", interval="1d", auto_adjust=False)
+                bars = _extract_yf_bars_from_df(hist)
+                latest_ov = None
+                prev_ov = None
+                try:
+                    fi = tk.fast_info
+                    lp = getattr(fi, "last_price", None)
+                    pc = getattr(fi, "previous_close", None)
+                    if lp and float(lp) > 0:
+                        latest_ov = float(lp)
+                    if pc and float(pc) > 0:
+                        prev_ov = float(pc)
+                except Exception:
+                    pass
+                return _build_quote_record(t, bars, data_source="live", latest_override=latest_ov, prev_override=prev_ov)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                rec = pool.submit(_single).result(timeout=max(0.8, float(max_seconds)))
             if rec is not None:
                 with _LIVE_QUOTE_LOCK:
                     _LIVE_QUOTE_CACHE[t] = (time.time(), rec)

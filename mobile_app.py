@@ -42,8 +42,10 @@ from stock_ai_pipeline import (
     fast_incremental_refresh,
     fetch_live_quote,
     fetch_live_quotes_batch,
+    get_cached_quotes_snapshot,
     latest_trading_date,
     run_pipeline,
+    trigger_background_quote_refresh,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -260,15 +262,18 @@ class DataStore:
             daily_llm_brief = self.daily_llm_brief
 
         try:
+            all_t = [t for t, _ in filtered]
             if force_refresh:
-                live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=True, max_seconds=6.0)
+                live_map = fetch_live_quotes_batch(all_t, force_refresh=True, max_seconds=3.0)
+                cached_rest, stale_rest = get_cached_quotes_snapshot(all_t)
+                for k, v in cached_rest.items():
+                    live_map.setdefault(k, v)
+                if stale_rest:
+                    trigger_background_quote_refresh(stale_rest[:48], max_seconds=10.0)
             else:
-                # Use cached quotes immediately; only fetch top 12 if cache is cold so Render never OOMs/times out
-                all_t = [t for t, _ in filtered]
-                live_map = fetch_live_quotes_batch(all_t[:12], force_refresh=False, max_seconds=3.5)
-                if len(all_t) > 12:
-                    cached_rest = fetch_live_quotes_batch(all_t[12:], force_refresh=False, max_seconds=0.1)
-                    live_map.update(cached_rest)
+                live_map, stale_or_missing = get_cached_quotes_snapshot(all_t)
+                if stale_or_missing:
+                    trigger_background_quote_refresh(stale_or_missing[:48], max_seconds=10.0)
         except Exception:
             live_map = {}
 
@@ -1575,7 +1580,7 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             focus_quote = None
             if focus_clean:
                 try:
-                    focus_quote = fetch_live_quote(focus_clean, force_refresh=True)
+                    focus_quote = fetch_live_quote(focus_clean, force_refresh=True, max_seconds=2.5)
                 except Exception:
                     focus_quote = None
 

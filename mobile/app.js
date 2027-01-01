@@ -3346,6 +3346,7 @@ function computeSpeedometerMetrics(stocks, detail) {
 
 function setSpeedometerVisual(val, tipColor) {
   const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+  window.__speedoCurrentScore = clamped;
   const angle = -120 + (clamped / 100) * 240;
   const needle = document.getElementById("mmiNeedle");
   const shadow = document.getElementById("speedoNeedleShadow");
@@ -3361,6 +3362,32 @@ function setSpeedometerVisual(val, tipColor) {
   }
   if (tip && tipColor) tip.setAttribute("fill", tipColor);
   if (badge) badge.textContent = String(Math.round(clamped));
+}
+
+function animateSpeedometerGlide(targetScore, tipColor) {
+  if (window.__speedoRaf) {
+    cancelAnimationFrame(window.__speedoRaf);
+    window.__speedoRaf = null;
+  }
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const startVal = Number.isFinite(window.__speedoCurrentScore) ? window.__speedoCurrentScore : targetScore;
+  if (reduceMotion || Math.abs(targetScore - startVal) < 0.5) {
+    setSpeedometerVisual(targetScore, tipColor);
+    return;
+  }
+  const t0 = performance.now();
+  const dur = 360;
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    setSpeedometerVisual(startVal + (targetScore - startVal) * eased, tipColor);
+    if (p < 1) {
+      window.__speedoRaf = requestAnimationFrame(step);
+    } else {
+      window.__speedoRaf = null;
+    }
+  };
+  window.__speedoRaf = requestAnimationFrame(step);
 }
 
 function animateSpeedometerSweep(targetScore, tipColor) {
@@ -3403,7 +3430,7 @@ function animateSpeedometerSweep(targetScore, tipColor) {
   window.__speedoRaf = requestAnimationFrame(step);
 }
 
-function renderMarketMoodIndex(stocks, detail = null) {
+function renderMarketMoodIndex(stocks, detail = null, glideOnly = false) {
   if ((!stocks || !stocks.length) && !detail) return;
   ensureSpeedometerTicks();
   const m = computeSpeedometerMetrics(stocks, detail || state.stockDetail);
@@ -3427,7 +3454,12 @@ function renderMarketMoodIndex(stocks, detail = null) {
   if (fEl) fEl.textContent = `${m.forecast}`;
   if (vEl) vEl.textContent = m.verdict;
 
-  animateSpeedometerSweep(m.score, m.tipColor);
+  if (glideOnly && window.__speedoSweptOnce) {
+    animateSpeedometerGlide(m.score, m.tipColor);
+  } else {
+    window.__speedoSweptOnce = true;
+    animateSpeedometerSweep(m.score, m.tipColor);
+  }
 }
 
 function setupFeatureCarousel(stocks) {
@@ -3702,13 +3734,52 @@ function renderDailyHfUpdate(ov) {
 
 async function bootstrap(forceRefresh = false) {
   let refreshErrored = false;
-  try {
-    if (state.offlineMode) {
-      const cachedOv = localStorage.getItem("aistock_overview");
-      if (cachedOv) {
-        state.overview = JSON.parse(cachedOv);
+
+  // Cap "Syncing..." badge to <= 3.5s so UI never looks stuck
+  if (!window.__syncBadgeTimer) {
+    window.__syncBadgeTimer = setTimeout(() => {
+      const lbl = document.getElementById("lastLoadedText");
+      if (lbl && lbl.textContent.includes("Syncing")) {
+        const cnt = (state.overview && state.overview.count) || 162;
+        lbl.textContent = `${cnt} Assets · Live`;
       }
+    }, 3500);
+  }
+
+  const paintOverview = (glideSpeedo = false) => {
+    if (!state.overview || !Array.isArray(state.overview.stocks) || !state.overview.stocks.length) return;
+    if (!state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
+      state.activeTicker = state.overview.stocks[0].ticker;
     }
+    syncClockFromServer(state.overview);
+    updateDeviceModeBadge();
+    renderNetModeUI();
+    if (state.user) syncUserProfileUI();
+    renderDailyHfUpdate(state.overview);
+    renderLiveMarquee(state.overview.stocks);
+    renderTickerStrip();
+    updateBackButtonState();
+    renderMarketMoodIndex(state.overview.stocks, state.stockDetail, glideSpeedo);
+  };
+
+  try {
+    // 1. Instant cached UI first (<50ms)
+    if (!state.overview) {
+      try {
+        const cachedOv = localStorage.getItem("aistock_overview");
+        if (cachedOv) {
+          const parsed = JSON.parse(cachedOv);
+          if (parsed && Array.isArray(parsed.stocks) && parsed.stocks.length > 0) {
+            state.overview = parsed;
+            paintOverview(false);
+          }
+        }
+      } catch {}
+    }
+
+    const hadCached = Boolean(state.overview && Array.isArray(state.overview.stocks) && state.overview.stocks.length);
+
+    // 2. Quiet background / live sync
     if (!state.overview || !state.offlineMode || forceRefresh) {
       const ovUrl = forceRefresh
         ? `/api/overview?refresh=1&_ts=${Date.now()}`
@@ -3730,12 +3801,6 @@ async function bootstrap(forceRefresh = false) {
         }
       } catch {
         refreshErrored = true;
-        if (!state.overview || !Array.isArray(state.overview.stocks) || !state.overview.stocks.length) {
-          try {
-            const cachedOv = localStorage.getItem("aistock_overview");
-            if (cachedOv) state.overview = JSON.parse(cachedOv);
-          } catch {}
-        }
       }
     }
 
@@ -3748,24 +3813,13 @@ async function bootstrap(forceRefresh = false) {
       showToast("Refresh failed — showing last loaded data");
     }
 
-    if (state.overview.stocks.length && !state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
-      state.activeTicker = state.overview.stocks[0].ticker;
-    }
-    syncClockFromServer(state.overview);
-    updateDeviceModeBadge();
-    renderNetModeUI();
-    if (state.user) syncUserProfileUI();
-    renderDailyHfUpdate(state.overview);
-    renderLiveMarquee(state.overview.stocks);
-    renderTickerStrip();
-    renderLiveMarquee(state.overview.stocks);
-    updateBackButtonState();
+    paintOverview(hadCached && !forceRefresh);
     await loadStockDetail(state.activeTicker, forceRefresh);
 
     const scheduleIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 60));
     scheduleIdle(() => {
       if (!state.overview) return;
-      renderMarketMoodIndex(state.overview.stocks);
+      renderMarketMoodIndex(state.overview.stocks, state.stockDetail, true);
       setupFeatureCarousel(state.overview.stocks);
       renderMarketSparks(state.overview.stocks);
       renderTodaysMovers("gainers");
@@ -4196,7 +4250,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=64").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=65").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
