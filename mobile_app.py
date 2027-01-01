@@ -402,7 +402,12 @@ class DataStore:
             bars_copy = [dict(b) for b in bars]
             t_sent = [s for s in self.sentiment_rows if s["ticker"] == clean_t]
 
-        q = fetch_live_quote(clean_t, force_refresh=force_refresh)
+        q = fetch_live_quote(clean_t, force_refresh=force_refresh, max_seconds=2.5)
+        if not q:
+            snap, _ = get_cached_quotes_snapshot([clean_t])
+            q = snap.get(clean_t)
+            if not q:
+                trigger_background_quote_refresh([clean_t], max_seconds=4.0)
         if q:
             bars_copy = self._merge_live_bars(bars_copy, q)
             data_source = q["data_source"]

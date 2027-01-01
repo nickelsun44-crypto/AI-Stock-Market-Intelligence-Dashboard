@@ -263,9 +263,7 @@ html, body {
 /* 3D Liquid Crystal Car Speedometer Gauge */
 .speedo-card {
   position: relative;
-  background: rgba(15, 22, 36, 0.72);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  background: rgba(15, 22, 36, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 34px rgba(2, 6, 23, 0.34);
   border-radius: 22px;
@@ -5759,11 +5757,10 @@ html, body, .app-shell, .main-content, .tab-panel {
 .ticker-card,
 .spark-card,
 .mmi-pill-bar {
-  background: var(--crystal-surface);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  background: var(--bg-elevated, rgba(15, 22, 36, 0.86));
   border: var(--crystal-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--crystal-shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), var(--crystal-shadow);
+  contain: layout style paint;
 }
 
 /* Interactive 3D Market Crystal Hero Stage */
@@ -6228,4 +6225,57 @@ html, body, .app-shell, .main-content, .tab-panel {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Top Slim Progress Bar (Zero-Jank Stock Switching) */
+.top-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2.5px;
+  background: linear-gradient(90deg, #3979ED 0%, #6B9CFF 55%, #20C997 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9999;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.top-progress-bar.active {
+  opacity: 1;
+  transform: scaleX(0.72);
+}
+
+.top-progress-bar.done {
+  opacity: 0;
+  transform: scaleX(1);
+}
+
+/* 60fps Scroll Containment & Content-Visibility on Below-the-Fold Sections */
+.main-content {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+.tt-carousel-card,
+.bento-grid,
+.chart-card,
+.ai-panel,
+.movers-card,
+.fin-table-card,
+.news-card,
+.holding-card {
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 220px;
+}
+
+/* Keep backdrop-filter light (10-12px) only on persistent chrome */
+.top-bar,
+.app-header,
+.bottom-nav,
+.ios26-liquid-nav {
+  backdrop-filter: blur(11px) saturate(160%);
+  -webkit-backdrop-filter: blur(11px) saturate(160%);
 }

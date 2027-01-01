@@ -472,10 +472,26 @@ function speakText(text, langHint, onDone) {
 }
 
 const __apiMemCache = new Map();
-const API_CACHE_TTL_MS = 45000;
+const __stockDetailCache = new Map();
+const API_CACHE_TTL_MS = 120000;
+let __prefetchInFlight = 0;
+
+function setTopProgress(loading) {
+  const bar = document.getElementById("topProgressBar");
+  if (!bar) return;
+  if (loading) {
+    bar.classList.remove("done");
+    bar.classList.add("active");
+  } else {
+    bar.classList.remove("active");
+    bar.classList.add("done");
+    setTimeout(() => bar.classList.remove("done"), 260);
+  }
+}
 
 function clearApiCache() {
   __apiMemCache.clear();
+  __stockDetailCache.clear();
   try {
     Object.keys(sessionStorage).forEach((k) => {
       if (k.startsWith("aistock_api_")) sessionStorage.removeItem(k);
@@ -2144,119 +2160,158 @@ function formatUserFriendlyEngine(raw) {
   return txt;
 }
 
-async function loadStockDetail(ticker, forceRefresh = false) {
-  const priceEl = document.getElementById("heroPrice");
-  const kpiGridEl = document.querySelector(".kpi-grid");
-  let data = null;
-  if (state.offlineMode && state.stockCache[ticker]) {
-    data = state.stockCache[ticker];
-  } else {
-    const url = forceRefresh
-      ? `/api/stocks/${encodeURIComponent(ticker)}?days=180&refresh=1&_ts=${Date.now()}`
-      : `/api/stocks/${encodeURIComponent(ticker)}?days=180`;
-    const isWarm = !forceRefresh && __apiMemCache.has(url);
-    if (!isWarm) {
-      if (priceEl) priceEl.classList.add("skeleton-shimmer");
-      if (kpiGridEl) kpiGridEl.classList.add("skeleton-shimmer");
-    }
-    try {
-      data = forceRefresh ? await apiGet(url) : await apiGetCached(url, API_CACHE_TTL_MS);
-      if (data && data.latest) {
-        state.stockCache[ticker] = data;
-        try {
-          localStorage.setItem(`aistock_detail_${ticker}`, JSON.stringify(data));
-        } catch {}
-      } else {
-        data = null;
-      }
-    } catch {
-      data = state.stockCache[ticker] || null;
-      if (!data) {
-        try {
-          const saved = localStorage.getItem(`aistock_detail_${ticker}`);
-          if (saved) data = JSON.parse(saved);
-        } catch {}
-      }
-      if (data && forceRefresh) {
-        showToast("Refresh failed — showing last loaded data");
-      }
-    } finally {
-      if (priceEl) priceEl.classList.remove("skeleton-shimmer");
-      if (kpiGridEl) kpiGridEl.classList.remove("skeleton-shimmer");
-    }
+function prefetchAdjacentStocks(activeTicker) {
+  if (state.offlineMode || !state.overview || !Array.isArray(state.overview.stocks)) return;
+  const list = state.overview.stocks.filter((s) => state.activeGroup === "All" || s.market_group === state.activeGroup);
+  const idx = list.findIndex((s) => s.ticker === activeTicker);
+  if (idx < 0) return;
+  const candidates = [list[idx + 1], list[idx - 1], list[idx + 2]].filter(Boolean).map((s) => s.ticker);
+  const now = Date.now();
+  for (const t of candidates) {
+    const norm = String(t || "").trim().toUpperCase();
+    const cached = __stockDetailCache.get(norm);
+    if (cached && (now - cached.ts) < API_CACHE_TTL_MS) continue;
+    if (__prefetchInFlight >= 2) break;
+    __prefetchInFlight += 1;
+    apiGet(`/api/stocks/${encodeURIComponent(norm)}?days=180`)
+      .then((d) => {
+        if (d && d.latest) {
+          __stockDetailCache.set(norm, { ts: Date.now(), data: d });
+          state.stockCache[norm] = d;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        __prefetchInFlight = Math.max(0, __prefetchInFlight - 1);
+      });
   }
-  if (!data || !data.latest) {
-    showToast(forceRefresh ? "Refresh failed — showing last loaded data" : "Connect Online once to cache this stock");
+}
+
+async function loadStockDetail(ticker, forceRefresh = false) {
+  const norm = String(ticker || "").trim().toUpperCase();
+  if (!norm) return;
+  const now = Date.now();
+  const cachedEntry = !forceRefresh ? __stockDetailCache.get(norm) : null;
+  const isFreshHit = Boolean(cachedEntry && (now - cachedEntry.ts) < API_CACHE_TTL_MS);
+
+  const renderDetailFrame = (d, glideSpeedo = false) => {
+    requestAnimationFrame(() => {
+      if (state.activeTicker && state.activeTicker.toUpperCase() !== norm) return;
+      state.stockDetail = d;
+      state.scrubIndex = null;
+      state.zoomOffset = 0;
+      const sym = curSym(d.currency);
+      state.currencySymbol = sym;
+
+      const latest = d.latest;
+      const heroLogoEl = document.getElementById("heroStockLogo");
+      if (heroLogoEl) heroLogoEl.innerHTML = renderStockLogoHtml(d.ticker, d.company_name, "stock-logo-lg");
+      document.getElementById("heroTicker").textContent = d.ticker;
+      document.getElementById("heroSector").textContent = d.sector;
+      document.getElementById("heroCompany").textContent = d.company_name;
+      document.getElementById("heroPrice").textContent = `${sym}${latest.close.toFixed(2)}`;
+      updateWatchButton();
+
+      const visBars = getVisibleSeries();
+      const winStart = visBars[0] || latest;
+      const winRet = winStart.close ? ((latest.close - winStart.close) / winStart.close) * 100.0 : 0.0;
+
+      const chgEl = document.getElementById("heroChange");
+      const isUp = latest.daily_return_pct >= 0;
+      const isStale = Boolean(d.is_stale || latest.is_stale || d.data_source === "stale_csv");
+      if (isStale) {
+        const asOfLabel = formatAsOfDate(d.as_of || latest.as_of, latest.date);
+        chgEl.className = "hero-change stale-muted";
+        chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} · As of ${asOfLabel} · Offline/Stale · ${fmtSigned(winRet)} (${visBars.length}D)`;
+      } else {
+        chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
+        chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
+      }
+
+      const sup = Number(latest.support_20d || latest.low).toFixed(0);
+      const res = Number(latest.resistance_20d || latest.high).toFixed(0);
+      document.getElementById("legendSupRes").textContent = `${sym}${sup} / ${sym}${res}`;
+
+      document.getElementById("kpiVolume").textContent = fmtVol(latest.volume);
+      document.getElementById("kpiVolumeSub").textContent = `${latest.volume_spike_ratio.toFixed(2)}x vs 20D avg`;
+
+      const macdVal = Number(latest.macd || 0);
+      const macdSig = Number(latest.macd_signal || 0);
+      const trendEl = document.getElementById("kpiTrend");
+      trendEl.textContent = `${latest.trend_signal} · RSI ${latest.rsi_14.toFixed(0)}`;
+      trendEl.className = `kpi-val ${latest.trend_signal === "Bullish" ? "pos" : "neg"}`;
+      document.getElementById("kpiTrendSub").textContent = `MACD ${macdVal >= 0 ? "+" : ""}${macdVal.toFixed(2)} (Sig ${macdSig >= 0 ? "+" : ""}${macdSig.toFixed(2)})`;
+
+      const sentEl = document.getElementById("kpiSent");
+      sentEl.textContent = `${d.avg_sentiment >= 0 ? "+" : ""}${d.avg_sentiment.toFixed(2)}`;
+      sentEl.className = `kpi-val ${d.avg_sentiment >= 0.15 ? "pos" : d.avg_sentiment <= -0.15 ? "neg" : ""}`;
+      document.getElementById("kpiSentSub").textContent = `${d.bullish_pct.toFixed(0)}% Bullish (${d.news.length} news)`;
+
+      document.getElementById("kpiVal").textContent = `${latest.pe_ratio.toFixed(1)}x P/E`;
+      document.getElementById("kpiValSub").textContent = `${sym}${latest.market_cap_b.toFixed(0)}B · Rev ${fmtSigned(latest.revenue_growth_yoy_pct)}`;
+
+      const aiBadgeEl = document.getElementById("aiEngineBadge");
+      if (aiBadgeEl) aiBadgeEl.textContent = formatUserFriendlyEngine(d.analysis_engine);
+      document.getElementById("aiExecSummary").textContent = d.executive_summary || "No executive summary available.";
+      document.getElementById("aiLatestInsight").textContent = d.latest_ai_insight || "No catalyst insight available.";
+      document.getElementById("scrubReadout").textContent = "Pinch/scroll or drag chart to inspect OHLC, SMA, BB & MACD";
+
+      if (state.zoomModalOpen) {
+        document.getElementById("zoomTitle").textContent = `${d.ticker} · ${sym}${latest.close.toFixed(2)}`;
+        document.getElementById("zoomSubtitle").textContent = d.company_name;
+      }
+
+      renderMarketMoodIndex(state.overview ? state.overview.stocks : [], d, glideSpeedo);
+      drawAllCharts();
+    });
+  };
+
+  if (isFreshHit) {
+    renderDetailFrame(cachedEntry.data, false);
+    prefetchAdjacentStocks(norm);
     return;
   }
 
-  state.stockDetail = data;
-  state.scrubIndex = null;
-  state.zoomOffset = 0;
-  const sym = curSym(data.currency);
-  state.currencySymbol = sym;
-
-  const latest = data.latest;
-  const heroLogoEl = document.getElementById("heroStockLogo");
-  if (heroLogoEl) heroLogoEl.innerHTML = renderStockLogoHtml(data.ticker, data.company_name, "stock-logo-lg");
-  document.getElementById("heroTicker").textContent = data.ticker;
-  document.getElementById("heroSector").textContent = data.sector;
-  document.getElementById("heroCompany").textContent = data.company_name;
-  document.getElementById("heroPrice").textContent = `${sym}${latest.close.toFixed(2)}`;
-  updateWatchButton();
-
-  const visBars = getVisibleSeries();
-  const winStart = visBars[0] || latest;
-  const winRet = winStart.close ? ((latest.close - winStart.close) / winStart.close) * 100.0 : 0.0;
-
-  const chgEl = document.getElementById("heroChange");
-  const isUp = latest.daily_return_pct >= 0;
-  const isStale = Boolean(data.is_stale || latest.is_stale || data.data_source === "stale_csv");
-  if (isStale) {
-    const asOfLabel = formatAsOfDate(data.as_of || latest.as_of, latest.date);
-    chgEl.className = "hero-change stale-muted";
-    chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} · As of ${asOfLabel} · Offline/Stale · ${fmtSigned(winRet)} (${visBars.length}D)`;
-  } else {
-    chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
-    chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
+  let preRendered = false;
+  if (!forceRefresh) {
+    let fallback = state.stockCache[norm] || null;
+    if (!fallback) {
+      try {
+        const saved = localStorage.getItem(`aistock_detail_${norm}`);
+        if (saved) fallback = JSON.parse(saved);
+      } catch {}
+    }
+    if (fallback && fallback.latest) {
+      renderDetailFrame(fallback, false);
+      preRendered = true;
+    }
   }
 
-  const sup = Number(latest.support_20d || latest.low).toFixed(0);
-  const res = Number(latest.resistance_20d || latest.high).toFixed(0);
-  document.getElementById("legendSupRes").textContent = `${sym}${sup} / ${sym}${res}`;
+  if (state.offlineMode && preRendered) return;
 
-  document.getElementById("kpiVolume").textContent = fmtVol(latest.volume);
-  document.getElementById("kpiVolumeSub").textContent = `${latest.volume_spike_ratio.toFixed(2)}x vs 20D avg`;
-
-  const macdVal = Number(latest.macd || 0);
-  const macdSig = Number(latest.macd_signal || 0);
-  const trendEl = document.getElementById("kpiTrend");
-  trendEl.textContent = `${latest.trend_signal} · RSI ${latest.rsi_14.toFixed(0)}`;
-  trendEl.className = `kpi-val ${latest.trend_signal === "Bullish" ? "pos" : "neg"}`;
-  document.getElementById("kpiTrendSub").textContent = `MACD ${macdVal >= 0 ? "+" : ""}${macdVal.toFixed(2)} (Sig ${macdSig >= 0 ? "+" : ""}${macdSig.toFixed(2)})`;
-
-  const sentEl = document.getElementById("kpiSent");
-  sentEl.textContent = `${data.avg_sentiment >= 0 ? "+" : ""}${data.avg_sentiment.toFixed(2)}`;
-  sentEl.className = `kpi-val ${data.avg_sentiment >= 0.15 ? "pos" : data.avg_sentiment <= -0.15 ? "neg" : ""}`;
-  document.getElementById("kpiSentSub").textContent = `${data.bullish_pct.toFixed(0)}% Bullish (${data.news.length} news)`;
-
-  document.getElementById("kpiVal").textContent = `${latest.pe_ratio.toFixed(1)}x P/E`;
-  document.getElementById("kpiValSub").textContent = `${sym}${latest.market_cap_b.toFixed(0)}B · Rev ${fmtSigned(latest.revenue_growth_yoy_pct)}`;
-
-  const aiBadgeEl = document.getElementById("aiEngineBadge");
-  if (aiBadgeEl) aiBadgeEl.textContent = formatUserFriendlyEngine(data.analysis_engine);
-  document.getElementById("aiExecSummary").textContent = data.executive_summary || "No executive summary available.";
-  document.getElementById("aiLatestInsight").textContent = data.latest_ai_insight || "No catalyst insight available.";
-  document.getElementById("scrubReadout").textContent = "Pinch/scroll or drag chart to inspect OHLC, SMA, BB & MACD";
-
-  if (state.zoomModalOpen) {
-    document.getElementById("zoomTitle").textContent = `${data.ticker} · ${sym}${latest.close.toFixed(2)}`;
-    document.getElementById("zoomSubtitle").textContent = data.company_name;
+  setTopProgress(true);
+  try {
+    const url = forceRefresh
+      ? `/api/stocks/${encodeURIComponent(norm)}?days=180&refresh=1&_ts=${Date.now()}`
+      : `/api/stocks/${encodeURIComponent(norm)}?days=180`;
+    const data = await apiGet(url);
+    if (data && data.latest) {
+      __stockDetailCache.set(norm, { ts: Date.now(), data });
+      state.stockCache[norm] = data;
+      try {
+        localStorage.setItem(`aistock_detail_${norm}`, JSON.stringify(data));
+      } catch {}
+      renderDetailFrame(data, preRendered);
+      prefetchAdjacentStocks(norm);
+    }
+  } catch {
+    if (!preRendered) {
+      showToast(forceRefresh ? "Refresh failed — showing last loaded data" : "Connect Online once to cache this stock");
+    }
+  } finally {
+    setTopProgress(false);
   }
-
-  renderMarketMoodIndex(state.overview ? state.overview.stocks : [], data);
-
-  drawAllCharts();
+  return;
 }
 
 function getVisibleSeries() {
@@ -3758,6 +3813,8 @@ async function bootstrap(forceRefresh = false) {
     renderDailyHfUpdate(state.overview);
     renderLiveMarquee(state.overview.stocks);
     renderTickerStrip();
+    renderMarketSparks(state.overview.stocks);
+    renderTodaysMovers("gainers");
     updateBackButtonState();
     renderMarketMoodIndex(state.overview.stocks, state.stockDetail, glideSpeedo);
   };
@@ -4250,7 +4307,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=65").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=66").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -5307,7 +5364,7 @@ function initThreeJsExperiences() {
         antialias: true,
         powerPreference: "high-performance",
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
 
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
@@ -5447,36 +5504,60 @@ function initThreeJsExperiences() {
       });
 
       let heroVisible = true;
+      let heroRafId = null;
+      let pulsePhase = 0;
+
+      const stopHeroLoop = () => {
+        if (heroRafId) {
+          cancelAnimationFrame(heroRafId);
+          heroRafId = null;
+        }
+      };
+
+      const startHeroLoop = () => {
+        if (reducedMotion || heroRafId || document.hidden || !heroVisible || state.currentTab !== "markets") return;
+        const tick = () => {
+          if (reducedMotion || document.hidden || !heroVisible || state.currentTab !== "markets") {
+            heroRafId = null;
+            return;
+          }
+          pulsePhase += 0.04;
+          const targetGlobeScale = activeMode === "candles" ? 0.55 : (activeMode === "pulse" ? 0.78 : 1.0);
+          const targetRingScale = activeMode === "candles" ? 1.24 : (activeMode === "pulse" ? 0.75 : 1.0);
+          const targetTorusOp = activeMode === "pulse" ? (0.45 + Math.sin(pulsePhase) * 0.22) : 0.0;
+
+          globe.scale.setScalar(globe.scale.x + (targetGlobeScale - globe.scale.x) * 0.08);
+          ringGroup.scale.setScalar(ringGroup.scale.x + (targetRingScale - ringGroup.scale.x) * 0.08);
+          pulseTorus.material.opacity += (targetTorusOp - pulseTorus.material.opacity) * 0.1;
+          pulseTorus.scale.setScalar(1 + Math.sin(pulsePhase) * 0.08);
+          pulseTorus.rotation.z += 0.01;
+
+          globe.rotation.y += activeMode === "pulse" ? 0.011 : 0.0045;
+          globe.rotation.x += (targetRx - globe.rotation.x) * 0.06;
+          ringGroup.rotation.y -= activeMode === "candles" ? 0.009 : 0.0055;
+          group.rotation.y += (targetRy + dragOrbitY - group.rotation.y) * 0.07;
+          dragOrbitY *= 0.96;
+          renderer.render(scene, camera);
+          heroRafId = requestAnimationFrame(tick);
+        };
+        heroRafId = requestAnimationFrame(tick);
+      };
+
       if ("IntersectionObserver" in window) {
         new IntersectionObserver((entries) => {
           heroVisible = entries[0] ? entries[0].isIntersecting : true;
+          if (heroVisible) startHeroLoop();
+          else stopHeroLoop();
         }, { threshold: 0.05 }).observe(heroStage);
       }
 
-      let pulsePhase = 0;
-      const animateHero = () => {
-        requestAnimationFrame(animateHero);
-        if (reducedMotion || document.hidden || !heroVisible || state.currentTab !== "markets") return;
-        pulsePhase += 0.04;
-        const targetGlobeScale = activeMode === "candles" ? 0.55 : (activeMode === "pulse" ? 0.78 : 1.0);
-        const targetRingScale = activeMode === "candles" ? 1.24 : (activeMode === "pulse" ? 0.75 : 1.0);
-        const targetTorusOp = activeMode === "pulse" ? (0.45 + Math.sin(pulsePhase) * 0.22) : 0.0;
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopHeroLoop();
+        else startHeroLoop();
+      });
 
-        globe.scale.setScalar(globe.scale.x + (targetGlobeScale - globe.scale.x) * 0.08);
-        ringGroup.scale.setScalar(ringGroup.scale.x + (targetRingScale - ringGroup.scale.x) * 0.08);
-        pulseTorus.material.opacity += (targetTorusOp - pulseTorus.material.opacity) * 0.1;
-        pulseTorus.scale.setScalar(1 + Math.sin(pulsePhase) * 0.08);
-        pulseTorus.rotation.z += 0.01;
-
-        globe.rotation.y += activeMode === "pulse" ? 0.011 : 0.0045;
-        globe.rotation.x += (targetRx - globe.rotation.x) * 0.06;
-        ringGroup.rotation.y -= activeMode === "candles" ? 0.009 : 0.0055;
-        group.rotation.y += (targetRy + dragOrbitY - group.rotation.y) * 0.07;
-        dragOrbitY *= 0.96;
-        renderer.render(scene, camera);
-      };
       renderer.render(scene, camera);
-      if (!reducedMotion) animateHero();
+      if (!reducedMotion) startHeroLoop();
     } catch {
       // Graceful fallback when WebGL is unavailable
     }
@@ -5489,7 +5570,7 @@ function initThreeJsExperiences() {
   if (voiceCanvas && voiceModal) {
     try {
       const vRenderer = new THREE.WebGLRenderer({ canvas: voiceCanvas, alpha: true, antialias: true });
-      vRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      vRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       vRenderer.setSize(198, 198, false);
 
       const vScene = new THREE.Scene();
