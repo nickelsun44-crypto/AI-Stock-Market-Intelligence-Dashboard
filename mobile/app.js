@@ -4748,7 +4748,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=78").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=79").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

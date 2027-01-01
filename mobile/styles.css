@@ -299,15 +299,15 @@ body.theme-light .speedo-card {
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: rgba(235, 240, 255, 0.64);
+  color: var(--text-secondary, rgba(235, 240, 255, 0.72));
 }
 
 .speedo-ticker-pill {
   font-size: 0.72rem;
   font-weight: 700;
-  color: #6B9CFF;
+  color: #3979ED;
   background: rgba(57, 121, 237, 0.16);
-  border: 1px solid rgba(107, 156, 255, 0.32);
+  border: 1px solid rgba(57, 121, 237, 0.34);
   padding: 2px 9px;
   border-radius: 999px;
   white-space: nowrap;
@@ -320,7 +320,7 @@ body.theme-light .speedo-card {
   font-size: 0.68rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: rgba(235, 240, 255, 0.56);
+  color: var(--text-secondary, rgba(235, 240, 255, 0.68));
 }
 
 .speedo-stage {
@@ -338,8 +338,8 @@ body.theme-light .speedo-card {
   margin: 0 auto;
   border-radius: 20px;
   padding: 6px 6px 2px;
-  background: radial-gradient(circle at 50% 62%, rgba(57, 121, 237, 0.16) 0%, rgba(7, 10, 17, 0.45) 72%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: radial-gradient(circle at 50% 62%, rgba(57, 121, 237, 0.22) 0%, #0F172A 76%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -10px 24px rgba(0, 0, 0, 0.38);
   transform: rotateX(9deg);
   transform-style: preserve-3d;
@@ -413,7 +413,7 @@ body.theme-light .speedo-card {
   display: block;
   font-size: 0.58rem;
   font-weight: 600;
-  color: rgba(235, 240, 255, 0.6);
+  color: var(--text-secondary, rgba(235, 240, 255, 0.68));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -425,15 +425,47 @@ body.theme-light .speedo-card {
   font-size: 0.78rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: #FFFFFF;
+  color: var(--text-primary, #FFFFFF);
 }
 
 .speedo-verdict {
   margin-top: 9px;
   font-size: 0.74rem;
   line-height: 1.35;
-  color: rgba(235, 240, 255, 0.78);
+  color: var(--text-secondary, rgba(235, 240, 255, 0.82));
   text-align: center;
+}
+
+[data-theme="light"] .speedo-card,
+body.theme-light .speedo-card {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0F172A;
+}
+
+[data-theme="light"] .speedo-kicker,
+[data-theme="light"] .speedo-scale-tag,
+[data-theme="light"] .speedo-pill-lbl,
+body.theme-light .speedo-kicker,
+body.theme-light .speedo-scale-tag,
+body.theme-light .speedo-pill-lbl {
+  color: #475569;
+}
+
+[data-theme="light"] .speedo-pill,
+body.theme-light .speedo-pill {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="light"] .speedo-pill-val,
+body.theme-light .speedo-pill-val {
+  color: #0F172A;
+}
+
+[data-theme="light"] .speedo-verdict,
+body.theme-light .speedo-verdict {
+  color: #334155;
 }
 
 @media (max-width: 430px) {
