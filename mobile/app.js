@@ -2254,6 +2254,8 @@ async function loadStockDetail(ticker, forceRefresh = false) {
     document.getElementById("zoomSubtitle").textContent = data.company_name;
   }
 
+  renderMarketMoodIndex(state.overview ? state.overview.stocks : [], data);
+
   drawAllCharts();
 }
 
@@ -3210,23 +3212,222 @@ function renderLiveMarquee(stocks) {
   });
 }
 
-function renderMarketMoodIndex(stocks) {
-  if (!stocks.length) return;
-  const bullRatio = stocks.filter((s) => s.trend_signal === "Bullish").length / stocks.length;
-  const avgSent = stocks.reduce((acc, s) => acc + Number(s.avg_sentiment || 0), 0) / stocks.length;
-  const mmi = Math.max(8, Math.min(94, Math.round(bullRatio * 68 + ((avgSent + 1) / 2) * 32)));
-  let zone = "Neutral";
-  let cls = "mmi-zone-neutral";
-  if (mmi >= 70) { zone = "Extreme Greed"; cls = "mmi-zone-greed"; }
-  else if (mmi >= 54) { zone = "Greed Zone"; cls = "mmi-zone-greed"; }
-  else if (mmi <= 30) { zone = "Extreme Fear"; cls = "mmi-zone-fear"; }
-  else if (mmi < 45) { zone = "Fear Zone"; cls = "mmi-zone-fear"; }
+function ensureSpeedometerTicks() {
+  const g = document.getElementById("speedoTicksGroup");
+  if (!g || g.dataset.built === "1") return;
+  g.dataset.built = "1";
+  const cx = 130;
+  const cy = 128;
+  const rOuter = 99;
+  for (let v = 0; v <= 100; v += 5) {
+    const deg = -120 + (v / 100) * 240;
+    const rad = (deg - 90) * (Math.PI / 180);
+    const isMajor = v % 20 === 0;
+    const isMid = v % 10 === 0;
+    const rInner = isMajor ? 84 : (isMid ? 88 : 92);
+    const x1 = cx + rInner * Math.cos(rad);
+    const y1 = cy + rInner * Math.sin(rad);
+    const x2 = cx + rOuter * Math.cos(rad);
+    const y2 = cy + rOuter * Math.sin(rad);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", x1.toFixed(1));
+    line.setAttribute("y1", y1.toFixed(1));
+    line.setAttribute("x2", x2.toFixed(1));
+    line.setAttribute("y2", y2.toFixed(1));
+    line.setAttribute("stroke", isMajor ? "rgba(255,255,255,0.72)" : "rgba(226,232,240,0.34)");
+    line.setAttribute("stroke-width", isMajor ? "2" : "1.1");
+    line.setAttribute("stroke-linecap", "round");
+    g.appendChild(line);
 
-  const angle = ((mmi / 100) * 180) - 90;
+    if (isMajor) {
+      const rTxt = 72;
+      const tx = cx + rTxt * Math.cos(rad);
+      const ty = cy + rTxt * Math.sin(rad) + 3;
+      const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      txt.setAttribute("x", tx.toFixed(1));
+      txt.setAttribute("y", ty.toFixed(1));
+      txt.setAttribute("text-anchor", "middle");
+      txt.setAttribute("class", "speedo-tick-label");
+      txt.textContent = String(v);
+      g.appendChild(txt);
+    }
+  }
+}
+
+function clampScore(v) {
+  return Math.max(4, Math.min(98, Math.round(v)));
+}
+
+function computeSpeedometerMetrics(stocks, detail) {
+  const list = Array.isArray(stocks) ? stocks : [];
+  if (detail && detail.latest) {
+    const lt = detail.latest;
+    const dayPct = Number(lt.daily_return_pct || detail.day_change_pct || 0);
+    const winPct = Number(detail.window_return_pct || 0);
+    const volSpike = Number(lt.volume_spike_ratio || 1);
+    const momentum = clampScore(50 + dayPct * 5.5 + winPct * 0.45 + (volSpike - 1) * 8);
+
+    const rsi = Number(lt.rsi_14 || 50);
+    const rsiScore = rsi >= 45 && rsi <= 68 ? 72 : (rsi > 68 ? Math.max(35, 72 - (rsi - 68) * 1.4) : Math.max(20, rsi * 1.1));
+    const macdDiff = Number(lt.macd || 0) - Number(lt.macd_signal || 0);
+    const trendBoost = lt.trend_signal === "Bullish" ? 14 : -14;
+    const smaBoost = Number(lt.close || 0) >= Number(lt.sma_20 || 0) ? 7 : -7;
+    const technicals = clampScore(rsiScore + trendBoost + smaBoost + Math.max(-14, Math.min(14, macdDiff * 4)));
+
+    const avgSent = Number(detail.avg_sentiment || 0);
+    const bullPct = Number(detail.bullish_pct || 50);
+    const sentiment = clampScore(((avgSent + 1) / 2) * 65 + (bullPct / 100) * 35);
+
+    const revG = Number(lt.revenue_growth_yoy_pct || 0);
+    const margin = Number(lt.profit_margin_pct || 0);
+    const pe = Number(lt.pe_ratio || 22);
+    const peAdj = pe > 0 && pe <= 35 ? 10 : (pe > 60 ? -8 : 0);
+    const forecast = clampScore(48 + revG * 0.8 + margin * 0.55 + peAdj);
+
+    const score = clampScore(momentum * 0.28 + technicals * 0.30 + sentiment * 0.24 + forecast * 0.18);
+    let statusLabel = "Neutral";
+    let zoneClass = "mmi-zone-neutral";
+    let tipColor = "#F59E0B";
+    if (score >= 75) { statusLabel = "Strong Buy"; zoneClass = "mmi-zone-greed"; tipColor = "#20C997"; }
+    else if (score >= 58) { statusLabel = "Buy"; zoneClass = "mmi-zone-greed"; tipColor = "#20C997"; }
+    else if (score <= 24) { statusLabel = "Strong Sell"; zoneClass = "mmi-zone-fear"; tipColor = "#FF6470"; }
+    else if (score <= 42) { statusLabel = "Sell"; zoneClass = "mmi-zone-fear"; tipColor = "#FF6470"; }
+
+    const shortT = String(detail.ticker || "STOCK").replace(".NS", "");
+    const verdict = `${shortT} rates ${statusLabel} (${score}/100) — ${lt.trend_signal || "Neutral"} trend, RSI ${rsi.toFixed(0)}, AI sentiment ${avgSent >= 0 ? "+" : ""}${avgSent.toFixed(2)}.`;
+    return {
+      tickerLabel: `${shortT} · ${detail.is_stale ? "Cached" : "Live"}`,
+      score,
+      momentum,
+      technicals,
+      sentiment,
+      forecast,
+      statusLabel,
+      zoneClass,
+      tipColor,
+      verdict
+    };
+  }
+
+  const n = Math.max(1, list.length);
+  const bullRatio = list.filter((s) => s.trend_signal === "Bullish").length / n;
+  const avgDay = list.reduce((a, s) => a + Number(s.daily_return_pct || 0), 0) / n;
+  const avgRsi = list.reduce((a, s) => a + Number(s.rsi_14 || 50), 0) / n;
+  const avgSent = list.reduce((a, s) => a + Number(s.avg_sentiment || 0), 0) / n;
+  const avgRev = list.reduce((a, s) => a + Number(s.revenue_growth_yoy_pct || 0), 0) / n;
+
+  const momentum = clampScore(50 + avgDay * 8);
+  const technicals = clampScore(bullRatio * 68 + (avgRsi >= 45 && avgRsi <= 68 ? 22 : 10));
+  const sentiment = clampScore(((avgSent + 1) / 2) * 100);
+  const forecast = clampScore(50 + avgRev * 0.9);
+  const score = clampScore(momentum * 0.25 + technicals * 0.30 + sentiment * 0.25 + forecast * 0.20);
+
+  let statusLabel = "Neutral";
+  let zoneClass = "mmi-zone-neutral";
+  let tipColor = "#F59E0B";
+  if (score >= 75) { statusLabel = "Strong Buy"; zoneClass = "mmi-zone-greed"; tipColor = "#20C997"; }
+  else if (score >= 58) { statusLabel = "Buy"; zoneClass = "mmi-zone-greed"; tipColor = "#20C997"; }
+  else if (score <= 24) { statusLabel = "Strong Sell"; zoneClass = "mmi-zone-fear"; tipColor = "#FF6470"; }
+  else if (score <= 42) { statusLabel = "Sell"; zoneClass = "mmi-zone-fear"; tipColor = "#FF6470"; }
+
+  return {
+    tickerLabel: "Market Pulse",
+    score,
+    momentum,
+    technicals,
+    sentiment,
+    forecast,
+    statusLabel,
+    zoneClass,
+    tipColor,
+    verdict: `Broad Market Pulse is ${statusLabel} (${score}/100) across ${list.length} tracked assets.`
+  };
+}
+
+function setSpeedometerVisual(val, tipColor) {
+  const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+  const angle = -120 + (clamped / 100) * 240;
   const needle = document.getElementById("mmiNeedle");
-  if (needle) needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
-  document.getElementById("mmiText").innerHTML = `Market Mood is in <span class="${cls}">${zone}</span>`;
-  document.getElementById("mmiScoreBadge").textContent = `${mmi}/100`;
+  const shadow = document.getElementById("speedoNeedleShadow");
+  const arc = document.getElementById("speedoGlowArc");
+  const tip = document.getElementById("speedoNeedleTip");
+  const badge = document.getElementById("mmiScoreBadge");
+
+  if (needle) needle.setAttribute("transform", `rotate(${angle.toFixed(1)} 130 128)`);
+  if (shadow) shadow.setAttribute("transform", `translate(3, 4) rotate(${angle.toFixed(1)} 130 128)`);
+  if (arc) {
+    const totalLen = 385.37;
+    arc.style.strokeDashoffset = (totalLen * (1 - clamped / 100)).toFixed(2);
+  }
+  if (tip && tipColor) tip.setAttribute("fill", tipColor);
+  if (badge) badge.textContent = String(Math.round(clamped));
+}
+
+function animateSpeedometerSweep(targetScore, tipColor) {
+  if (window.__speedoRaf) {
+    cancelAnimationFrame(window.__speedoRaf);
+    window.__speedoRaf = null;
+  }
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion) {
+    setSpeedometerVisual(targetScore, tipColor);
+    return;
+  }
+
+  const t0 = performance.now();
+  const p1End = 440;
+  const p2End = 880;
+  const p3End = 1620;
+  const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+  const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+  const step = (now) => {
+    const elapsed = now - t0;
+    let val = targetScore;
+    if (elapsed < p1End) {
+      val = 100 * easeOutCubic(elapsed / p1End);
+    } else if (elapsed < p2End) {
+      val = 100 * (1 - easeInOutCubic((elapsed - p1End) / (p2End - p1End)));
+    } else if (elapsed < p3End) {
+      const p = (elapsed - p2End) / (p3End - p2End);
+      const settle = 1 - Math.pow(1 - p, 3) * Math.cos(p * Math.PI * 1.15);
+      val = Math.max(0, Math.min(100, targetScore * settle));
+    } else {
+      setSpeedometerVisual(targetScore, tipColor);
+      window.__speedoRaf = null;
+      return;
+    }
+    setSpeedometerVisual(val, tipColor);
+    window.__speedoRaf = requestAnimationFrame(step);
+  };
+  window.__speedoRaf = requestAnimationFrame(step);
+}
+
+function renderMarketMoodIndex(stocks, detail = null) {
+  if ((!stocks || !stocks.length) && !detail) return;
+  ensureSpeedometerTicks();
+  const m = computeSpeedometerMetrics(stocks, detail || state.stockDetail);
+
+  const pill = document.getElementById("speedoTickerPill");
+  const txt = document.getElementById("mmiText");
+  const mEl = document.getElementById("speedoSubMomentum");
+  const tEl = document.getElementById("speedoSubTechnicals");
+  const sEl = document.getElementById("speedoSubSentiment");
+  const fEl = document.getElementById("speedoSubForecast");
+  const vEl = document.getElementById("speedoAiVerdict");
+
+  if (pill) pill.textContent = m.tickerLabel;
+  if (txt) {
+    txt.textContent = m.statusLabel;
+    txt.className = `speedo-status-label ${m.zoneClass}`;
+  }
+  if (mEl) mEl.textContent = `${m.momentum}`;
+  if (tEl) tEl.textContent = `${m.technicals}`;
+  if (sEl) sEl.textContent = `${m.sentiment}`;
+  if (fEl) fEl.textContent = `${m.forecast}`;
+  if (vEl) vEl.textContent = m.verdict;
+
+  animateSpeedometerSweep(m.score, m.tipColor);
 }
 
 function setupFeatureCarousel(stocks) {
@@ -3995,7 +4196,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=63").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=64").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

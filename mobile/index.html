@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=63" />
+  <link rel="stylesheet" href="/styles.css?v=64" />
 </head>
 <body>
   <!-- Animated Mesh Gradient & Tactile Film Grain Backdrop -->
@@ -654,23 +654,97 @@
       </div><!-- /.landscape-main -->
 
       <div class="landscape-aside">
-        <!-- Animated Market Mood Index (MMI) Speedometer Bar -->
-        <div class="mmi-pill-bar" id="mmiGaugeBar">
-          <div class="mmi-left">
-            <svg class="mmi-gauge-svg" viewBox="0 0 48 28" aria-hidden="true">
-              <path d="M 5 24 A 19 19 0 0 1 13 9" fill="none" stroke="#EF4444" stroke-width="5" stroke-linecap="round" />
-              <path d="M 15 8 A 19 19 0 0 1 24 5" fill="none" stroke="#F59E0B" stroke-width="5" />
-              <path d="M 24 5 A 19 19 0 0 1 33 8" fill="none" stroke="#EAB308" stroke-width="5" />
-              <path d="M 35 9 A 19 19 0 0 1 43 24" fill="none" stroke="#10B981" stroke-width="5" stroke-linecap="round" />
-              <g id="mmiNeedle" class="mmi-needle">
-                <line x1="24" y1="24" x2="24" y2="9" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round" />
-                <circle cx="24" cy="24" r="3" fill="#0F172A" />
-              </g>
-            </svg>
-            <div class="mmi-text" id="mmiText">Market Mood is loading...</div>
+        <!-- 3D Liquid Crystal Car Speedometer Gauge -->
+        <article class="speedo-card" id="mmiGaugeBar" aria-label="Live Signal Speedometer">
+          <div class="speedo-head">
+            <div class="speedo-title-wrap">
+              <span class="speedo-kicker">LIVE SIGNAL GAUGE</span>
+              <span class="speedo-ticker-pill" id="speedoTickerPill">Market Pulse</span>
+            </div>
+            <span class="speedo-scale-tag">0 – 100</span>
           </div>
-          <span class="mmi-score-badge" id="mmiScoreBadge">--</span>
-        </div>
+
+          <div class="speedo-stage">
+            <div class="speedo-dial-3d">
+              <svg class="speedo-svg" viewBox="0 0 260 190" aria-hidden="true">
+                <defs>
+                  <linearGradient id="speedoSteelArc" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#3979ED" />
+                    <stop offset="55%" stop-color="#6B9CFF" />
+                    <stop offset="100%" stop-color="#20C997" />
+                  </linearGradient>
+                  <linearGradient id="speedoNeedleGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+                    <stop offset="0%" stop-color="#CBD5E1" />
+                    <stop offset="65%" stop-color="#FFFFFF" />
+                    <stop offset="100%" stop-color="#6B9CFF" />
+                  </linearGradient>
+                  <filter id="speedoGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="2.8" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+
+                <!-- Recessed Track -->
+                <path class="speedo-track-bg" d="M 50.3 174 A 92 92 0 1 1 209.7 174" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="14" stroke-linecap="round" />
+
+                <!-- Semantic Zone Arcs (240° sweep: -120° to +120°, r=92 around 130,128) -->
+                <path d="M 50.3 174 A 92 92 0 0 1 42.5 99.6" fill="none" stroke="rgba(255,100,112,0.72)" stroke-width="6" stroke-linecap="round" />
+                <path d="M 45.2 91.8 A 92 92 0 0 1 153.8 39.1" fill="none" stroke="rgba(245,158,11,0.75)" stroke-width="6" />
+                <path d="M 162.1 41.7 A 92 92 0 0 1 209.7 174" fill="none" stroke="rgba(32,201,151,0.78)" stroke-width="6" stroke-linecap="round" />
+
+                <!-- Active Glowing Steel Blue Arc Trail -->
+                <path id="speedoGlowArc" d="M 50.3 174 A 92 92 0 1 1 209.7 174" fill="none" stroke="url(#speedoSteelArc)" stroke-width="10" stroke-linecap="round" filter="url(#speedoGlow)" stroke-dasharray="385.37" stroke-dashoffset="385.37" />
+
+                <!-- Brushed Metallic Ticks (populated by JS) -->
+                <g id="speedoTicksGroup"></g>
+
+                <!-- Dynamic Cast Needle Shadow -->
+                <g id="speedoNeedleShadow" transform="translate(3, 4) rotate(-120 130 128)">
+                  <polygon points="126.5,128 133.5,128 130.8,44 129.2,44" fill="rgba(2, 6, 23, 0.45)" />
+                </g>
+
+                <!-- Crisp 3D Tapered Needle -->
+                <g id="mmiNeedle" transform="rotate(-120 130 128)">
+                  <polygon points="126.5,128 133.5,128 130.8,42 129.2,42" fill="url(#speedoNeedleGrad)" />
+                  <circle id="speedoNeedleTip" cx="130" cy="44" r="2.6" fill="#6B9CFF" filter="url(#speedoGlow)" />
+                </g>
+
+                <!-- Central Brushed-Metal Cap -->
+                <circle cx="130" cy="128" r="14" fill="rgba(15, 23, 42, 0.88)" stroke="rgba(255,255,255,0.34)" stroke-width="1.5" />
+                <circle cx="130" cy="128" r="6" fill="rgba(107, 156, 255, 0.9)" />
+              </svg>
+
+              <div class="speedo-hub-readout">
+                <div class="speedo-score-num" id="mmiScoreBadge">--</div>
+                <div class="speedo-status-label mmi-zone-neutral" id="mmiText">Analyzing</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="speedo-sub-pills">
+            <div class="speedo-pill">
+              <span class="speedo-pill-lbl">Momentum</span>
+              <span class="speedo-pill-val" id="speedoSubMomentum">--</span>
+            </div>
+            <div class="speedo-pill">
+              <span class="speedo-pill-lbl">Technicals</span>
+              <span class="speedo-pill-val" id="speedoSubTechnicals">--</span>
+            </div>
+            <div class="speedo-pill">
+              <span class="speedo-pill-lbl">Sentiment</span>
+              <span class="speedo-pill-val" id="speedoSubSentiment">--</span>
+            </div>
+            <div class="speedo-pill">
+              <span class="speedo-pill-lbl">Forecast</span>
+              <span class="speedo-pill-val" id="speedoSubForecast">--</span>
+            </div>
+          </div>
+
+          <div class="speedo-verdict" id="speedoAiVerdict">Calculating live momentum, technicals, sentiment &amp; forecast...</div>
+        </article>
 
         <!-- Animated Tickertape-Style Feature Carousel -->
         <article class="tt-carousel-card" id="ttCarouselCard">
@@ -1455,7 +1529,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=63" defer></script>
-  <script src="/app.js?v=63" defer></script>
+  <script src="/otp-service.js?v=64" defer></script>
+  <script src="/app.js?v=64" defer></script>
 </body>
 </html>
