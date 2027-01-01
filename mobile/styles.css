@@ -6077,3 +6077,18 @@ html, body, .app-shell, .main-content, .tab-panel {
   .stock-logo-lg { width: 38px; height: 38px; }
   .sc-top { gap: 8px; }
 }
+
+.hero-change.stale-muted {
+  color: var(--muted, #94A3B8);
+}
+
+.tp-stale-tag {
+  margin-top: 2px;
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: var(--muted, #94A3B8);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -26,7 +26,10 @@ import math
 import os
 import random
 import statistics
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -469,6 +472,287 @@ def fetch_live_ohlcv(ticker: str, days: int = 180) -> Optional[List[Dict[str, An
         return None
 
 
+LIVE_QUOTE_TTL_SEC = max(30, int(os.getenv("LIVE_QUOTE_TTL_SEC", "180") or "180"))
+_LIVE_QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_LIVE_QUOTE_LOCK = threading.RLock()
+_BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "application/json,text/plain,*/*",
+}
+
+
+def _currency_for_ticker(ticker: str) -> str:
+    t = str(ticker or "").strip().upper()
+    return "INR" if t.endswith((".NS", ".BO")) else "USD"
+
+
+def _build_quote_record(
+    ticker: str,
+    bars: List[Dict[str, Any]],
+    data_source: str,
+    latest_override: Optional[float] = None,
+    prev_override: Optional[float] = None,
+    as_of_iso: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    if not bars:
+        return None
+    clean_bars = [b for b in bars if b.get("close") is not None and float(b["close"]) > 0]
+    if not clean_bars:
+        return None
+    last_bar = clean_bars[-1]
+    latest_price = float(latest_override) if (latest_override and latest_override > 0) else float(last_bar["close"])
+    if len(clean_bars) >= 2:
+        prev_close = float(clean_bars[-2]["close"])
+    elif prev_override and prev_override > 0:
+        prev_close = float(prev_override)
+    else:
+        prev_close = float(last_bar.get("open") or latest_price)
+
+    day_change = round(latest_price - prev_close, 4) if prev_close > 0 else 0.0
+    day_change_pct = round(((latest_price - prev_close) / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
+    return {
+        "ticker": ticker.upper(),
+        "close": round(latest_price, 2),
+        "open": round(float(last_bar.get("open") or latest_price), 2),
+        "high": round(float(last_bar.get("high") or latest_price), 2),
+        "low": round(float(last_bar.get("low") or latest_price), 2),
+        "prev_close": round(prev_close, 2),
+        "day_change": round(day_change, 2),
+        "day_change_pct": day_change_pct,
+        "daily_return_pct": day_change_pct,
+        "volume": int(last_bar.get("volume") or 0),
+        "currency": _currency_for_ticker(ticker),
+        "date": str(last_bar["date"]),
+        "as_of": as_of_iso or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "data_source": data_source,
+        "is_stale": False,
+        "recent_bars": [
+            {
+                "date": str(b["date"]),
+                "open": round(float(b["open"]), 2),
+                "high": round(float(b["high"]), 2),
+                "low": round(float(b["low"]), 2),
+                "close": round(float(b["close"]), 2),
+                "volume": int(b.get("volume") or 0),
+            }
+            for b in clean_bars[-30:]
+        ],
+    }
+
+
+def _fetch_yahoo_v8_quote(ticker: str) -> Optional[Dict[str, Any]]:
+    """Secondary per-symbol fallback using Yahoo Finance v8 chart JSON API."""
+    t = str(ticker or "").strip().upper()
+    if not t:
+        return None
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?range=1mo&interval=1d"
+    req = urllib.request.Request(url, headers=_BROWSER_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = (payload.get("chart") or {}).get("result") or []
+        if not res:
+            return None
+        entry = res[0]
+        meta = entry.get("meta") or {}
+        timestamps = entry.get("timestamp") or []
+        quotes = ((entry.get("indicators") or {}).get("quote") or [{}])[0]
+        opens = quotes.get("open") or []
+        highs = quotes.get("high") or []
+        lows = quotes.get("low") or []
+        closes = quotes.get("close") or []
+        volumes = quotes.get("volume") or []
+
+        bars: List[Dict[str, Any]] = []
+        for idx, ts in enumerate(timestamps):
+            c = closes[idx] if idx < len(closes) else None
+            if c is None or (isinstance(c, float) and math.isnan(c)) or float(c) <= 0:
+                continue
+            c_val = float(c)
+            o_val = float(opens[idx]) if idx < len(opens) and opens[idx] is not None else c_val
+            h_val = float(highs[idx]) if idx < len(highs) and highs[idx] is not None else c_val
+            l_val = float(lows[idx]) if idx < len(lows) and lows[idx] is not None else c_val
+            v_val = int(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0
+            d_str = dt.datetime.fromtimestamp(int(ts), tz=dt.timezone.utc).date().isoformat()
+            bars.append({"date": d_str, "open": o_val, "high": h_val, "low": l_val, "close": c_val, "volume": v_val})
+
+        reg_price = meta.get("regularMarketPrice")
+        prev_meta = meta.get("previousClose") or meta.get("chartPreviousClose")
+        mkt_ts = meta.get("regularMarketTime")
+        as_of_iso = (
+            dt.datetime.fromtimestamp(int(mkt_ts), tz=dt.timezone.utc).isoformat(timespec="seconds")
+            if mkt_ts
+            else dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        )
+        return _build_quote_record(
+            t,
+            bars,
+            data_source="yahoo_v8",
+            latest_override=float(reg_price) if reg_price else None,
+            prev_override=float(prev_meta) if prev_meta else None,
+            as_of_iso=as_of_iso,
+        )
+    except Exception:
+        return None
+
+
+def _extract_yf_bars_from_df(sub: Any) -> List[Dict[str, Any]]:
+    bars: List[Dict[str, Any]] = []
+    if sub is None or getattr(sub, "empty", True):
+        return bars
+    clean = sub.dropna(subset=["Close"])
+    for ts, row in clean.iterrows():
+        c_val = float(row["Close"])
+        if math.isnan(c_val) or c_val <= 0:
+            continue
+        o_val = float(row["Open"]) if not math.isnan(float(row["Open"])) else c_val
+        h_val = float(row["High"]) if not math.isnan(float(row["High"])) else c_val
+        l_val = float(row["Low"]) if not math.isnan(float(row["Low"])) else c_val
+        v_raw = float(row["Volume"]) if "Volume" in row else 0.0
+        v_val = int(v_raw) if not math.isnan(v_raw) else 0
+        bars.append(
+            {
+                "date": ts.date().isoformat(),
+                "open": o_val,
+                "high": h_val,
+                "low": l_val,
+                "close": c_val,
+                "volume": v_val,
+            }
+        )
+    return bars
+
+
+def fetch_live_quotes_batch(tickers: List[str], force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
+    """
+    Unified batch-safe live quote fetcher with short TTL cache (LIVE_QUOTE_TTL_SEC).
+    Primary: yfinance batch download; Secondary per-symbol fallback: Yahoo Finance v8 JSON API.
+    """
+    clean_tickers = []
+    seen = set()
+    for raw in tickers or []:
+        t = str(raw or "").strip().upper()
+        if t and t not in seen:
+            seen.add(t)
+            clean_tickers.append(t)
+    if not clean_tickers:
+        return {}
+
+    now = time.time()
+    out: Dict[str, Dict[str, Any]] = {}
+    missing: List[str] = []
+
+    with _LIVE_QUOTE_LOCK:
+        for t in clean_tickers:
+            cached = _LIVE_QUOTE_CACHE.get(t)
+            if not force_refresh and cached and (now - cached[0]) < LIVE_QUOTE_TTL_SEC:
+                rec = dict(cached[1])
+                rec["data_source"] = "cached"
+                out[t] = rec
+            else:
+                missing.append(t)
+
+    if not missing:
+        return out
+
+    yf_mod = _get_yf()
+    newly_fetched: Dict[str, Dict[str, Any]] = {}
+
+    if yf_mod is not None:
+        chunk_size = 40
+        for idx in range(0, len(missing), chunk_size):
+            chunk = missing[idx : idx + chunk_size]
+            try:
+                df = yf_mod.download(
+                    tickers=chunk if len(chunk) > 1 else chunk[0],
+                    period="1mo",
+                    interval="1d",
+                    group_by="ticker",
+                    threads=True,
+                    progress=False,
+                    auto_adjust=False,
+                )
+                if df is None or df.empty:
+                    continue
+                multi = hasattr(df.columns, "levels")
+                for t in chunk:
+                    try:
+                        sub = df[t] if multi else df
+                        bars = _extract_yf_bars_from_df(sub)
+                        rec = _build_quote_record(t, bars, data_source="live")
+                        if rec is not None:
+                            newly_fetched[t] = rec
+                    except Exception:
+                        continue
+            except Exception:
+                continue
+
+    still_missing = [t for t in missing if t not in newly_fetched]
+    if still_missing:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futs = {pool.submit(_fetch_yahoo_v8_quote, t): t for t in still_missing}
+            for fut in concurrent.futures.as_completed(futs):
+                t = futs[fut]
+                try:
+                    rec = fut.result()
+                    if rec is not None:
+                        newly_fetched[t] = rec
+                except Exception:
+                    continue
+
+    if newly_fetched:
+        ts_now = time.time()
+        with _LIVE_QUOTE_LOCK:
+            for t, rec in newly_fetched.items():
+                _LIVE_QUOTE_CACHE[t] = (ts_now, rec)
+                out[t] = dict(rec)
+
+    return out
+
+
+def fetch_live_quote(ticker: str, force_refresh: bool = False) -> Optional[Dict[str, Any]]:
+    """Single-ticker live quote with yfinance fast_info/history + Yahoo v8 fallback."""
+    t = str(ticker or "").strip().upper()
+    if not t:
+        return None
+    batch = fetch_live_quotes_batch([t], force_refresh=force_refresh)
+    if t in batch:
+        return batch[t]
+
+    yf_mod = _get_yf()
+    if yf_mod is not None:
+        try:
+            tk = yf_mod.Ticker(t)
+            hist = tk.history(period="1mo", interval="1d", auto_adjust=False)
+            bars = _extract_yf_bars_from_df(hist)
+            latest_ov = None
+            prev_ov = None
+            try:
+                fi = tk.fast_info
+                lp = getattr(fi, "last_price", None)
+                pc = getattr(fi, "previous_close", None)
+                if lp and float(lp) > 0:
+                    latest_ov = float(lp)
+                if pc and float(pc) > 0:
+                    prev_ov = float(pc)
+            except Exception:
+                pass
+            rec = _build_quote_record(t, bars, data_source="live", latest_override=latest_ov, prev_override=prev_ov)
+            if rec is not None:
+                with _LIVE_QUOTE_LOCK:
+                    _LIVE_QUOTE_CACHE[t] = (time.time(), rec)
+                return dict(rec)
+        except Exception:
+            pass
+
+    rec = _fetch_yahoo_v8_quote(t)
+    if rec is not None:
+        with _LIVE_QUOTE_LOCK:
+            _LIVE_QUOTE_CACHE[t] = (time.time(), rec)
+        return dict(rec)
+    return None
+
+
 def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed: int) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
     price = company["base_price"] * rng.uniform(0.85, 0.96)
@@ -885,38 +1169,13 @@ def fast_incremental_refresh(
     rolled = ensure_today_dataset(market=market, use_finbert=use_finbert)
     universe = select_universe(market)
     by_ticker = {c["ticker"]: c for c in universe}
-    bellwethers = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "GC=F", "SI=F", "HG=F", "AAPL", "NVDA"]
-    targets: List[str] = []
+    targets = [c["ticker"] for c in universe]
     if focus_ticker and focus_ticker.upper() in by_ticker:
-        targets.append(focus_ticker.upper())
-    for b in bellwethers:
-        if b in by_ticker and b not in targets:
-            targets.append(b)
+        ft = focus_ticker.upper()
+        targets = [ft] + [t for t in targets if t != ft]
 
-    live_updated = 0
-    yf_mod = _get_yf()
-    if yf_mod is not None and targets:
-        try:
-            df = yf_mod.download(
-                tickers=targets,
-                period="5d",
-                interval="1d",
-                group_by="ticker",
-                threads=True,
-                progress=False,
-                auto_adjust=False,
-            )
-            if df is not None and not df.empty:
-                multi = hasattr(df.columns, "levels")
-                for t in targets:
-                    try:
-                        sub = df[t] if multi else df
-                        if not sub.dropna(subset=["Close"]).empty:
-                            live_updated += 1
-                    except Exception:
-                        continue
-        except Exception:
-            pass
+    live_quotes = fetch_live_quotes_batch(targets, force_refresh=True)
+    live_updated = len(live_quotes)
 
     rss_items: List[Dict[str, str]] = []
     if include_rss:

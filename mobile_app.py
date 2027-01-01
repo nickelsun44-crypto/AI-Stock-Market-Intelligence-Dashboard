@@ -40,6 +40,8 @@ from stock_ai_pipeline import (
     SENTIMENT_CSV_PATH,
     ensure_today_dataset,
     fast_incremental_refresh,
+    fetch_live_quote,
+    fetch_live_quotes_batch,
     latest_trading_date,
     run_pipeline,
 )
@@ -172,143 +174,290 @@ class DataStore:
         with self._lock:
             self.daily_llm_brief = brief
 
-    def latest_by_ticker(self) -> Dict[str, Dict[str, Any]]:
-        with self._lock:
-            return {t: bars[-1] for t, bars in self.market_by_ticker.items() if bars}
+    @staticmethod
+    def _merge_live_bars(bars: List[Dict[str, Any]], quote: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not quote:
+            return [dict(b) for b in bars]
+        merged: Dict[str, Dict[str, Any]] = {b["date"]: dict(b) for b in bars}
+        template = dict(bars[-1]) if bars else {}
+        for rb in quote.get("recent_bars") or []:
+            d = rb["date"]
+            base = dict(merged.get(d, template))
+            base.update(
+                {
+                    "date": d,
+                    "open": rb["open"],
+                    "high": rb["high"],
+                    "low": rb["low"],
+                    "close": rb["close"],
+                    "volume": rb["volume"],
+                }
+            )
+            merged[d] = base
+        ordered = [merged[k] for k in sorted(merged.keys())]
+        if ordered:
+            ordered[-1]["close"] = quote["close"]
+            ordered[-1]["open"] = quote["open"]
+            ordered[-1]["high"] = quote["high"]
+            ordered[-1]["low"] = quote["low"]
+            ordered[-1]["volume"] = quote["volume"]
+            ordered[-1]["daily_return_pct"] = quote["day_change_pct"]
+            ordered[-1]["day_change"] = quote["day_change"]
+            ordered[-1]["day_change_pct"] = quote["day_change_pct"]
+            ordered[-1]["currency"] = quote["currency"]
+        return ordered
 
-    def get_overview(self, sector: str = "All", market_group: str = "All") -> Dict[str, Any]:
+    def latest_by_ticker(self, force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            snapshot = {t: dict(bars[-1]) for t, bars in self.market_by_ticker.items() if bars}
+        live_map = fetch_live_quotes_batch(list(snapshot.keys()), force_refresh=force_refresh)
+        out: Dict[str, Dict[str, Any]] = {}
+        for t, latest in snapshot.items():
+            q = live_map.get(t)
+            if q:
+                latest["close"] = q["close"]
+                latest["daily_return_pct"] = q["day_change_pct"]
+                latest["day_change"] = q["day_change"]
+                latest["day_change_pct"] = q["day_change_pct"]
+                latest["currency"] = q["currency"]
+                latest["date"] = q["date"]
+                latest["data_source"] = q["data_source"]
+                latest["as_of"] = q["as_of"]
+                latest["is_stale"] = False
+            else:
+                latest["data_source"] = "stale_csv"
+                latest["as_of"] = latest["date"]
+                latest["is_stale"] = True
+            out[t] = latest
+        return out
+
+    def get_overview(self, sector: str = "All", market_group: str = "All", force_refresh: bool = False) -> Dict[str, Any]:
         with self._lock:
             sent_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
             for s in self.sentiment_rows:
                 sent_by_ticker.setdefault(s["ticker"], []).append(s)
 
-            tickers_summary: List[Dict[str, Any]] = []
+            filtered: List[Tuple[str, List[Dict[str, Any]]]] = []
             for ticker, bars in sorted(self.market_by_ticker.items()):
                 latest = bars[-1]
                 if market_group != "All" and latest.get("market_group") != market_group:
                     continue
                 if sector != "All" and latest["sector"] != sector:
                     continue
-                first = bars[0]
-                period_ret = ((latest["close"] - first["close"]) / first["close"]) * 100.0 if first["close"] else 0.0
-                t_sent = sent_by_ticker.get(ticker, [])
-                avg_sent = sum(x["sentiment_score"] for x in t_sent) / len(t_sent) if t_sent else 0.0
-                bullish_pct = (
-                    (sum(1 for x in t_sent if x["sentiment_label"] == "Bullish") / len(t_sent)) * 100.0
-                    if t_sent
-                    else 0.0
-                )
-                sparkline = [b["close"] for b in bars[-24:]]
-                tickers_summary.append(
-                    {
-                        "ticker": ticker,
-                        "company_name": latest["company_name"],
-                        "sector": latest["sector"],
-                        "industry": latest["industry"],
-                        "market_group": latest.get("market_group", "India Top 50"),
-                        "currency": latest.get("currency", "INR"),
-                        "date": latest["date"],
-                        "close": latest["close"],
-                        "daily_return_pct": latest["daily_return_pct"],
-                        "period_return_pct": round(period_ret, 2),
-                        "volume": latest["volume"],
-                        "volume_ma_20": latest["volume_ma_20"],
-                        "volume_spike_ratio": latest["volume_spike_ratio"],
-                        "sma_20": latest["sma_20"],
-                        "sma_50": latest["sma_50"],
-                        "rsi_14": latest["rsi_14"],
-                        "macd": latest.get("macd", 0.0),
-                        "macd_signal": latest.get("macd_signal", 0.0),
-                        "bb_upper": latest.get("bb_upper", 0.0),
-                        "bb_lower": latest.get("bb_lower", 0.0),
-                        "support_20d": latest.get("support_20d", 0.0),
-                        "resistance_20d": latest.get("resistance_20d", 0.0),
-                        "crossover_signal": latest.get("crossover_signal", "None"),
-                        "volatility_20d_pct": latest["volatility_20d_pct"],
-                        "trend_signal": latest["trend_signal"],
-                        "market_cap_b": latest["market_cap_b"],
-                        "pe_ratio": latest["pe_ratio"],
-                        "revenue_growth_yoy_pct": latest["revenue_growth_yoy_pct"],
-                        "profit_margin_pct": latest["profit_margin_pct"],
-                        "avg_sentiment": round(avg_sent, 2),
-                        "bullish_pct": round(bullish_pct, 1),
-                        "news_count": len(t_sent),
-                        "sparkline": sparkline,
-                    }
-                )
+                filtered.append((ticker, bars))
+            sectors_copy = list(self.sectors)
+            groups_copy = list(self.market_groups)
+            last_loaded = self.last_loaded
+            last_loaded_epoch_ms = self.last_loaded_epoch_ms
+            latest_market_date = self.latest_market_date
+            daily_llm_brief = self.daily_llm_brief
 
-            tickers_summary.sort(key=lambda x: x["market_cap_b"], reverse=True)
-            return {
-                "sectors": self.sectors,
-                "market_groups": self.market_groups,
-                "last_loaded": self.last_loaded,
-                "last_loaded_epoch_ms": self.last_loaded_epoch_ms,
-                "latest_market_date": self.latest_market_date,
-                "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                "server_epoch_ms": int(time.time() * 1000),
-                "daily_llm_brief": self.daily_llm_brief,
-                "count": len(tickers_summary),
-                "stocks": tickers_summary,
-            }
+        live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=force_refresh)
 
-    def get_stock_detail(self, ticker: str, days: int = 90) -> Dict[str, Any] | None:
-        with self._lock:
-            bars = self.market_by_ticker.get(ticker.upper())
-            if not bars:
-                return None
-            sliced = bars[-max(5, min(days, len(bars))):]
+        tickers_summary: List[Dict[str, Any]] = []
+        live_count = 0
+        stale_count = 0
+        latest_as_of = ""
+        sources_seen = set()
+
+        for ticker, bars in filtered:
             latest = bars[-1]
-            window_start = sliced[0]
-            window_ret = (
-                ((latest["close"] - window_start["close"]) / window_start["close"]) * 100.0
-                if window_start["close"]
-                else 0.0
-            )
-            t_sent = [s for s in self.sentiment_rows if s["ticker"] == ticker.upper()]
+            prev_bar = bars[-2] if len(bars) >= 2 else latest
+            q = live_map.get(ticker)
+            if q:
+                live_count += 1
+                sources_seen.add(q["data_source"])
+                if q["as_of"] > latest_as_of:
+                    latest_as_of = q["as_of"]
+                close_px = q["close"]
+                day_chg = q["day_change"]
+                day_chg_pct = q["day_change_pct"]
+                currency = q["currency"]
+                bar_date = q["date"]
+                volume_val = q["volume"]
+                data_source = q["data_source"]
+                as_of_val = q["as_of"]
+                is_stale = False
+                merged_bars = self._merge_live_bars(bars[-30:], q)
+                sparkline = [b["close"] for b in merged_bars[-24:]]
+            else:
+                stale_count += 1
+                sources_seen.add("stale_csv")
+                close_px = latest["close"]
+                day_chg = round(latest["close"] - prev_bar["close"], 2)
+                day_chg_pct = latest["daily_return_pct"]
+                currency = latest.get("currency", "INR" if ticker.endswith((".NS", ".BO")) else "USD")
+                bar_date = latest["date"]
+                volume_val = latest["volume"]
+                data_source = "stale_csv"
+                as_of_val = latest["date"]
+                is_stale = True
+                sparkline = [b["close"] for b in bars[-24:]]
+
+            first = bars[0]
+            period_ret = ((close_px - first["close"]) / first["close"]) * 100.0 if first["close"] else 0.0
+            t_sent = sent_by_ticker.get(ticker, [])
             avg_sent = sum(x["sentiment_score"] for x in t_sent) / len(t_sent) if t_sent else 0.0
             bullish_pct = (
                 (sum(1 for x in t_sent if x["sentiment_label"] == "Bullish") / len(t_sent)) * 100.0
                 if t_sent
                 else 0.0
             )
+            tickers_summary.append(
+                {
+                    "ticker": ticker,
+                    "company_name": latest["company_name"],
+                    "sector": latest["sector"],
+                    "industry": latest["industry"],
+                    "market_group": latest.get("market_group", "India Top 50"),
+                    "currency": currency,
+                    "date": bar_date,
+                    "close": close_px,
+                    "day_change": day_chg,
+                    "day_change_pct": day_chg_pct,
+                    "daily_return_pct": day_chg_pct,
+                    "period_return_pct": round(period_ret, 2),
+                    "volume": volume_val,
+                    "volume_ma_20": latest["volume_ma_20"],
+                    "volume_spike_ratio": latest["volume_spike_ratio"],
+                    "sma_20": latest["sma_20"],
+                    "sma_50": latest["sma_50"],
+                    "rsi_14": latest["rsi_14"],
+                    "macd": latest.get("macd", 0.0),
+                    "macd_signal": latest.get("macd_signal", 0.0),
+                    "bb_upper": latest.get("bb_upper", 0.0),
+                    "bb_lower": latest.get("bb_lower", 0.0),
+                    "support_20d": latest.get("support_20d", 0.0),
+                    "resistance_20d": latest.get("resistance_20d", 0.0),
+                    "crossover_signal": latest.get("crossover_signal", "None"),
+                    "volatility_20d_pct": latest["volatility_20d_pct"],
+                    "trend_signal": latest["trend_signal"],
+                    "market_cap_b": latest["market_cap_b"],
+                    "pe_ratio": latest["pe_ratio"],
+                    "revenue_growth_yoy_pct": latest["revenue_growth_yoy_pct"],
+                    "profit_margin_pct": latest["profit_margin_pct"],
+                    "avg_sentiment": round(avg_sent, 2),
+                    "bullish_pct": round(bullish_pct, 1),
+                    "news_count": len(t_sent),
+                    "sparkline": sparkline,
+                    "data_source": data_source,
+                    "as_of": as_of_val,
+                    "is_stale": is_stale,
+                }
+            )
 
-            return {
-                "ticker": ticker.upper(),
-                "company_name": latest["company_name"],
-                "sector": latest["sector"],
-                "industry": latest["industry"],
-                "market_group": latest.get("market_group", "India Top 50"),
-                "currency": latest.get("currency", "INR"),
-                "latest": latest,
-                "window_return_pct": round(window_ret, 2),
-                "avg_sentiment": round(avg_sent, 2),
-                "bullish_pct": round(bullish_pct, 1),
-                "executive_summary": t_sent[0]["executive_summary"] if t_sent else "",
-                "latest_ai_insight": t_sent[0]["ai_insight"] if t_sent else "",
-                "analysis_engine": t_sent[0]["analysis_engine"] if t_sent else "local-nlp-lexicon",
-                "series": [
-                    {
-                        "date": b["date"],
-                        "open": b["open"],
-                        "high": b["high"],
-                        "low": b["low"],
-                        "close": b["close"],
-                        "volume": b["volume"],
-                        "sma_20": b["sma_20"],
-                        "sma_50": b["sma_50"],
-                        "rsi_14": b["rsi_14"],
-                        "macd": b.get("macd", 0.0),
-                        "macd_signal": b.get("macd_signal", 0.0),
-                        "macd_hist": b.get("macd_hist", 0.0),
-                        "bb_upper": b.get("bb_upper", b["close"]),
-                        "bb_lower": b.get("bb_lower", b["close"]),
-                        "daily_return_pct": b["daily_return_pct"],
-                        "volume_spike_ratio": b["volume_spike_ratio"],
-                    }
-                    for b in sliced
-                ],
-                "news": t_sent,
-            }
+        tickers_summary.sort(key=lambda x: x["market_cap_b"], reverse=True)
+        overall_source = (
+            "live" if "live" in sources_seen
+            else ("yahoo_v8" if "yahoo_v8" in sources_seen
+                  else ("cached" if "cached" in sources_seen else "stale_csv"))
+        )
+        return {
+            "sectors": sectors_copy,
+            "market_groups": groups_copy,
+            "last_loaded": last_loaded,
+            "last_loaded_epoch_ms": last_loaded_epoch_ms,
+            "latest_market_date": max([latest_market_date] + [x["date"] for x in tickers_summary]),
+            "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "server_epoch_ms": int(time.time() * 1000),
+            "daily_llm_brief": daily_llm_brief,
+            "data_source": overall_source,
+            "as_of": latest_as_of or latest_market_date,
+            "is_stale": live_count == 0,
+            "live_count": live_count,
+            "stale_count": stale_count,
+            "count": len(tickers_summary),
+            "stocks": tickers_summary,
+        }
+
+    def get_stock_detail(self, ticker: str, days: int = 90, force_refresh: bool = False) -> Dict[str, Any] | None:
+        clean_t = ticker.upper()
+        with self._lock:
+            bars = self.market_by_ticker.get(clean_t)
+            if not bars:
+                return None
+            bars_copy = [dict(b) for b in bars]
+            t_sent = [s for s in self.sentiment_rows if s["ticker"] == clean_t]
+
+        q = fetch_live_quote(clean_t, force_refresh=force_refresh)
+        if q:
+            bars_copy = self._merge_live_bars(bars_copy, q)
+            data_source = q["data_source"]
+            as_of_val = q["as_of"]
+            is_stale = False
+        else:
+            data_source = "stale_csv"
+            as_of_val = bars_copy[-1]["date"]
+            is_stale = True
+
+        sliced = bars_copy[-max(5, min(days, len(bars_copy))):]
+        latest = dict(bars_copy[-1])
+        latest["data_source"] = data_source
+        latest["as_of"] = as_of_val
+        latest["is_stale"] = is_stale
+        if q:
+            latest["day_change"] = q["day_change"]
+            latest["day_change_pct"] = q["day_change_pct"]
+        else:
+            prev_b = bars_copy[-2] if len(bars_copy) >= 2 else latest
+            latest["day_change"] = round(latest["close"] - prev_b["close"], 2)
+            latest["day_change_pct"] = latest["daily_return_pct"]
+
+        window_start = sliced[0]
+        window_ret = (
+            ((latest["close"] - window_start["close"]) / window_start["close"]) * 100.0
+            if window_start["close"]
+            else 0.0
+        )
+        avg_sent = sum(x["sentiment_score"] for x in t_sent) / len(t_sent) if t_sent else 0.0
+        bullish_pct = (
+            (sum(1 for x in t_sent if x["sentiment_label"] == "Bullish") / len(t_sent)) * 100.0
+            if t_sent
+            else 0.0
+        )
+
+        return {
+            "ticker": clean_t,
+            "company_name": latest["company_name"],
+            "sector": latest["sector"],
+            "industry": latest["industry"],
+            "market_group": latest.get("market_group", "India Top 50"),
+            "currency": latest.get("currency", "INR" if clean_t.endswith((".NS", ".BO")) else "USD"),
+            "data_source": data_source,
+            "as_of": as_of_val,
+            "is_stale": is_stale,
+            "day_change": latest["day_change"],
+            "day_change_pct": latest["day_change_pct"],
+            "latest": latest,
+            "window_return_pct": round(window_ret, 2),
+            "avg_sentiment": round(avg_sent, 2),
+            "bullish_pct": round(bullish_pct, 1),
+            "executive_summary": t_sent[0]["executive_summary"] if t_sent else "",
+            "latest_ai_insight": t_sent[0]["ai_insight"] if t_sent else "",
+            "analysis_engine": t_sent[0]["analysis_engine"] if t_sent else "local-nlp-lexicon",
+            "series": [
+                {
+                    "date": b["date"],
+                    "open": b["open"],
+                    "high": b["high"],
+                    "low": b["low"],
+                    "close": b["close"],
+                    "volume": b["volume"],
+                    "sma_20": b["sma_20"],
+                    "sma_50": b["sma_50"],
+                    "rsi_14": b["rsi_14"],
+                    "macd": b.get("macd", 0.0),
+                    "macd_signal": b.get("macd_signal", 0.0),
+                    "macd_hist": b.get("macd_hist", 0.0),
+                    "bb_upper": b.get("bb_upper", b["close"]),
+                    "bb_lower": b.get("bb_lower", b["close"]),
+                    "daily_return_pct": b["daily_return_pct"],
+                    "volume_spike_ratio": b["volume_spike_ratio"],
+                }
+                for b in sliced
+            ],
+            "news": t_sent,
+        }
 
     def get_sentiment(self, ticker: str = "ALL", label: str = "ALL", query: str = "") -> Dict[str, Any]:
         with self._lock:
@@ -490,6 +639,10 @@ def _daily_auto_sync_loop() -> None:
                 use_finbert=_allow_finbert(),
             )
             DATA_STORE.reload(sync_today=False)
+    except Exception:
+        pass
+    try:
+        fetch_live_quotes_batch(list(DATA_STORE.market_by_ticker.keys()), force_refresh=False)
     except Exception:
         pass
     AI_ASSISTANT.warmup()
@@ -923,7 +1076,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         if path == "/api/overview":
             sector = qs.get("sector", ["All"])[0]
             group = qs.get("group", ["All"])[0]
-            self._send_json(DATA_STORE.get_overview(sector=sector, market_group=group))
+            force_refresh = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            self._send_json(DATA_STORE.get_overview(sector=sector, market_group=group, force_refresh=force_refresh))
             return
 
         if path.startswith("/api/stocks/"):
@@ -932,7 +1086,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 days = int(qs.get("days", ["65"])[0])
             except ValueError:
                 days = 65
-            detail = DATA_STORE.get_stock_detail(ticker=ticker, days=days)
+            force_refresh = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            detail = DATA_STORE.get_stock_detail(ticker=ticker, days=days, force_refresh=force_refresh)
             if detail is None:
                 self._send_json({"error": f"Ticker '{ticker}' not found"}, status=HTTPStatus.NOT_FOUND)
                 return
@@ -1411,7 +1566,17 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             else:
                 DATA_STORE.touch_synced()
             threading.Thread(target=refresh_daily_hf_brief, kwargs={"force": True}, daemon=True).start()
-            self._send_json({"refreshed": True, "mode": "fast-live", **fast_info, **DATA_STORE.health()})
+            self._send_json(
+                {
+                    "refreshed": True,
+                    "mode": "fast-live",
+                    "data_source": "live" if fast_info.get("live_updated", 0) > 0 else "stale_csv",
+                    "is_stale": fast_info.get("live_updated", 0) == 0,
+                    "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                    **fast_info,
+                    **DATA_STORE.health(),
+                }
+            )
             return
 
         if parsed.path == "/api/assistant/config":

@@ -801,7 +801,7 @@ async function checkAuthAndBoot() {
       });
       document.getElementById("authOverlay").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
-      await bootstrap();
+      await bootstrap(true);
       return;
     }
     state.user = null;
@@ -818,7 +818,7 @@ async function checkAuthAndBoot() {
       syncUserProfileUI();
       document.getElementById("authOverlay").classList.add("hidden");
       document.getElementById("appShell").classList.remove("hidden");
-      await bootstrap();
+      await bootstrap(true);
       return;
     }
   } finally {
@@ -2074,6 +2074,12 @@ function renderStockLogoHtml(symbol, companyName = "", sizeClass = "stock-logo-s
   return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(url)}" data-logo-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
 }
 
+function formatAsOfDate(asOf, fallbackDate) {
+  const raw = String(asOf || fallbackDate || "").trim();
+  if (!raw) return "Unknown";
+  return raw.slice(0, 10);
+}
+
 function renderTickerStrip() {
   const strip = document.getElementById("tickerStrip");
   if (!state.overview) return;
@@ -2098,10 +2104,14 @@ function renderTickerStrip() {
     const sym = curSym(stock.currency);
     const shortTick = stock.ticker.replace(".NS", "");
     const star = state.watchlistSet.has(stock.ticker) ? "★ " : "";
+    const staleTag = stock.is_stale
+      ? `<div class="tp-stale-tag">As of ${escapeHtml(formatAsOfDate(stock.as_of, stock.date))} · Offline/Stale</div>`
+      : "";
     btn.innerHTML = `
       <div class="tp-head-row">${renderStockLogoHtml(stock.ticker, stock.company_name, "stock-logo-xs")}<div class="tp-sym">${star}${shortTick}</div></div>
       <div class="tp-price">${sym}${stock.close.toFixed(2)}</div>
       <div class="tp-chg ${cls}">${fmtSigned(stock.daily_return_pct)}</div>
+      ${staleTag}
     `;
     btn.addEventListener("click", () => {
       state.activeTicker = stock.ticker;
@@ -2134,21 +2144,23 @@ function formatUserFriendlyEngine(raw) {
   return txt;
 }
 
-async function loadStockDetail(ticker) {
+async function loadStockDetail(ticker, forceRefresh = false) {
   const priceEl = document.getElementById("heroPrice");
   const kpiGridEl = document.querySelector(".kpi-grid");
   let data = null;
   if (state.offlineMode && state.stockCache[ticker]) {
     data = state.stockCache[ticker];
   } else {
-    const url = `/api/stocks/${encodeURIComponent(ticker)}?days=180`;
-    const isWarm = __apiMemCache.has(url);
+    const url = forceRefresh
+      ? `/api/stocks/${encodeURIComponent(ticker)}?days=180&refresh=1&_ts=${Date.now()}`
+      : `/api/stocks/${encodeURIComponent(ticker)}?days=180`;
+    const isWarm = !forceRefresh && __apiMemCache.has(url);
     if (!isWarm) {
       if (priceEl) priceEl.classList.add("skeleton-shimmer");
       if (kpiGridEl) kpiGridEl.classList.add("skeleton-shimmer");
     }
     try {
-      data = await apiGetCached(url, API_CACHE_TTL_MS);
+      data = forceRefresh ? await apiGet(url) : await apiGetCached(url, API_CACHE_TTL_MS);
       state.stockCache[ticker] = data;
       try {
         localStorage.setItem(`aistock_detail_${ticker}`, JSON.stringify(data));
@@ -2187,8 +2199,15 @@ async function loadStockDetail(ticker) {
 
   const chgEl = document.getElementById("heroChange");
   const isUp = latest.daily_return_pct >= 0;
-  chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
-  chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
+  const isStale = Boolean(data.is_stale || latest.is_stale || data.data_source === "stale_csv");
+  if (isStale) {
+    const asOfLabel = formatAsOfDate(data.as_of || latest.as_of, latest.date);
+    chgEl.className = "hero-change stale-muted";
+    chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} · As of ${asOfLabel} · Offline/Stale · ${fmtSigned(winRet)} (${visBars.length}D)`;
+  } else {
+    chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
+    chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
+  }
 
   const sup = Number(latest.support_20d || latest.low).toFixed(0);
   const res = Number(latest.resistance_20d || latest.high).toFixed(0);
@@ -3468,7 +3487,7 @@ function renderDailyHfUpdate(ov) {
   }
 }
 
-async function bootstrap() {
+async function bootstrap(forceRefresh = false) {
   try {
     if (state.offlineMode) {
       const cachedOv = localStorage.getItem("aistock_overview");
@@ -3476,9 +3495,12 @@ async function bootstrap() {
         state.overview = JSON.parse(cachedOv);
       }
     }
-    if (!state.overview || !state.offlineMode) {
+    if (!state.overview || !state.offlineMode || forceRefresh) {
+      const ovUrl = forceRefresh
+        ? `/api/overview?refresh=1&_ts=${Date.now()}`
+        : `/api/overview?_ts=${Date.now()}`;
       const [ov, wl] = await Promise.all([
-        apiGet(`/api/overview?_ts=${Date.now()}`),
+        apiGet(ovUrl),
         apiGet(`/api/watchlist?_ts=${Date.now()}`).catch(() => ({ items: [] }))
       ]);
       state.overview = ov;
@@ -3500,7 +3522,7 @@ async function bootstrap() {
     renderTickerStrip();
     renderLiveMarquee(state.overview.stocks);
     updateBackButtonState();
-    await loadStockDetail(state.activeTicker);
+    await loadStockDetail(state.activeTicker, forceRefresh);
 
     const scheduleIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 60));
     scheduleIdle(() => {
@@ -3885,7 +3907,7 @@ function bindEvents() {
           include_rss: !state.offlineMode
         })
       });
-      await bootstrap();
+      await bootstrap(true);
       showToast(state.offlineMode ? "Reloaded from Offline Cache" : "Fast sync complete!");
     } catch {
       showToast("Refresh failed");
@@ -3933,7 +3955,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=61").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=62").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
