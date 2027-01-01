@@ -321,6 +321,33 @@ class UserPortfolioStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS price_alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER,
+                    ticker TEXT NOT NULL,
+                    condition TEXT NOT NULL DEFAULT 'above',
+                    target_price REAL NOT NULL,
+                    active INTEGER DEFAULT 1,
+                    triggered INTEGER DEFAULT 0,
+                    triggered_price REAL,
+                    triggered_at TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS push_subscriptions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER,
+                    endpoint TEXT UNIQUE NOT NULL,
+                    subscription_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
 
             # Backfill usernames only for any legacy accounts missing a handle
             missing_u = conn.execute("SELECT id, login_id, full_name FROM users WHERE username IS NULL OR username = ''").fetchall()
@@ -1379,6 +1406,151 @@ class UserPortfolioStore:
             cur = conn.execute("DELETE FROM portfolio WHERE id = ?", (int(holding_id),))
             conn.commit()
             return cur.rowcount > 0
+
+    def create_price_alert(
+        self,
+        ticker: str,
+        condition: str,
+        target_price: float,
+        user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        clean_t = str(ticker or "").strip().upper()
+        if not clean_t:
+            return {"error": "Ticker is required."}
+        clean_cond = "below" if str(condition or "").strip().lower() == "below" else "above"
+        try:
+            price_val = float(target_price)
+        except (TypeError, ValueError):
+            return {"error": "Target price must be a valid number."}
+        if price_val <= 0:
+            return {"error": "Target price must be greater than 0."}
+        now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO price_alerts (user_id, ticker, condition, target_price, active, triggered, created_at)
+                VALUES (?, ?, ?, ?, 1, 0, ?)
+                """,
+                (user_id, clean_t, clean_cond, price_val, now),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM price_alerts WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return self._serialize_alert(row)
+
+    @staticmethod
+    def _serialize_alert(row: sqlite3.Row, latest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        t = row["ticker"]
+        cur = "INR" if t.endswith((".NS", ".BO")) else "USD"
+        return {
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "ticker": t,
+            "condition": (row["condition"] or "above").upper(),
+            "target_price": round(float(row["target_price"]), 2),
+            "active": bool(row["active"]),
+            "triggered": bool(row["triggered"]),
+            "triggered_price": round(float(row["triggered_price"]), 2) if row["triggered_price"] is not None else None,
+            "triggered_at": row["triggered_at"] or "",
+            "created_at": row["created_at"],
+            "current_price": round(float(latest["close"]), 2) if latest else None,
+            "currency": (latest.get("currency") if latest else None) or cur,
+            "company_name": (latest.get("company_name") if latest else None) or t,
+        }
+
+    def evaluate_price_alerts(self, latest_by_ticker: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not latest_by_ticker:
+            return []
+        now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        newly_triggered: List[Dict[str, Any]] = []
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM price_alerts WHERE active = 1 AND triggered = 0"
+            ).fetchall()
+            for r in rows:
+                latest = latest_by_ticker.get(r["ticker"])
+                if not latest or latest.get("close") is None:
+                    continue
+                close = float(latest["close"])
+                target = float(r["target_price"])
+                cond = (r["condition"] or "above").lower()
+                hit = (close >= target) if cond == "above" else (close <= target)
+                if hit:
+                    conn.execute(
+                        "UPDATE price_alerts SET triggered = 1, triggered_price = ?, triggered_at = ? WHERE id = ?",
+                        (close, now, r["id"]),
+                    )
+                    updated = conn.execute("SELECT * FROM price_alerts WHERE id = ?", (r["id"],)).fetchone()
+                    newly_triggered.append(self._serialize_alert(updated, latest))
+            if newly_triggered:
+                conn.commit()
+        return newly_triggered
+
+    def list_price_alerts(
+        self,
+        latest_by_ticker: Optional[Dict[str, Dict[str, Any]]] = None,
+        user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        latest_map = latest_by_ticker or {}
+        with self._lock, self._connect() as conn:
+            if user_id is not None:
+                rows = conn.execute(
+                    "SELECT * FROM price_alerts WHERE user_id = ? OR user_id IS NULL ORDER BY triggered DESC, id DESC",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM price_alerts ORDER BY triggered DESC, id DESC"
+                ).fetchall()
+        alerts = [self._serialize_alert(r, latest_map.get(r["ticker"])) for r in rows]
+        trig = [a for a in alerts if a["triggered"]]
+        return {
+            "alerts": alerts,
+            "triggered_alerts": trig,
+            "triggered_count": len(trig),
+        }
+
+    def delete_price_alert(self, alert_id: int) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM price_alerts WHERE id = ?", (int(alert_id),))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def save_push_subscription(self, subscription: Dict[str, Any], user_id: Optional[int] = None) -> Dict[str, Any]:
+        if not isinstance(subscription, dict) or not subscription.get("endpoint"):
+            return {"error": "Invalid push subscription payload."}
+        endpoint = str(subscription["endpoint"]).strip()
+        sub_json = json.dumps(subscription)
+        now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO push_subscriptions (user_id, endpoint, subscription_json, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(endpoint) DO UPDATE SET
+                    user_id = COALESCE(excluded.user_id, push_subscriptions.user_id),
+                    subscription_json = excluded.subscription_json
+                """,
+                (user_id, endpoint, sub_json, now),
+            )
+            conn.commit()
+        return {"saved": True, "endpoint": endpoint}
+
+    def list_push_subscriptions(self, user_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            if user_id is not None:
+                rows = conn.execute(
+                    "SELECT subscription_json FROM push_subscriptions WHERE user_id = ? OR user_id IS NULL",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT subscription_json FROM push_subscriptions").fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                out.append(json.loads(r["subscription_json"]))
+            except Exception:
+                continue
+        return out
 
 
 def scan_smart_alerts(

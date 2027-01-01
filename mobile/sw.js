@@ -1,10 +1,10 @@
-const CACHE_NAME = "stockai-pwa-v69";
+const CACHE_NAME = "stockai-pwa-v70";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/styles.css?v=69",
-  "/otp-service.js?v=69",
-  "/app.js?v=69",
+  "/styles.css?v=70",
+  "/otp-service.js?v=70",
+  "/app.js?v=70",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -55,5 +55,42 @@ self.addEventListener("fetch", (event) => {
         return response;
       })
       .catch(() => caches.match(event.request))
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { title: "StockAI Price Alert", body: event.data ? event.data.text() : "Target price reached!" };
+  }
+  const title = payload.title || "StockAI Price Alert";
+  const options = {
+    body: payload.body || "A stock in your alerts reached its target price.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: payload.ticker ? `alert-${payload.ticker}` : "stockai-alert",
+    data: {
+      ticker: payload.ticker || "",
+      url: payload.url || (payload.ticker ? `/?ticker=${encodeURIComponent(payload.ticker)}` : "/")
+    }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ("focus" in client) {
+          client.navigate(targetUrl).catch(() => {});
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl);
+    })
   );
 });

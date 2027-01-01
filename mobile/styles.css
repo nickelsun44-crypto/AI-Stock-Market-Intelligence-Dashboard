@@ -6738,3 +6738,160 @@ html, body, .app-shell, .main-content, .tab-panel {
   border: 1px solid rgba(255, 100, 112, 0.36);
   color: #FF6470;
 }
+
+/* Notification Bell & Price Alerts */
+.bell-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bell-wrap .icon-btn {
+  position: relative;
+}
+
+.alert-bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #FF6470;
+  color: #FFFFFF;
+  font-size: 0.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #0F172A;
+}
+
+.alert-bell-dropdown {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  width: min(336px, calc(100vw - 24px));
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: rgba(11, 17, 32, 0.96);
+  border: 1px solid rgba(107, 156, 255, 0.34);
+  box-shadow: 0 20px 48px rgba(2, 6, 23, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  padding: 10px;
+  z-index: 900;
+  color: #F8FAFC;
+}
+
+.bell-drop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.enable-alerts-btn {
+  border: 1px solid rgba(107, 156, 255, 0.42);
+  background: rgba(57, 121, 237, 0.2);
+  color: #6B9CFF;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.enable-alerts-btn.active {
+  border-color: rgba(32, 201, 151, 0.42);
+  background: rgba(32, 201, 151, 0.18);
+  color: #20C997;
+}
+
+.bell-drop-list {
+  overflow-y: auto;
+  max-height: 230px;
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bell-item {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 8px 10px;
+  text-align: left;
+  color: #F8FAFC;
+  cursor: pointer;
+}
+
+.bell-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.bell-item-sub {
+  font-size: 0.68rem;
+  color: rgba(235, 240, 255, 0.66);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bell-empty {
+  font-size: 0.74rem;
+  color: rgba(235, 240, 255, 0.6);
+  text-align: center;
+  padding: 14px 6px;
+}
+
+.bell-manage-btn {
+  margin-top: 6px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px;
+  background: rgba(57, 121, 237, 0.16);
+  color: #6B9CFF;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.alert-open-btn {
+  border-color: rgba(32, 201, 151, 0.38);
+  color: #20C997;
+}
+
+.alert-status-pill {
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.alert-status-pill.triggered {
+  background: rgba(32, 201, 151, 0.18);
+  border: 1px solid rgba(32, 201, 151, 0.4);
+  color: #20C997;
+}
+
+.alert-status-pill.watching {
+  background: rgba(57, 121, 237, 0.18);
+  border: 1px solid rgba(107, 156, 255, 0.36);
+  color: #6B9CFF;
+}

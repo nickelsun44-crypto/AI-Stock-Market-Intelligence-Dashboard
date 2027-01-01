@@ -370,6 +370,14 @@ class DataStore:
                 }
             )
 
+        if live_map:
+            try:
+                newly = PORTFOLIO_STORE.evaluate_price_alerts(live_map)
+                if newly:
+                    _dispatch_web_push_async(newly)
+            except Exception:
+                pass
+
         tickers_summary.sort(key=lambda x: x["market_cap_b"], reverse=True)
         overall_source = (
             "live" if "live" in sources_seen
@@ -766,6 +774,55 @@ class DataStore:
 DATA_STORE = DataStore()
 AI_ASSISTANT = HuggingFaceStockAssistant()
 PORTFOLIO_STORE = UserPortfolioStore()
+
+
+def _vapid_config() -> Dict[str, Any]:
+    pub = (os.getenv("VAPID_PUBLIC_KEY") or "").strip()
+    priv = (os.getenv("VAPID_PRIVATE_KEY") or "").strip()
+    sub = (os.getenv("VAPID_CLAIMS_SUB") or "mailto:alerts@stockai.app").strip()
+    return {"public_key": pub, "private_key": priv, "sub": sub, "enabled": bool(pub and priv)}
+
+
+def _dispatch_web_push_async(newly_triggered: List[Dict[str, Any]]) -> None:
+    if not newly_triggered:
+        return
+    cfg = _vapid_config()
+    if not cfg["enabled"]:
+        return
+
+    def _worker() -> None:
+        try:
+            from pywebpush import webpush  # type: ignore
+        except Exception:
+            return
+        for alert in newly_triggered:
+            subs = PORTFOLIO_STORE.list_push_subscriptions(alert.get("user_id"))
+            if not subs:
+                continue
+            cur = "₹" if alert.get("currency") == "INR" else "$"
+            px = alert.get("triggered_price") or alert.get("current_price") or alert.get("target_price")
+            cond = str(alert.get("condition") or "ABOVE").lower()
+            payload = json.dumps(
+                {
+                    "title": f"StockAI Alert: {alert['ticker']}",
+                    "body": f"{alert['ticker']} hit {cur}{px:.2f} ({cond} {cur}{alert['target_price']:.2f})",
+                    "ticker": alert["ticker"],
+                    "url": f"/?ticker={urllib.parse.quote(alert['ticker'])}",
+                }
+            )
+            for sub in subs:
+                try:
+                    webpush(
+                        subscription_info=sub,
+                        data=payload,
+                        vapid_private_key=cfg["private_key"],
+                        vapid_claims={"sub": cfg["sub"]},
+                        ttl=3600,
+                    )
+                except Exception:
+                    continue
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def refresh_daily_hf_brief(force: bool = False) -> None:
@@ -1312,10 +1369,31 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json(PORTFOLIO_STORE.list_portfolio(latest_map))
             return
 
+        if path == "/api/push/config":
+            cfg = _vapid_config()
+            self._send_json({"vapid_public_key": cfg["public_key"], "web_push_enabled": cfg["enabled"]})
+            return
+
         if path == "/api/alerts":
-            wl = PORTFOLIO_STORE.list_watchlist(DATA_STORE.latest_by_ticker())
-            alerts = scan_smart_alerts(DATA_STORE.market_by_ticker, wl)
-            self._send_json({"count": len(alerts), "alerts": alerts})
+            user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            uid = user["id"] if user else None
+            latest_map = DATA_STORE.latest_by_ticker()
+            newly = PORTFOLIO_STORE.evaluate_price_alerts(latest_map)
+            if newly:
+                _dispatch_web_push_async(newly)
+            wl = PORTFOLIO_STORE.list_watchlist(latest_map)
+            smart_alerts = scan_smart_alerts(DATA_STORE.market_by_ticker, wl)
+            price_res = PORTFOLIO_STORE.list_price_alerts(latest_by_ticker=latest_map, user_id=uid)
+            self._send_json(
+                {
+                    "count": len(smart_alerts),
+                    "alerts": smart_alerts,
+                    "price_alerts": price_res["alerts"],
+                    "triggered_alerts": price_res["triggered_alerts"],
+                    "triggered_count": price_res["triggered_count"],
+                    "newly_triggered": newly,
+                }
+            )
             return
 
         if path == "/" or path == "":
@@ -1834,6 +1912,39 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json(reply)
             return
 
+        if parsed.path == "/api/alerts":
+            user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            uid = user["id"] if user else None
+            ticker = str(body.get("ticker", "")).strip().upper()
+            condition = str(body.get("condition", "ABOVE")).strip().upper()
+            target_price = body.get("target_price")
+            res = PORTFOLIO_STORE.create_price_alert(
+                ticker=ticker,
+                condition=condition,
+                target_price=target_price,
+                user_id=uid,
+            )
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            latest_map = DATA_STORE.latest_by_ticker()
+            newly = PORTFOLIO_STORE.evaluate_price_alerts(latest_map)
+            if newly:
+                _dispatch_web_push_async(newly)
+            self._send_json({"alert": res, "newly_triggered": newly}, status=HTTPStatus.CREATED)
+            return
+
+        if parsed.path == "/api/push/subscribe":
+            user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            uid = user["id"] if user else None
+            sub = body.get("subscription") if isinstance(body.get("subscription"), dict) else body
+            res = PORTFOLIO_STORE.save_push_subscription(sub, user_id=uid)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(res)
+            return
+
         if parsed.path == "/api/watchlist":
             ticker = str(body.get("ticker", "")).strip().upper()
             if not ticker or ticker not in DATA_STORE.market_by_ticker:
@@ -1879,6 +1990,16 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             self._send_json(run_strategy_backtest(bars=bars, strategy=strategy, initial_capital=max(1000.0, capital)))
             return
 
+        if path.startswith("/api/alerts/"):
+            raw_id = path.split("/api/alerts/", 1)[1].strip("/")
+            try:
+                ok = PORTFOLIO_STORE.delete_price_alert(int(raw_id))
+            except ValueError:
+                self._send_json({"error": "Invalid alert id"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json({"deleted": ok, "id": raw_id})
+            return
+
         self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
 
     def do_DELETE(self) -> None:
@@ -1897,6 +2018,16 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 ok = PORTFOLIO_STORE.remove_holding(int(raw_id))
             except ValueError:
                 self._send_json({"error": "Invalid holding ID"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json({"deleted": ok, "id": raw_id})
+            return
+
+        if path.startswith("/api/alerts/"):
+            raw_id = path.split("/api/alerts/", 1)[1].strip("/")
+            try:
+                ok = PORTFOLIO_STORE.delete_price_alert(int(raw_id))
+            except ValueError:
+                self._send_json({"error": "Invalid alert id"}, status=HTTPStatus.BAD_REQUEST)
                 return
             self._send_json({"deleted": ok, "id": raw_id})
             return

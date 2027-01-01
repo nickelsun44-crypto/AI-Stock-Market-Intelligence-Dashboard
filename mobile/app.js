@@ -3851,7 +3851,11 @@ async function bootstrap(forceRefresh = false) {
 
   const paintOverview = (glideSpeedo = false) => {
     if (!state.overview || !Array.isArray(state.overview.stocks) || !state.overview.stocks.length) return;
-    if (!state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
+    const urlTick = new URLSearchParams(window.location.search).get("ticker");
+    if (urlTick && !window.__urlTickerApplied) {
+      window.__urlTickerApplied = true;
+      state.activeTicker = urlTick.trim().toUpperCase();
+    } else if (!state.overview.stocks.some((s) => s.ticker === state.activeTicker)) {
       state.activeTicker = state.overview.stocks[0].ticker;
     }
     syncClockFromServer(state.overview);
@@ -4468,7 +4472,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=69").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=70").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -6126,6 +6130,293 @@ function initCompareMode() {
   });
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function initPriceAlertsAndPush() {
+  const bellBtn = document.getElementById("headerAlertBellBtn");
+  const bellDrop = document.getElementById("alertBellDropdown");
+  const bellBadge = document.getElementById("alertBellBadge");
+  const bellList = document.getElementById("alertBellList");
+  const enableBtns = [
+    document.getElementById("enablePushAlertsBtn"),
+    document.getElementById("pfEnablePushBtn")
+  ].filter(Boolean);
+
+  const updatePushBtnLabels = () => {
+    const perm = ("Notification" in window) ? Notification.permission : "unsupported";
+    enableBtns.forEach((b) => {
+      if (perm === "granted") {
+        b.textContent = "✓ Alerts Enabled";
+        b.classList.add("active");
+      } else if (perm === "denied") {
+        b.textContent = "Blocked in Browser";
+        b.classList.remove("active");
+      } else {
+        b.textContent = "Enable Alerts";
+        b.classList.remove("active");
+      }
+    });
+  };
+
+  const subscribePush = async () => {
+    if (!("Notification" in window)) {
+      showToast("Browser notifications unsupported — using in-app alerts");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    updatePushBtnLabels();
+    if (perm !== "granted") {
+      showToast("Notification permission not granted — using in-app bell");
+      return;
+    }
+    try {
+      const cfg = await apiGet("/api/push/config");
+      if (cfg && cfg.web_push_enabled && cfg.vapid_public_key && "serviceWorker" in navigator && "PushManager" in window) {
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(cfg.vapid_public_key)
+          });
+        }
+        const headers = { "Content-Type": "application/json" };
+        if (state.token) headers.Authorization = `Bearer ${state.token}`;
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub })
+        });
+        showToast("Background Web Push alerts enabled!");
+        return;
+      }
+    } catch {}
+    showToast("Browser price alerts enabled!");
+  };
+
+  enableBtns.forEach((b) => b.addEventListener("click", subscribePush));
+  updatePushBtnLabels();
+
+  const notifyForeground = (triggeredAlerts) => {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    let notifiedSet = new Set();
+    try {
+      notifiedSet = new Set(JSON.parse(localStorage.getItem("aistock_notified_alerts") || "[]"));
+    } catch {}
+    let changed = false;
+    for (const a of triggeredAlerts || []) {
+      const key = `${a.id}:${a.triggered_at}`;
+      if (notifiedSet.has(key)) continue;
+      notifiedSet.add(key);
+      changed = true;
+      const sym = curSym(a.currency);
+      const px = a.triggered_price || a.current_price || a.target_price;
+      try {
+        const n = new Notification(`Price Alert: ${a.ticker}`, {
+          body: `${a.ticker} hit ${sym}${Number(px).toFixed(2)} (${a.condition} ${sym}${Number(a.target_price).toFixed(2)})`,
+          icon: "/icons/icon-192.png"
+        });
+        n.onclick = () => {
+          window.focus();
+          jumpToAsset(a.ticker);
+        };
+      } catch {}
+    }
+    if (changed) {
+      try {
+        localStorage.setItem("aistock_notified_alerts", JSON.stringify(Array.from(notifiedSet).slice(-50)));
+      } catch {}
+    }
+  };
+
+  const renderAlertUI = (data) => {
+    const priceAlerts = (data && Array.isArray(data.price_alerts)) ? data.price_alerts : [];
+    const triggered = (data && Array.isArray(data.triggered_alerts)) ? data.triggered_alerts : [];
+    const trigCount = Number((data && data.triggered_count) || triggered.length || 0);
+
+    if (bellBadge) {
+      bellBadge.textContent = String(trigCount);
+      bellBadge.classList.toggle("hidden", trigCount <= 0);
+    }
+
+    if (bellList) {
+      if (!triggered.length) {
+        bellList.innerHTML = `<div class="bell-empty">No triggered alerts yet. Set a target price from any stock!</div>`;
+      } else {
+        bellList.innerHTML = triggered.slice(0, 12).map((a) => {
+          const sym = curSym(a.currency);
+          const px = a.triggered_price || a.current_price || a.target_price;
+          const ts = a.triggered_at ? a.triggered_at.replace("T", " ").slice(0, 16) : "Triggered";
+          return `
+            <button type="button" class="bell-item" data-bell-ticker="${escapeHtml(a.ticker)}">
+              <div class="bell-item-top">
+                <span>${escapeHtml(a.ticker)} · ${sym}${Number(px).toFixed(2)}</span>
+                <span class="pos">${escapeHtml(a.condition)} ${sym}${Number(a.target_price).toFixed(2)}</span>
+              </div>
+              <div class="bell-item-sub">Triggered at ${escapeHtml(ts)}</div>
+            </button>
+          `;
+        }).join("");
+        bellList.querySelectorAll(".bell-item").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (bellDrop) bellDrop.classList.add("hidden");
+            jumpToAsset(btn.dataset.bellTicker);
+          });
+        });
+      }
+    }
+
+    const pfAlertsEl = document.getElementById("priceAlertsList");
+    if (pfAlertsEl) {
+      if (!priceAlerts.length) {
+        pfAlertsEl.innerHTML = `<div class="muted" style="font-size:0.78rem;">No custom price alerts yet.</div>`;
+      } else {
+        pfAlertsEl.innerHTML = priceAlerts.map((a) => {
+          const sym = curSym(a.currency);
+          const statusCls = a.triggered ? "triggered" : "watching";
+          const statusTxt = a.triggered ? `Triggered @ ${sym}${Number(a.triggered_price || a.target_price).toFixed(2)}` : "Watching";
+          return `
+            <div class="alert-row" data-alert-jump="${escapeHtml(a.ticker)}">
+              <div class="sc-top" style="margin-bottom:0;">
+                <div>
+                  <strong>${escapeHtml(a.ticker)}</strong>
+                  <span class="muted" style="font-size:0.74rem;">${escapeHtml(a.condition)} ${sym}${Number(a.target_price).toFixed(2)}</span>
+                  <div style="margin-top:3px;"><span class="alert-status-pill ${statusCls}">${statusTxt}</span></div>
+                </div>
+                <button type="button" class="del-btn" data-del-alert="${a.id}">✕</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+        pfAlertsEl.querySelectorAll("[data-del-alert]").forEach((btn) => {
+          btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            await fetch(`/api/alerts/${btn.dataset.delAlert}`, { method: "DELETE" });
+            refreshAlerts();
+          });
+        });
+        pfAlertsEl.querySelectorAll("[data-alert-jump]").forEach((row) => {
+          row.addEventListener("click", () => jumpToAsset(row.dataset.alertJump));
+        });
+      }
+    }
+
+    if (triggered.length) notifyForeground(triggered);
+  };
+
+  const refreshAlerts = async () => {
+    if (state.offlineMode) return;
+    try {
+      const data = await apiGet(`/api/alerts?_ts=${Date.now()}`);
+      renderAlertUI(data);
+    } catch {}
+  };
+  window.__refreshPriceAlerts = refreshAlerts;
+
+  if (bellBtn && bellDrop) {
+    bellBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      bellDrop.classList.toggle("hidden");
+      if (!bellDrop.classList.contains("hidden")) refreshAlerts();
+    });
+    document.addEventListener("click", (e) => {
+      if (!bellDrop.classList.contains("hidden") && !e.target.closest(".bell-wrap")) {
+        bellDrop.classList.add("hidden");
+      }
+    });
+  }
+
+  const manageBtn = document.getElementById("bellManageAlertsBtn");
+  if (manageBtn) {
+    manageBtn.addEventListener("click", () => {
+      if (bellDrop) bellDrop.classList.add("hidden");
+      switchTab("portfolio");
+    });
+  }
+
+  const submitAlert = async (ticker, condition, targetPrice) => {
+    const headers = { "Content-Type": "application/json" };
+    if (state.token) headers.Authorization = `Bearer ${state.token}`;
+    const res = await fetch("/api/alerts", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ticker, condition, target_price: Number(targetPrice) })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      showToast(data.error || "Could not create alert");
+      return false;
+    }
+    showToast(`Alert set: ${ticker} ${condition} ${targetPrice}`);
+    await refreshAlerts();
+    return true;
+  };
+
+  const createForm = document.getElementById("createAlertForm");
+  if (createForm) {
+    createForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = document.getElementById("alertTickerInput").value.trim().toUpperCase();
+      const c = document.getElementById("alertConditionSelect").value;
+      const p = document.getElementById("alertTargetInput").value;
+      if (await submitAlert(t, c, p)) {
+        document.getElementById("alertTargetInput").value = "";
+      }
+    });
+  }
+
+  const quickModal = document.getElementById("priceAlertModal");
+  const heroAlertBtn = document.getElementById("heroAlertBtn");
+  const closeQuickBtn = document.getElementById("closeQuickAlertBtn");
+  const quickForm = document.getElementById("quickAlertForm");
+
+  if (heroAlertBtn && quickModal) {
+    heroAlertBtn.addEventListener("click", () => {
+      const t = String(state.activeTicker || "TSLA").toUpperCase();
+      const px = state.stockDetail && state.stockDetail.latest ? Number(state.stockDetail.latest.close) : 0;
+      document.getElementById("quickAlertTicker").value = t;
+      document.getElementById("quickAlertTarget").value = px ? (px * 1.02).toFixed(2) : "";
+      quickModal.classList.remove("hidden");
+      updateBackButtonState();
+    });
+  }
+  if (closeQuickBtn && quickModal) {
+    closeQuickBtn.addEventListener("click", () => {
+      quickModal.classList.add("hidden");
+      updateBackButtonState();
+    });
+    quickModal.addEventListener("click", (e) => {
+      if (e.target === quickModal) {
+        quickModal.classList.add("hidden");
+        updateBackButtonState();
+      }
+    });
+  }
+  if (quickForm && quickModal) {
+    quickForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = document.getElementById("quickAlertTicker").value.trim().toUpperCase();
+      const c = document.getElementById("quickAlertCondition").value;
+      const p = document.getElementById("quickAlertTarget").value;
+      if (await submitAlert(t, c, p)) {
+        quickModal.classList.add("hidden");
+        updateBackButtonState();
+      }
+    });
+  }
+
+  setTimeout(refreshAlerts, 1200);
+}
+
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
@@ -6133,6 +6424,7 @@ initLiquidGlassBottomBar();
 initLiquidCrystalProfile();
 initLiquidGlassSelects();
 initCompareMode();
+initPriceAlertsAndPush();
 initThreeJsExperiences();
 initScrollParallax();
 initMagneticButtons();

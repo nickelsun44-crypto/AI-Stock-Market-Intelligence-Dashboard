@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=69" />
+  <link rel="stylesheet" href="/styles.css?v=70" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -473,6 +473,22 @@
             <span class="hdr-user-handle" id="headerUsername"></span>
           </span>
         </button>
+        <div class="bell-wrap">
+          <button class="icon-btn" id="headerAlertBellBtn" type="button" title="Price Alerts &amp; Notifications" aria-label="Price Alerts">
+            <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="alert-bell-badge hidden" id="alertBellBadge">0</span>
+          </button>
+          <div class="alert-bell-dropdown hidden" id="alertBellDropdown" role="dialog" aria-label="Triggered Price Alerts">
+            <div class="bell-drop-head">
+              <span>Price Alerts</span>
+              <button type="button" class="enable-alerts-btn" id="enablePushAlertsBtn">Enable Alerts</button>
+            </div>
+            <div class="bell-drop-list" id="alertBellList">
+              <div class="bell-empty">No triggered alerts yet.</div>
+            </div>
+            <button type="button" class="bell-manage-btn" id="bellManageAlertsBtn">Manage Price Alerts →</button>
+          </div>
+        </div>
         <button class="icon-btn" id="headerCompareBtn" type="button" title="Compare Two Stocks" aria-label="Compare Two Stocks">⇄</button>
         <button class="icon-btn hidden" id="installBtn" type="button" title="Install Mobile App">Install</button>
         <button class="icon-btn" id="refreshBtn" type="button" title="Sync Today & Live Prices">↻</button>
@@ -554,6 +570,7 @@
                   <span class="pill pill-sector" id="heroSector">--</span>
                   <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist">☆ Watch</button>
                   <button class="star-btn compare-open-btn" id="heroCompareBtn" type="button" title="Compare with another stock">⇄ Compare</button>
+                  <button class="star-btn alert-open-btn" id="heroAlertBtn" type="button" title="Set Price Alert">Set Alert</button>
                 </div>
                 <div class="hero-company" id="heroCompany">Loading company...</div>
               </div>
@@ -1007,6 +1024,25 @@
             <button type="submit" class="send-btn" style="padding:0 12px;border-radius:10px;">Watch</button>
           </form>
           <div id="watchlistList" style="margin-top:10px;"></div>
+        </article>
+
+        <article class="card-block" id="priceAlertsCard">
+          <div class="sc-top" style="margin-bottom:8px;">
+            <div class="block-title icon-label" style="margin-bottom:0;"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Price Alerts &amp; Push</div>
+            <button type="button" class="enable-alerts-btn" id="pfEnablePushBtn">Enable Alerts</button>
+          </div>
+          <form id="createAlertForm" class="pf-form" style="margin-bottom:10px;">
+            <div class="pf-row-3">
+              <input type="text" id="alertTickerInput" class="search-input pf-in" placeholder="Ticker (e.g. TSLA, TCS.NS)" required />
+              <select id="alertConditionSelect" class="sort-select">
+                <option value="ABOVE">ABOVE</option>
+                <option value="BELOW">BELOW</option>
+              </select>
+              <input type="number" id="alertTargetInput" class="search-input pf-in" placeholder="Target ₹/$" step="0.01" min="0.01" required />
+            </div>
+            <button type="submit" class="ask-cta-btn" style="margin-top:4px;">Create Price Alert</button>
+          </form>
+          <div id="priceAlertsList"></div>
         </article>
 
         <article class="card-block">
@@ -1583,6 +1619,30 @@
     </div>
   </div>
 
+  <!-- Quick Set Price Alert Modal -->
+  <div id="priceAlertModal" class="modal-backdrop celestial-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quickAlertTitle">
+    <div class="compare-shell" style="max-width:410px;">
+      <div class="compare-head">
+        <div>
+          <div class="compare-title" id="quickAlertTitle">Set Price Alert</div>
+          <div class="compare-sub" id="quickAlertSub">Get notified in-app &amp; via browser push</div>
+        </div>
+        <button type="button" class="celestial-close-btn" id="closeQuickAlertBtn" aria-label="Close Alert Modal">✕</button>
+      </div>
+      <form id="quickAlertForm" class="pf-form">
+        <input type="text" id="quickAlertTicker" class="search-input" readonly />
+        <div class="pf-row-2">
+          <select id="quickAlertCondition" class="sort-select">
+            <option value="ABOVE">Price goes ABOVE</option>
+            <option value="BELOW">Price drops BELOW</option>
+          </select>
+          <input type="number" id="quickAlertTarget" class="search-input pf-in" placeholder="Target ₹/$" step="0.01" min="0.01" required />
+        </div>
+        <button type="submit" class="ask-cta-btn">Save Price Alert</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Custom Liquid Glass Bottom-Sheet Selector -->
   <div id="glassSelectBackdrop" class="glass-select-backdrop hidden" role="dialog" aria-modal="true" aria-label="Select Option">
     <div class="glass-select-sheet">
@@ -1596,7 +1656,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=69" defer></script>
-  <script src="/app.js?v=69" defer></script>
+  <script src="/otp-service.js?v=70" defer></script>
+  <script src="/app.js?v=70" defer></script>
 </body>
 </html>
