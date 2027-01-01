@@ -214,11 +214,14 @@ class DataStore:
         with self._lock:
             snapshot = {t: dict(bars[-1]) for t, bars in self.market_by_ticker.items() if bars}
         try:
-            live_map = fetch_live_quotes_batch(
-                list(snapshot.keys()),
-                force_refresh=force_refresh,
-                max_seconds=2.5 if force_refresh else 0.2,
-            )
+            if force_refresh:
+                live_map = fetch_live_quotes_batch(
+                    list(snapshot.keys()),
+                    force_refresh=True,
+                    max_seconds=2.5,
+                )
+            else:
+                live_map, _ = get_cached_quotes_snapshot(list(snapshot.keys()))
         except Exception:
             live_map = {}
         out: Dict[str, Dict[str, Any]] = {}
@@ -1915,9 +1918,10 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
                 return
             overview = DATA_STORE.get_overview(sector="All")["stocks"]
             sent_rows = DATA_STORE.get_sentiment_snapshot()
+            latest_map = DATA_STORE.latest_by_ticker()
             pf_ctx = {
-                "portfolio": PORTFOLIO_STORE.list_portfolio(DATA_STORE.latest_by_ticker()),
-                "watchlist": PORTFOLIO_STORE.list_watchlist(DATA_STORE.latest_by_ticker()),
+                "portfolio": PORTFOLIO_STORE.list_portfolio(latest_map),
+                "watchlist": PORTFOLIO_STORE.list_watchlist(latest_map),
             }
             reply = AI_ASSISTANT.ask(
                 question=question,

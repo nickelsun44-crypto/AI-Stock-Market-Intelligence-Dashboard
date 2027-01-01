@@ -734,9 +734,12 @@ def fetch_live_quotes_batch(
                     )
 
                 rem = max(1.0, deadline - time.monotonic())
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as dl_pool:
+                dl_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                try:
                     fut = dl_pool.submit(_dl)
                     df = fut.result(timeout=min(4.5, rem))
+                finally:
+                    dl_pool.shutdown(wait=False, cancel_futures=True)
                 if df is not None and not df.empty:
                     multi = hasattr(df.columns, "levels")
                     for t in chunk:
@@ -757,19 +760,21 @@ def fetch_live_quotes_batch(
     still_missing = [t for t in missing if t not in newly_fetched]
     if still_missing and time.monotonic() < deadline:
         rem = max(0.5, deadline - time.monotonic())
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futs = {pool.submit(_fetch_yahoo_v8_quote, t): t for t in still_missing}
-            try:
-                for fut in concurrent.futures.as_completed(futs, timeout=rem):
-                    t = futs[fut]
-                    try:
-                        rec = fut.result(timeout=0.1)
-                        if rec is not None:
-                            newly_fetched[t] = rec
-                    except Exception:
-                        continue
-            except concurrent.futures.TimeoutError:
-                pass
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        futs = {pool.submit(_fetch_yahoo_v8_quote, t): t for t in still_missing}
+        try:
+            for fut in concurrent.futures.as_completed(futs, timeout=rem):
+                t = futs[fut]
+                try:
+                    rec = fut.result(timeout=0.1)
+                    if rec is not None:
+                        newly_fetched[t] = rec
+                except Exception:
+                    continue
+        except concurrent.futures.TimeoutError:
+            pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     if newly_fetched:
         ts_now = time.time()

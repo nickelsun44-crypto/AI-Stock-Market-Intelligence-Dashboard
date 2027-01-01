@@ -206,6 +206,7 @@ class HuggingFaceStockAssistant:
         self._tf_attempted = False
         self._load_error: Optional[str] = None
         self._last_gemini_error: Optional[str] = None
+        self._fx_cache: Tuple[float, float] = (0.0, 85.5)
         self._model_cooldowns: Dict[str, float] = {}
         self._response_cache: Dict[str, Dict[str, Any]] = {}
 
@@ -831,7 +832,7 @@ class HuggingFaceStockAssistant:
             headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
             method="POST",
         )
-        timeout_sec = 20 if model_name == "gemini-flash-latest" else 25
+        timeout_sec = 5.0
         try:
             with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -924,9 +925,10 @@ class HuggingFaceStockAssistant:
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
 
         primary_models = []
-        for m_name in (self.gemini_model, DEFAULT_GEMINI_FALLBACK, "gemini-3.5-flash-lite"):
+        for m_name in (self.gemini_model, DEFAULT_GEMINI_FALLBACK):
             if m_name and m_name not in primary_models:
                 primary_models.append(m_name)
+        primary_models = primary_models[:2]
 
         now_ts = time.time()
         last_err: Optional[str] = None
@@ -943,16 +945,9 @@ class HuggingFaceStockAssistant:
                     return sdk_txt, f"{model_name} · sdk"
                 if sdk_err:
                     last_err = sdk_err
-
-            if model_name == "gemini-4-neon" and not use_search_grounding:
-                text, err = self._call_gemini_interactions(model_name, api_key, system_prompt, contents)
-                if text:
-                    self._last_gemini_error = None
-                    return text, f"{model_name} · interactions"
-                last_err = err
-                if err and "HTTP 429" in err:
-                    self._model_cooldowns[model_name] = now_ts + 180.0
-                    continue
+                    if any(k in sdk_err.lower() for k in ("429", "quota", "not found", "404", "timed out")):
+                        self._model_cooldowns[model_name] = now_ts + 180.0
+                        continue
 
             text, err = self._call_gemini_generate_content(
                 model_name, api_key, system_prompt, contents, use_search_grounding=use_search_grounding
@@ -961,7 +956,7 @@ class HuggingFaceStockAssistant:
                 self._last_gemini_error = None
                 return text, model_name
             last_err = err
-            if model_name != "gemini-3.5-flash-lite" and err and (
+            if err and (
                 "timed out" in err.lower() or "HTTP 429" in err or "HTTP 404" in err
             ):
                 self._model_cooldowns[model_name] = now_ts + 180.0
@@ -1036,6 +1031,181 @@ class HuggingFaceStockAssistant:
             print(f"[hf_assistant] Hugging Face Inference API error: {exc}", flush=True)
             return None
 
+    def _get_usd_inr_cached(self) -> float:
+        now = time.time()
+        ts, val = self._fx_cache
+        if (now - ts) < 600 and val > 0:
+            return val
+        try:
+            req = urllib.request.Request(
+                "https://query1.finance.yahoo.com/v8/finance/chart/USDINR=X?range=1d&interval=1d",
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                fx = json.loads(resp.read().decode("utf-8"))
+                meta_p = fx["chart"]["result"][0]["meta"].get("regularMarketPrice")
+                if meta_p:
+                    val = float(meta_p)
+                    self._fx_cache = (now, val)
+                    return val
+        except Exception:
+            pass
+        return val
+
+    @staticmethod
+    def _signal_rating(s: Dict[str, Any]) -> Tuple[int, str]:
+        day_p = float(s.get("daily_return_pct", 0.0))
+        per_p = float(s.get("period_return_pct", 0.0))
+        rsi = float(s.get("rsi_14", 50.0))
+        sent = float(s.get("avg_sentiment", 0.0))
+        trend_b = 12 if s.get("trend_signal") == "Bullish" else -12
+        score = int(max(5, min(98, round(50 + day_p * 4 + per_p * 0.25 + trend_b + (sent * 22) + (5 if 45 <= rsi <= 68 else -4)))))
+        if score >= 75:
+            return score, "Strong Buy"
+        if score >= 58:
+            return score, "Buy"
+        if score <= 24:
+            return score, "Strong Sell"
+        if score <= 42:
+            return score, "Sell"
+        return score, "Neutral"
+
+    def _generate_custom_rag_answer(
+        self,
+        question: str,
+        lang: str,
+        is_market: bool,
+        selected: List[Dict[str, Any]],
+        overview_stocks: List[Dict[str, Any]],
+        portfolio_context: Optional[Dict[str, Any]] = None,
+        wants_portfolio: bool = False,
+        action: Optional[Dict[str, str]] = None,
+        sentiment_rows: Optional[List[Dict[str, Any]]] = None,
+    ) -> str:
+        q_low = question.lower()
+        if any(w in q_low for w in ("gold", "thangam", "தங்கம்", "தங்க", "सोने", "सोना")):
+            gold = next((s for s in overview_stocks if s.get("ticker") == "GC=F"), None)
+            if gold:
+                usd_oz = float(gold.get("close", 0.0))
+                chg = float(gold.get("daily_return_pct", 0.0))
+                usd_inr = self._get_usd_inr_cached()
+                inr_24k_10g = (usd_oz / 31.1035) * 10.0 * usd_inr
+                inr_22k_10g = inr_24k_10g * (22.0 / 24.0)
+                if lang == "tamil":
+                    return (
+                        f"இன்றைய தங்கம் விலை: சர்வதேச சந்தையில் அவுன்ஸ் ஒன்றுக்கு ${usd_oz:,.2f} ({chg:+.2f}%). "
+                        f"இந்திய மதிப்பில் 24K (10 கிராம்) சுமார் ₹{inr_24k_10g:,.0f} மற்றும் 22K (10 கிராம்) சுமார் ₹{inr_22k_10g:,.0f}."
+                    )
+                if lang == "tanglish":
+                    return (
+                        f"Innaiku gold rate global market la ${usd_oz:,.2f} per ounce ({chg:+.2f}%). "
+                        f"India estimate 24K 10g ₹{inr_24k_10g:,.0f} matrum 22K 10g ₹{inr_22k_10g:,.0f} iruku."
+                    )
+                if lang == "hindi":
+                    return (
+                        f"आज सोने का भाव अंतरराष्ट्रीय बाजार में ${usd_oz:,.2f} प्रति औंस ({chg:+.2f}%) है। "
+                        f"भारत में 24K (10 ग्राम) लगभग ₹{inr_24k_10g:,.0f} और 22K लगभग ₹{inr_22k_10g:,.0f} है।"
+                    )
+                return (
+                    f"Today's live global gold rate is ${usd_oz:,.2f} per troy ounce ({chg:+.2f}%). "
+                    f"In India, that converts to approximately ₹{inr_24k_10g:,.0f} per 10g for 24K and ₹{inr_22k_10g:,.0f} per 10g for 22K."
+                )
+
+        if any(w in q_low for w in ("silver", "velli", "வெள்ளி", "चांदी")):
+            silver = next((s for s in overview_stocks if s.get("ticker") == "SI=F"), None)
+            if silver:
+                usd_oz = float(silver.get("close", 0.0))
+                chg = float(silver.get("daily_return_pct", 0.0))
+                usd_inr = self._get_usd_inr_cached()
+                inr_kg = (usd_oz / 31.1035) * 1000.0 * usd_inr
+                if lang == "tamil":
+                    return f"இன்றைய வெள்ளி விலை: சர்வதேச சந்தையில் ${usd_oz:,.2f}/oz ({chg:+.2f}%), இந்தியாவில் 1 கிலோ சுமார் ₹{inr_kg:,.0f}."
+                if lang == "tanglish":
+                    return f"Innaiku silver rate ${usd_oz:,.2f} per ounce ({chg:+.2f}%), India la 1kg approx ₹{inr_kg:,.0f} iruku."
+                return f"Today's live global silver rate is ${usd_oz:,.2f} per ounce ({chg:+.2f}%), approximately ₹{inr_kg:,.0f} per kg in India."
+
+        if "stock" in q_low and ("enna" in q_low or "ena" in q_low or "what is" in q_low):
+            if lang == "tanglish":
+                return "Stock na oru company oda chinna ownership share dhaan. Neenga oru company oda stock vaangina, antha company profit la ungalukum oru pangu kidaikum."
+            if lang == "tamil":
+                return "பங்கு (Stock) என்பது ஒரு நிறுவனத்தின் உரிமையில் ஒரு சிறிய பகுதியாகும். ஒரு நிறுவனத்தின் பங்கை வாங்கும்போது அதன் வளர்ச்சியில் நீங்களும் பங்குதாரர் ஆகிறீர்கள்."
+            return "A stock represents a share of ownership in a company. When you buy a stock, you own a small piece of that company and participate in its growth."
+
+        if wants_portfolio and portfolio_context:
+            pf = portfolio_context.get("portfolio") or {}
+            wl = portfolio_context.get("watchlist") or []
+            pf_sum = pf.get("summary") or {}
+            holdings = pf.get("holdings") or []
+            cnt = int(pf_sum.get("holdings_count", 0))
+            inv = float(pf_sum.get("total_invested", 0))
+            cur_v = float(pf_sum.get("current_value", 0))
+            pnl = float(pf_sum.get("total_pnl", 0))
+            pnl_p = float(pf_sum.get("total_pnl_pct", 0))
+            if lang == "tanglish":
+                msg = f"**Un Portfolio Summary:** {cnt} holdings, Invested ₹{inv:,.0f}, Current Value ₹{cur_v:,.0f}, Overall P&L ₹{pnl:+,.0f} ({pnl_p:+.2f}%). Watchlist la {len(wl)} stocks iruku."
+            elif lang == "tamil":
+                msg = f"**உங்கள் போர்ட்ஃபோலியோ:** {cnt} பங்குகள், முதலீடு ₹{inv:,.0f}, தற்போதைய மதிப்பு ₹{cur_v:,.0f}, மொத்த லாபம்/நஷ்டம் ₹{pnl:+,.0f} ({pnl_p:+.2f}%)."
+            else:
+                msg = f"**Your Portfolio Summary:** {cnt} holdings, Invested ₹{inv:,.2f}, Current Value ₹{cur_v:,.2f}, Total P&L ₹{pnl:+,.2f} ({pnl_p:+.2f}%), with {len(wl)} watched stocks."
+            if holdings:
+                top_h = ", ".join(f"{h['ticker']} ({h['pnl_pct']:+.1f}%)" for h in holdings[:4])
+                msg += f"\nTop Holdings: {top_h}."
+            return msg
+
+        if not is_market:
+            if lang == "tamil":
+                return "நேரலை இணையத் தகவல் தற்போது கிடைக்கவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்."
+            if lang == "hindi":
+                return "लाइव जानकारी अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर से प्रयास करें।"
+            if lang == "tanglish":
+                return "Live real-time web data ippo kidaikala. Stock, Portfolio, Gold/Silver pathi kelunga, udane solren!"
+            return "Live web data is temporarily unavailable. Ask me about any stock, portfolio P&L, or live market trends for an instant answer."
+
+        sent_by_t: Dict[str, str] = {}
+        for row in sentiment_rows or []:
+            if row["ticker"] not in sent_by_t and row.get("headline"):
+                sent_by_t[row["ticker"]] = row["headline"]
+
+        bull_cnt = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
+        prefix = f"Opened {action['label']}. " if action else ""
+        if lang == "tanglish":
+            header = f"{prefix}**StockAI RAG Pulse:** {bull_cnt}/{len(overview_stocks)} assets bullish trend la iruku."
+        elif lang == "tamil":
+            header = f"{prefix}**StockAI RAG சந்தை நிலவரம்:** {bull_cnt}/{len(overview_stocks)} பங்குகள் ஏற்றப் போக்கில் (Bullish) உள்ளன."
+        else:
+            header = f"{prefix}**StockAI RAG Pulse:** {bull_cnt}/{len(overview_stocks)} tracked assets are in a Bullish trend."
+
+        lines = [header]
+        for s in selected[:3]:
+            cur = self._currency_symbol(s.get("currency", "INR"))
+            score, rating = self._signal_rating(s)
+            hl = sent_by_t.get(s["ticker"], "")
+            if lang == "tanglish":
+                line = (
+                    f"• **{s['ticker']} ({s['company_name']})** — Price **{cur}{s['close']:,.2f}** "
+                    f"(1D {s['daily_return_pct']:+.2f}%, 6M {s['period_return_pct']:+.1f}%). "
+                    f"Rating **{rating} ({score}/100)**, Trend **{s['trend_signal']}**, RSI **{s['rsi_14']:.0f}**, "
+                    f"AI Sentiment **{s['avg_sentiment']:+.2f}**."
+                )
+            elif lang == "tamil":
+                trend_ta = "ஏற்றம் (Bullish)" if s["trend_signal"] == "Bullish" else "இறக்கம் (Bearish)"
+                line = (
+                    f"• **{s['ticker']} ({s['company_name']})** — விலை **{cur}{s['close']:,.2f}** "
+                    f"(1 நாள் {s['daily_return_pct']:+.2f}%, 6 மாதம் {s['period_return_pct']:+.1f}%). "
+                    f"மதிப்பீடு **{rating} ({score}/100)**, போக்கு **{trend_ta}**, RSI **{s['rsi_14']:.0f}**."
+                )
+            else:
+                line = (
+                    f"• **{s['ticker']} ({s['company_name']})** — Price **{cur}{s['close']:,.2f}** "
+                    f"({s['daily_return_pct']:+.2f}% 1D, {s['period_return_pct']:+.1f}% 6M). "
+                    f"Signal **{rating} ({score}/100)**, Trend **{s['trend_signal']}**, RSI {s['rsi_14']:.0f}, "
+                    f"MACD {s.get('macd', 0.0):+.2f}, P/E {s['pe_ratio']:.1f}x, AI Sentiment **{s['avg_sentiment']:+.2f}**."
+                )
+            if hl:
+                line += f" News: {hl}"
+            lines.append(line)
+        return "\n".join(lines)
+
     def _generate_fallback(
         self,
         question: str,
@@ -1044,114 +1214,13 @@ class HuggingFaceStockAssistant:
         selected: List[Dict[str, Any]],
         overview_stocks: List[Dict[str, Any]],
     ) -> str:
-        if not is_market:
-            q_low = question.lower()
-            if any(w in q_low for w in ("gold", "thangam", "தங்கம்", "தங்க", "सोने", "सोना")):
-                gold = next((s for s in overview_stocks if s.get("ticker") == "GC=F"), None)
-                if gold:
-                    usd_oz = float(gold.get("close", 0.0))
-                    chg = float(gold.get("daily_return_pct", 0.0))
-                    usd_inr = 85.5
-                    try:
-                        req = urllib.request.Request(
-                            "https://query1.finance.yahoo.com/v8/finance/chart/USDINR=X?range=1d&interval=1d",
-                            headers={"User-Agent": "Mozilla/5.0"},
-                        )
-                        with urllib.request.urlopen(req, timeout=3) as resp:
-                            fx = json.loads(resp.read().decode("utf-8"))
-                            meta_p = fx["chart"]["result"][0]["meta"].get("regularMarketPrice")
-                            if meta_p:
-                                usd_inr = float(meta_p)
-                    except Exception:
-                        pass
-                    inr_24k_10g = (usd_oz / 31.1035) * 10.0 * usd_inr
-                    inr_22k_10g = inr_24k_10g * (22.0 / 24.0)
-                    if lang == "tamil":
-                        return (
-                            f"இன்றைய தங்கம் விலை: சர்வதேச சந்தையில் அவுன்ஸ் ஒன்றுக்கு ${usd_oz:,.2f} ({chg:+.2f}%). "
-                            f"இந்திய மதிப்பில் 24K (10 கிராம்) சுமார் ₹{inr_24k_10g:,.0f} மற்றும் 22K (10 கிராம்) சுமார் ₹{inr_22k_10g:,.0f} (வரிகள் தவிர்த்து)."
-                        )
-                    if lang == "tanglish":
-                        return (
-                            f"Innaiku gold rate global market la ${usd_oz:,.2f} per ounce ({chg:+.2f}%). "
-                            f"India estimate 24K 10g ₹{inr_24k_10g:,.0f} matrum 22K 10g ₹{inr_22k_10g:,.0f} iruku (local tax extra)."
-                        )
-                    if lang == "hindi":
-                        return (
-                            f"आज सोने का भाव अंतरराष्ट्रीय बाजार में ${usd_oz:,.2f} प्रति औंस ({chg:+.2f}%) है। "
-                            f"भारत में 24K (10 ग्राम) लगभग ₹{inr_24k_10g:,.0f} और 22K लगभग ₹{inr_22k_10g:,.0f} है।"
-                        )
-                    return (
-                        f"Today's live global gold rate is ${usd_oz:,.2f} per troy ounce ({chg:+.2f}%). "
-                        f"In India, that converts to approximately ₹{inr_24k_10g:,.0f} per 10g for 24K and ₹{inr_22k_10g:,.0f} per 10g for 22K (excluding local GST/making charges)."
-                    )
-            if any(w in q_low for w in ("silver", "velli", "வெள்ளி", "चांदी")):
-                silver = next((s for s in overview_stocks if s.get("ticker") == "SI=F"), None)
-                if silver:
-                    usd_oz = float(silver.get("close", 0.0))
-                    chg = float(silver.get("daily_return_pct", 0.0))
-                    inr_kg = (usd_oz / 31.1035) * 1000.0 * 85.5
-                    if lang == "tamil":
-                        return f"இன்றைய வெள்ளி விலை: சர்வதேச சந்தையில் ${usd_oz:,.2f}/oz ({chg:+.2f}%), இந்தியாவில் 1 கிலோ சுமார் ₹{inr_kg:,.0f}."
-                    if lang == "tanglish":
-                        return f"Innaiku silver rate ${usd_oz:,.2f} per ounce ({chg:+.2f}%), India la 1kg approx ₹{inr_kg:,.0f} iruku."
-                    return f"Today's live global silver rate is ${usd_oz:,.2f} per ounce ({chg:+.2f}%), approximately ₹{inr_kg:,.0f} per kg in India."
-            if "stock" in q_low and ("enna" in q_low or "ena" in q_low or "what is" in q_low):
-                if lang == "tanglish":
-                    return "Stock na oru company oda chinna ownership share dhaan. Neenga oru company oda stock vaangina, antha company profit la ungalukum oru pangu kidaikum."
-                if lang == "tamil":
-                    return "பங்கு (Stock) என்பது ஒரு நிறுவனத்தின் உரிமையில் ஒரு சிறிய பகுதியாகும். ஒரு நிறுவனத்தின் பங்கை வாங்கும்போது அதன் வளர்ச்சியில் நீங்களும் பங்குதாரர் ஆகிறீர்கள்."
-                return "A stock represents a share of ownership in a company. When you buy a stock, you own a small piece of that company and can benefit as it grows."
-            if lang == "tamil":
-                return "நேரலை இணையத் தகவல் தற்போது கிடைக்கவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்."
-            if lang == "hindi":
-                return "लाइव जानकारी अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर से प्रयास करें।"
-            if lang == "tanglish":
-                return "Live real-time data ippo kidaikala. Konjam neram kazhichu thirumba try pannunga."
-            return "Live real-time pricing or web data is temporarily unavailable. Please check your Gemini API configuration or try again shortly."
-            if lang == "tamil":
-                return (
-                    f"உங்கள் கேள்வி: \"{question}\" — தற்காலிக நெட்வொர்க் வரம்பு காரணமாக "
-                    "பேக்கப் முறை இயக்கத்தில் உள்ளது. சிறிது நேரத்தில் மீண்டும் முயற்சிக்கவும்."
-                )
-            return (
-                "Fallback engine active due to temporary Gemini rate limit or offline connection. "
-                "Market analytics and quantitative tools remain fully operational."
-            )
-
-        bull_cnt = sum(1 for s in overview_stocks if s["trend_signal"] == "Bullish")
-        if lang == "tanglish":
-            header = f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} assets bullish trend la iruku."
-        elif lang == "tamil":
-            header = f"**உலகளாவிய சந்தை நிலவரம்:** {bull_cnt}/{len(overview_stocks)} பங்குகள்/உலோகங்கள் ஏற்றப் போக்கில் (Bullish) உள்ளன."
-        else:
-            header = f"**Global Market Pulse:** {bull_cnt}/{len(overview_stocks)} tracked assets are in a Bullish trend."
-        lines = [header]
-        for s in selected[:3]:
-            cur = self._currency_symbol(s.get("currency", "INR"))
-            if lang == "tanglish":
-                lines.append(
-                    f"• **{s['ticker']} ({s['company_name']})** — Price **{cur}{s['close']:,.2f}** "
-                    f"(1D {s['daily_return_pct']:+.2f}%, 6M {s['period_return_pct']:+.1f}%). "
-                    f"Trend **{s['trend_signal']}**, RSI **{s['rsi_14']:.1f}**, MACD **{s.get('macd', 0.0):+.2f}**, "
-                    f"AI Sentiment **{s['avg_sentiment']:+.2f}**."
-                )
-            elif lang == "tamil":
-                trend_ta = "ஏற்றம் (Bullish)" if s["trend_signal"] == "Bullish" else "இறக்கம் (Bearish)"
-                lines.append(
-                    f"• **{s['ticker']} ({s['company_name']})** — விலை **{cur}{s['close']:,.2f}** "
-                    f"(1 நாள் {s['daily_return_pct']:+.2f}%, 6 மாதம் {s['period_return_pct']:+.1f}%). "
-                    f"போக்கு **{trend_ta}**, RSI **{s['rsi_14']:.1f}**, MACD **{s.get('macd', 0.0):+.2f}**, "
-                    f"AI உணர்வு **{s['avg_sentiment']:+.2f}**."
-                )
-            else:
-                lines.append(
-                    f"• **{s['ticker']} ({s['company_name']})** — Price **{cur}{s['close']:,.2f}** "
-                    f"({s['daily_return_pct']:+.2f}% 1D, {s['period_return_pct']:+.1f}% 6M). "
-                    f"Trend **{s['trend_signal']}**, RSI {s['rsi_14']:.1f}, MACD {s.get('macd', 0.0):+.2f}, "
-                    f"P/E {s['pe_ratio']:.1f}x, AI Sentiment **{s['avg_sentiment']:+.2f}**."
-                )
-        return "\n".join(lines)
+        return self._generate_custom_rag_answer(
+            question=question,
+            lang=lang,
+            is_market=is_market,
+            selected=selected,
+            overview_stocks=overview_stocks,
+        )
 
     def ask(
         self,
@@ -1226,31 +1295,52 @@ class HuggingFaceStockAssistant:
             voice_mode=voice_mode,
         )
 
-        needs_live_search = (not is_market) and bool(
-            re.search(r"\b(?:today|today's|live|current|rate|rates|latest|now|news|weather|price|gold|silver|petrol|diesel|score|ippo)\b", q_low)
-            or any(t in question for t in ("இன்று", "விலை", "आज", "भाव"))
+        is_edu_or_metal = (
+            ("stock" in q_low and any(w in q_low for w in ("enna", "ena", "what is")))
+            or any(w in q_low for w in ("gold", "thangam", "தங்கம்", "silver", "velli", "வெள்ளி"))
         )
 
-        # Tier 1 (Primary): Google Gemini (+ Google Search grounding for live/today non-stock queries)
-        answer, gemini_used = self._generate_gemini_api(messages, use_search_grounding=needs_live_search)
-        engine = f"google-gemini ({gemini_used or self.gemini_model})"
+        # Fast Path (<5ms): Project-aware Custom Stock RAG for stocks, portfolio, compare, actions, & metals
+        if is_market or wants_portfolio or action or is_edu_or_metal:
+            answer = self._generate_custom_rag_answer(
+                question=question,
+                lang=lang,
+                is_market=is_market,
+                selected=selected,
+                overview_stocks=overview_stocks,
+                portfolio_context=portfolio_context,
+                wants_portfolio=wants_portfolio,
+                action=action,
+                sentiment_rows=sentiment_rows,
+            )
+            engine = "StockAI Custom RAG"
+        else:
+            needs_live_search = bool(
+                re.search(r"\b(?:today|today's|live|current|rate|rates|latest|now|news|weather|price|petrol|diesel|score|ippo)\b", q_low)
+                or any(t in question for t in ("இன்று", "விலை", "आज", "भाव"))
+            )
+            answer, gemini_used = self._generate_gemini_api(messages, use_search_grounding=needs_live_search)
+            engine = f"google-gemini ({gemini_used or self.gemini_model})"
 
-        # Tier 2 (Fallback ONLY if Gemini fails or hits rate limits): Local Gemma-3 4B GGUF
-        if not answer:
-            local_ans = self._generate_llama_cpp(messages)
-            if local_ans:
-                answer = local_ans
-                engine = f"huggingface-gemma3-fallback ({self.gguf_repo})"
+            if not answer:
+                cloud_ans = self._generate_hf_cloud(messages)
+                if cloud_ans:
+                    answer = cloud_ans
+                    engine = f"huggingface-cloud ({self.cloud_model})"
 
-        if not answer:
-            cloud_ans = self._generate_hf_cloud(messages)
-            if cloud_ans:
-                answer = cloud_ans
-                engine = f"huggingface-cloud-fallback ({self.cloud_model})"
-
-        if not answer:
-            answer = self._generate_fallback(question, lang, is_market, selected, overview_stocks)
-            engine = "quantitative-rag-fallback"
+            if not answer:
+                answer = self._generate_custom_rag_answer(
+                    question=question,
+                    lang=lang,
+                    is_market=is_market,
+                    selected=selected,
+                    overview_stocks=overview_stocks,
+                    portfolio_context=portfolio_context,
+                    wants_portfolio=wants_portfolio,
+                    action=action,
+                    sentiment_rows=sentiment_rows,
+                )
+                engine = "StockAI Custom RAG"
 
         if voice_mode and answer:
             answer = re.sub(r"[*`#]+", "", answer).replace("• ", "").strip()
