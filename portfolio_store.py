@@ -659,6 +659,8 @@ class UserPortfolioStore:
                 (clean_email, clean_email),
             ).fetchone()
             if user_row is None:
+                user_row = self._restore_from_cloud(conn, clean_email)
+            if user_row is None:
                 uname = self._make_unique_username(conn, clean_email.split("@")[0])
                 cur = conn.execute(
                     """
@@ -707,6 +709,8 @@ class UserPortfolioStore:
                 "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
                 (clean_email, clean_email),
             ).fetchone()
+            if user_row is None:
+                user_row = self._restore_from_cloud(conn, clean_email)
             if user_row is None:
                 uname = self._make_unique_username(conn, clean_email.split("@")[0])
                 cur = conn.execute(
@@ -829,10 +833,14 @@ class UserPortfolioStore:
             conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, current_user_id))
             user_row = conn.execute("SELECT * FROM users WHERE id = ?", (current_user_id,)).fetchone()
             conn.commit()
+            if user_row is not None:
+                self._cloud.upsert_user(user_row)
             return {"verified": True, "purpose": "link_phone", "phone": phone, "user": self._serialize_user(user_row)}
 
         user_row = conn.execute("SELECT * FROM users WHERE phone = ? OR login_id = ?", (phone, phone)).fetchone()
         if clean_purpose == "login":
+            if user_row is None:
+                user_row = self._restore_from_cloud(conn, phone)
             if user_row is None:
                 conn.commit()
                 return {

@@ -353,6 +353,12 @@ function syncUserProfileUI() {
   }
   const toggleLinkBtn = document.getElementById("toggleLinkPhoneBtn");
   if (toggleLinkBtn) toggleLinkBtn.textContent = u.phone ? "Update Phone" : "Link Phone";
+  const lcPh = document.getElementById("lcValPhone");
+  if (lcPh) lcPh.textContent = u.phone || "Add phone";
+  const lcEm = document.getElementById("lcValEmail");
+  if (lcEm) lcEm.textContent = u.email || u.login_id || "Add email";
+  const lcNm = document.getElementById("lcUserName");
+  if (lcNm) lcNm.textContent = fullName || email || "Trader";
 }
 
 async function fetchRealUserProfile({ phone = "", countryCode = "+91", token = "" } = {}) {
@@ -4649,7 +4655,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=74").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=75").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
