@@ -4079,6 +4079,79 @@ function setupFaqAccordion() {
   });
 }
 
+function renderMorningBrief(stocks) {
+  const list = Array.isArray(stocks) ? stocks : [];
+  if (!list.length) return;
+  const dateEl = document.getElementById("morningBriefDate");
+  const macroEl = document.getElementById("mbMacroText");
+  const moverEl = document.getElementById("mbMoverText");
+  const moodEl = document.getElementById("mbMoodText");
+
+  const inStocks = list.filter((s) => s.market_group === "India Top 50");
+  const usStocks = list.filter((s) => s.market_group === "US Top 100");
+  const gold = list.find((s) => s.ticker === "GC=F");
+  const avgPct = (arr) => arr.length ? arr.reduce((a, s) => a + Number(s.daily_return_pct || 0), 0) / arr.length : 0;
+
+  if (dateEl && state.overview && state.overview.latest_market_date) {
+    dateEl.textContent = state.overview.latest_market_date;
+  }
+  if (macroEl) {
+    const inAvg = avgPct(inStocks);
+    const usAvg = avgPct(usStocks);
+    const gTxt = gold ? ` · Gold ${fmtSigned(gold.daily_return_pct)}` : "";
+    macroEl.innerHTML = `US <span class="${usAvg >= 0 ? "pos" : "neg"}">${fmtSigned(usAvg)}</span> · India <span class="${inAvg >= 0 ? "pos" : "neg"}">${fmtSigned(inAvg)}</span>${gTxt}`;
+  }
+  if (moverEl) {
+    const sorted = [...list].sort((a, b) => Number(b.daily_return_pct || 0) - Number(a.daily_return_pct || 0));
+    const topG = sorted[0];
+    const topL = sorted[sorted.length - 1];
+    moverEl.innerHTML = `${escapeHtml(topG.ticker.replace(".NS", ""))} <span class="pos">${fmtSigned(topG.daily_return_pct)}</span> · ${escapeHtml(topL.ticker.replace(".NS", ""))} <span class="neg">${fmtSigned(topL.daily_return_pct)}</span>`;
+  }
+  if (moodEl) {
+    const m = computeSpeedometerMetrics(list, null);
+    moodEl.innerHTML = `<span class="${m.zoneClass}">${m.score}/100 (${m.statusLabel})</span> · ${list.filter((s) => s.trend_signal === "Bullish").length}/${list.length} Bullish`;
+  }
+}
+
+async function loadEarningsStrip(retryIfWarming = true) {
+  const card = document.getElementById("earningsStripCard");
+  const box = document.getElementById("earningsStripList");
+  if (!card || !box || state.offlineMode) return;
+  try {
+    const res = await apiGetCached("/api/earnings", 300000);
+    const items = (res && Array.isArray(res.items)) ? res.items : [];
+    if (!items.length) {
+      card.classList.add("hidden");
+      if (res && res.warming && retryIfWarming) {
+        setTimeout(() => {
+          __apiMemCache.delete("/api/earnings");
+          loadEarningsStrip(false);
+        }, 3500);
+      }
+      return;
+    }
+    card.classList.remove("hidden");
+    box.innerHTML = items.map((it) => {
+      const shortT = escapeHtml(String(it.ticker || "").replace(".NS", ""));
+      const dLabel = it.days_away === 0 ? "Today" : (it.days_away === 1 ? "Tomorrow" : it.earnings_date);
+      return `
+        <button type="button" class="earnings-pill" data-earn-ticker="${escapeHtml(it.ticker)}">
+          ${renderStockLogoHtml(it.ticker, it.company_name || "", "stock-logo-xs")}
+          <span class="earnings-pill-meta">
+            <span class="earnings-pill-sym">${shortT}</span>
+            <span class="earnings-pill-date">${escapeHtml(dLabel)}</span>
+          </span>
+        </button>
+      `;
+    }).join("");
+    box.querySelectorAll(".earnings-pill").forEach((b) => {
+      b.addEventListener("click", () => jumpToAsset(b.dataset.earnTicker));
+    });
+  } catch {
+    card.classList.add("hidden");
+  }
+}
+
 function renderDailyHfUpdate(ov) {
   if (!ov) return;
   const dateEl = document.getElementById("dailyHfDate");
@@ -4139,6 +4212,7 @@ async function bootstrap(forceRefresh = false) {
     renderNetModeUI();
     if (state.user) syncUserProfileUI();
     renderDailyHfUpdate(state.overview);
+    renderMorningBrief(state.overview.stocks);
     renderLiveMarquee(state.overview.stocks);
     renderTickerStrip();
     renderMarketSparks(state.overview.stocks);
@@ -4205,6 +4279,7 @@ async function bootstrap(forceRefresh = false) {
     scheduleIdle(() => {
       if (!state.overview) return;
       renderMarketMoodIndex(state.overview.stocks, state.stockDetail, true);
+      loadEarningsStrip();
       setupFeatureCarousel(state.overview.stocks);
       renderMarketSparks(state.overview.stocks);
       renderTodaysMovers("gainers");
@@ -4748,7 +4823,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=79").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=80").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

@@ -478,6 +478,10 @@ _LIVE_QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _LIVE_QUOTE_LOCK = threading.RLock()
 _BG_REFRESH_LOCK = threading.Lock()
 _BG_REFRESH_RUNNING = False
+_EARNINGS_CACHE: Dict[str, Tuple[float, Optional[str]]] = {}
+_EARNINGS_LOCK = threading.RLock()
+_BG_EARNINGS_RUNNING = False
+_EARNINGS_TTL_SEC = 21600
 _BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     "Accept": "application/json,text/plain,*/*",
@@ -880,6 +884,98 @@ def fetch_live_quote(
             _LIVE_QUOTE_CACHE[t] = (time.time(), rec)
         return dict(rec)
     return None
+
+
+def _fetch_single_earnings_date(ticker: str) -> Optional[str]:
+    t = str(ticker or "").strip().upper()
+    if not t or t.endswith("=F") or t.endswith("-USD"):
+        return None
+    yf_mod = _get_yf()
+    if yf_mod is None:
+        return None
+    try:
+        cal = yf_mod.Ticker(t).calendar
+        if not isinstance(cal, dict):
+            return None
+        ed = cal.get("Earnings Date")
+        if isinstance(ed, list) and ed:
+            ed = ed[0]
+        if isinstance(ed, dt.datetime):
+            ed = ed.date()
+        if isinstance(ed, dt.date):
+            return ed.isoformat()
+        if isinstance(ed, str) and len(ed) >= 10:
+            return ed[:10]
+    except Exception:
+        return None
+    return None
+
+
+def get_cached_earnings_snapshot(tickers: List[str]) -> Tuple[Dict[str, str], List[str]]:
+    now = time.time()
+    out: Dict[str, str] = {}
+    missing: List[str] = []
+    with _EARNINGS_LOCK:
+        for raw in tickers or []:
+            t = str(raw or "").strip().upper()
+            if not t or t.endswith("=F") or t.endswith("-USD"):
+                continue
+            cached = _EARNINGS_CACHE.get(t)
+            if cached and (now - cached[0]) < _EARNINGS_TTL_SEC:
+                if cached[1]:
+                    out[t] = cached[1]
+            else:
+                missing.append(t)
+    return out, missing
+
+
+def fetch_upcoming_earnings(tickers: List[str], max_seconds: float = 2.2) -> Dict[str, str]:
+    out, missing = get_cached_earnings_snapshot(tickers)
+    if not missing:
+        return out
+    targets = missing[:8]
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+    futs = {pool.submit(_fetch_single_earnings_date, t): t for t in targets}
+    ts_now = time.time()
+    try:
+        for fut in concurrent.futures.as_completed(futs, timeout=max(0.5, float(max_seconds))):
+            t = futs[fut]
+            try:
+                d_str = fut.result(timeout=0.1)
+            except Exception:
+                d_str = None
+            with _EARNINGS_LOCK:
+                _EARNINGS_CACHE[t] = (ts_now, d_str)
+            if d_str:
+                out[t] = d_str
+    except concurrent.futures.TimeoutError:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return out
+
+
+def trigger_background_earnings_fetch(tickers: List[str]) -> None:
+    global _BG_EARNINGS_RUNNING
+    _, missing = get_cached_earnings_snapshot(tickers)
+    if not missing:
+        return
+    with _EARNINGS_LOCK:
+        if _BG_EARNINGS_RUNNING:
+            return
+        _BG_EARNINGS_RUNNING = True
+
+    def _worker() -> None:
+        global _BG_EARNINGS_RUNNING
+        try:
+            fetch_upcoming_earnings(missing, max_seconds=6.0)
+        except Exception:
+            pass
+        finally:
+            with _EARNINGS_LOCK:
+                _BG_EARNINGS_RUNNING = False
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def generate_synthetic_ohlcv(company: Dict[str, Any], dates: List[dt.date], seed: int) -> List[Dict[str, Any]]:

@@ -7067,3 +7067,109 @@ html, body, .app-shell, .main-content, .tab-panel {
     animation: none;
   }
 }
+
+/* AI Morning Brief & Upcoming Earnings Strip */
+.morning-brief-card {
+  padding: 13px 14px;
+  margin-bottom: 12px;
+}
+
+.mb-bullet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mb-bullet-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.mb-bullet-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mb-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #3979ED;
+  flex-shrink: 0;
+}
+
+.mb-val {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary, #F8FAFC);
+  min-width: 0;
+}
+
+.earnings-strip-card {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.earnings-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.earnings-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(107, 156, 255, 0.28);
+  background: rgba(57, 121, 237, 0.1);
+  color: var(--text-primary, #F8FAFC);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.earnings-pill:active { transform: scale(0.96); }
+
+.earnings-pill-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.earnings-pill-sym {
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.earnings-pill-date {
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #6B9CFF;
+}
+
+[data-theme="light"] .earnings-pill {
+  background: rgba(57, 121, 237, 0.08);
+  border-color: rgba(57, 121, 237, 0.24);
+  color: #0F172A;
+}
+
+[data-theme="light"] .earnings-pill-date {
+  color: #2563EB;
+}

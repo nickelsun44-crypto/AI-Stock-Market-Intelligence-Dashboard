@@ -42,10 +42,13 @@ from stock_ai_pipeline import (
     fast_incremental_refresh,
     fetch_live_quote,
     fetch_live_quotes_batch,
+    fetch_upcoming_earnings,
+    get_cached_earnings_snapshot,
     get_cached_quotes_snapshot,
     latest_trading_date,
     run_pipeline,
     search_yahoo_symbols,
+    trigger_background_earnings_fetch,
     trigger_background_quote_refresh,
 )
 
@@ -1394,6 +1397,46 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
         if path == "/api/push/config":
             cfg = _vapid_config()
             self._send_json({"vapid_public_key": cfg["public_key"], "web_push_enabled": cfg["enabled"]})
+            return
+
+        if path == "/api/earnings":
+            latest_map = DATA_STORE.latest_by_ticker()
+            wl = PORTFOLIO_STORE.list_watchlist(latest_map)
+            bellwethers = ["TCS.NS", "RELIANCE.NS", "INFY.NS", "HDFCBANK.NS", "AAPL", "MSFT", "NVDA", "TSLA"]
+            target_tickers = [w["ticker"] for w in wl if not w["ticker"].endswith(("=F", "-USD"))]
+            if not target_tickers:
+                target_tickers = bellwethers
+            target_tickers = target_tickers[:8]
+            cached_map, missing = get_cached_earnings_snapshot(target_tickers)
+            if not cached_map and missing:
+                cached_map = fetch_upcoming_earnings(target_tickers, max_seconds=2.2)
+                _, missing = get_cached_earnings_snapshot(target_tickers)
+            if missing:
+                trigger_background_earnings_fetch(missing)
+            today_d = dt.date.today()
+            items = []
+            for t in target_tickers:
+                ed_str = cached_map.get(t)
+                if not ed_str:
+                    continue
+                try:
+                    ed_dt = dt.date.fromisoformat(ed_str[:10])
+                    days_away = (ed_dt - today_d).days
+                    if days_away < -1:
+                        continue
+                except Exception:
+                    days_away = None
+                meta = latest_map.get(t) or {}
+                items.append(
+                    {
+                        "ticker": t,
+                        "company_name": meta.get("company_name") or t,
+                        "earnings_date": ed_str[:10],
+                        "days_away": days_away,
+                    }
+                )
+            items.sort(key=lambda x: x["earnings_date"])
+            self._send_json({"items": items, "warming": bool(missing)})
             return
 
         if path == "/api/alerts":

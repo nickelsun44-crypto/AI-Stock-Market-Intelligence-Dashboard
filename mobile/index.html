@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=79" />
+  <link rel="stylesheet" href="/styles.css?v=80" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -527,6 +527,28 @@
               </span>
               <span>Tap to View →</span>
             </button>
+
+            <!-- 3-Bullet AI Morning Brief (Instant Cached Snapshot) -->
+            <article class="card-block morning-brief-card" id="aiMorningBriefCard">
+              <div class="ai-card-head" style="margin-bottom:8px;">
+                <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg> AI Morning Brief</span>
+                <span class="engine-pill" id="morningBriefDate">Today</span>
+              </div>
+              <ul class="mb-bullet-list" id="morningBriefList">
+                <li class="mb-bullet-row"><span class="mb-label">Macro Trend</span><span class="mb-val" id="mbMacroText">Syncing market breadth...</span></li>
+                <li class="mb-bullet-row"><span class="mb-label">Top Mover</span><span class="mb-val" id="mbMoverText">Calculating gainers &amp; laggards...</span></li>
+                <li class="mb-bullet-row"><span class="mb-label">Market Mood</span><span class="mb-val" id="mbMoodText">Computing composite signal...</span></li>
+              </ul>
+            </article>
+
+            <!-- Upcoming Watchlist Earnings Strip -->
+            <article class="card-block earnings-strip-card hidden" id="earningsStripCard">
+              <div class="ai-card-head" style="margin-bottom:8px;">
+                <span class="icon-label"><svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Upcoming Earnings</span>
+                <span class="muted" style="font-size:0.7rem;font-weight:600;">Watchlist &amp; Bellwethers</span>
+              </div>
+              <div class="earnings-strip" id="earningsStripList"></div>
+            </article>
 
             <!-- Daily Auto-Updated Market Pulse -->
             <article class="card-block daily-hf-card" id="dailyHfCard">
@@ -1668,7 +1690,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=79" defer></script>
-  <script src="/app.js?v=79" defer></script>
+  <script src="/otp-service.js?v=80" defer></script>
+  <script src="/app.js?v=80" defer></script>
 </body>
 </html>
