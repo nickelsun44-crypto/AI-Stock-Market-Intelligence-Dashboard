@@ -1972,6 +1972,88 @@ function bindAuthEvents() {
 
 /* ---------------- ONLINE / OFFLINE MODE ---------------- */
 
+function getTzParts(date, timeZone) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  const parts = fmt.formatToParts(date);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  const hr = Number(map.hour === "24" ? 0 : map.hour);
+  const min = Number(map.minute || 0);
+  return { weekday: map.weekday || "Mon", hour: hr, minute: min, totalMin: hr * 60 + min };
+}
+
+function getMarketStatus(ticker, nowInput = null) {
+  const raw = String(ticker || state.activeTicker || "RELIANCE.NS").trim().toUpperCase();
+  const now = nowInput instanceof Date ? nowInput : new Date(Date.now() + (state.clockOffsetMs || 0));
+
+  if (raw.endsWith("-USD")) {
+    return { isOpen: true, marketLabel: "24/7", statusText: "Market Live", nextOpenText: "" };
+  }
+
+  const isIndia = raw.endsWith(".NS") || raw.endsWith(".BO") || raw.includes("NSE") || raw.includes("BSE");
+  if (isIndia) {
+    const p = getTzParts(now, "Asia/Kolkata");
+    const isWeekday = !["Sat", "Sun"].includes(p.weekday);
+    const isOpen = isWeekday && p.totalMin >= (9 * 60 + 15) && p.totalMin < (15 * 60 + 30);
+    let nextOpenText = "";
+    if (!isOpen) {
+      if (isWeekday && p.totalMin < (9 * 60 + 15)) nextOpenText = "Opens 9:15 AM IST";
+      else if (["Fri", "Sat", "Sun"].includes(p.weekday)) nextOpenText = "Opens Mon 9:15 AM IST";
+      else nextOpenText = "Opens 9:15 AM IST";
+    }
+    return {
+      isOpen,
+      marketLabel: "NSE/BSE",
+      statusText: isOpen ? "Market Live" : "Market Closed",
+      nextOpenText
+    };
+  }
+
+  // US stocks (NYSE/Nasdaq): 9:30 AM - 4:00 PM America/New_York (handles EDT/EST DST automatically)
+  const ny = getTzParts(now, "America/New_York");
+  const isWeekday = !["Sat", "Sun"].includes(ny.weekday);
+  const isOpen = isWeekday && ny.totalMin >= (9 * 60 + 30) && ny.totalMin < (16 * 60);
+
+  let nextOpenText = "";
+  if (!isOpen) {
+    // Determine whether NY is currently in EDT (UTC-4 -> 7:00 PM IST) or EST (UTC-5 -> 8:00 PM IST)
+    const tzName = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "short" })
+      .formatToParts(now)
+      .find((x) => x.type === "timeZoneName");
+    const isDst = tzName && /EDT/i.test(tzName.value);
+    const openIstTime = isDst ? "7:00 PM IST" : "8:00 PM IST";
+    if (["Fri", "Sat", "Sun"].includes(ny.weekday) && !(ny.weekday === "Fri" && ny.totalMin < 9 * 60 + 30)) {
+      nextOpenText = `Opens Mon ${openIstTime}`;
+    } else {
+      nextOpenText = `Opens ${openIstTime}`;
+    }
+  }
+  return {
+    isOpen,
+    marketLabel: "US Market",
+    statusText: isOpen ? "Market Live" : "Market Closed",
+    nextOpenText
+  };
+}
+
+function updateHeroMarketStatus(ticker) {
+  const el = document.getElementById("heroMarketStatus");
+  if (!el) return;
+  const st = getMarketStatus(ticker);
+  const cls = st.isOpen ? "is-open" : "is-closed";
+  el.className = `mkt-status-pill ${cls}`;
+  const label = st.isOpen ? "Market Live" : (st.nextOpenText ? `Market Closed · ${st.nextOpenText}` : "Market Closed");
+  el.innerHTML = `<span class="mkt-status-dot ${cls}" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+}
+
 function renderNetModeUI() {
   const btn = document.getElementById("netModeBtn");
   const refreshBtn = document.getElementById("refreshBtn");
@@ -1988,16 +2070,19 @@ function renderNetModeUI() {
     const syncEpoch = Number(state.overview.last_loaded_epoch_ms) || (Date.now() + (state.clockOffsetMs || 0));
     const syncDate = new Date(syncEpoch);
     const hhmmss = syncDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
-    const mktDate = state.overview.latest_market_date || "Live";
+    const mktDate = state.overview.latest_market_date || "Latest";
+    const st = getMarketStatus(state.activeTicker);
+    const statusBadge = st.isOpen ? "Market Live" : `Market Closed${st.nextOpenText ? ` (${st.nextOpenText})` : ""}`;
     const isDesktop = window.innerWidth >= 920;
     if (state.offlineMode) {
       document.getElementById("lastLoadedText").textContent = `${state.overview.count} Assets · Offline Cached`;
     } else if (isDesktop) {
       const userTag = state.user ? `${state.user.full_name} · ` : "";
-      document.getElementById("lastLoadedText").textContent = `${userTag}${state.overview.count} Assets · Live ${mktDate} · Synced ${hhmmss}`;
+      document.getElementById("lastLoadedText").textContent = `${userTag}${state.overview.count} Assets · ${statusBadge} · Synced ${hhmmss}`;
     } else {
-      document.getElementById("lastLoadedText").textContent = `Live ${mktDate} · ${hhmmss}`;
+      document.getElementById("lastLoadedText").textContent = `${st.statusText} · ${mktDate}`;
     }
+    updateHeroMarketStatus(state.activeTicker);
   }
 }
 
@@ -2429,6 +2514,8 @@ async function loadStockDetail(ticker, forceRefresh = false) {
       }
 
       renderMarketMoodIndex(state.overview ? state.overview.stocks : [], d, glideSpeedo);
+      updateHeroMarketStatus(d.ticker);
+      renderNetModeUI();
       drawAllCharts();
     });
   };
@@ -2466,6 +2553,7 @@ async function loadStockDetail(ticker, forceRefresh = false) {
         chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
         chgEl.textContent = `${fmtSigned(ovItem.daily_return_pct)} ${ovItem.is_stale ? "· Cached" : "today"}`;
         updateWatchButton();
+        updateHeroMarketStatus(ovItem.ticker);
       }
     }
   }
@@ -3248,13 +3336,15 @@ async function loadPortfolioTab() {
       const row = document.createElement("div");
       row.className = "alert-row";
       const targetText = w.target_price ? ` · Target ${sym}${w.target_price.toFixed(0)} ${w.target_triggered ? "🔥 HIT" : ""}` : "";
+      const wst = getMarketStatus(w.ticker);
+      const wDotCls = wst.isOpen ? "is-open" : "is-closed";
       row.innerHTML = `
         <div class="sc-top" style="margin-bottom:0;">
           <div class="stock-row-identity">
             ${renderStockLogoHtml(w.ticker, w.company_name || "", "stock-logo-sm")}
             <div class="stock-row-text">
               <strong>${w.ticker}</strong> <span class="${cls}" style="font-size:0.78rem;">${sym}${w.close.toFixed(2)} (${fmtSigned(w.daily_return_pct)})</span>
-              <div class="muted stock-row-name" style="font-size:0.72rem;">RSI ${w.rsi_14.toFixed(1)} · ${w.trend_signal}${targetText}</div>
+              <div class="muted stock-row-name" style="font-size:0.72rem;display:flex;align-items:center;gap:5px;"><span class="mkt-status-dot ${wDotCls}" aria-hidden="true"></span><span>${wst.statusText}</span> · RSI ${w.rsi_14.toFixed(1)} · ${w.trend_signal}${targetText}</div>
             </div>
           </div>
           <button type="button" class="del-btn">✕</button>
@@ -3581,8 +3671,9 @@ function computeSpeedometerMetrics(stocks, detail) {
 
     const shortT = String(detail.ticker || "STOCK").replace(".NS", "");
     const verdict = `${shortT} rates ${statusLabel} (${score}/100) — ${lt.trend_signal || "Neutral"} trend, RSI ${rsi.toFixed(0)}, AI sentiment ${avgSent >= 0 ? "+" : ""}${avgSent.toFixed(2)}.`;
+    const stMkt = getMarketStatus(detail.ticker);
     return {
-      tickerLabel: `${shortT} · ${detail.is_stale ? "Cached" : "Live"}`,
+      tickerLabel: `${shortT} · ${stMkt.statusText}`,
       score,
       momentum,
       technicals,
@@ -4000,7 +4091,8 @@ function renderDailyHfUpdate(ov) {
   const hero3dStat = document.getElementById("hero3dLiveStat");
   if (hero3dStat && ov.stocks && ov.stocks.length) {
     const bullCnt = ov.stocks.filter((s) => s.trend_signal === "Bullish").length;
-    hero3dStat.textContent = `${bullCnt}/${ov.stocks.length} Assets Bullish · ${mktDate || "Live"}`;
+    const stHdr = getMarketStatus(state.activeTicker);
+    hero3dStat.textContent = `${bullCnt}/${ov.stocks.length} Assets Bullish · ${stHdr.statusText}`;
   }
 
   const brief = ov.daily_llm_brief || {};
@@ -4027,7 +4119,8 @@ async function bootstrap(forceRefresh = false) {
       const lbl = document.getElementById("lastLoadedText");
       if (lbl && lbl.textContent.includes("Syncing")) {
         const cnt = (state.overview && state.overview.count) || 162;
-        lbl.textContent = `${cnt} Assets · Live`;
+        const stCap = getMarketStatus(state.activeTicker);
+        lbl.textContent = `${cnt} Assets · ${stCap.statusText}`;
       }
     }, 3500);
   }
@@ -4655,7 +4748,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=77").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=78").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
