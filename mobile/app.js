@@ -2321,8 +2321,8 @@ function updateWatchButton() {
 function formatUserFriendlyEngine(raw) {
   const txt = String(raw || "").trim();
   const lower = txt.toLowerCase();
-  if (!txt || lower.includes("fallback") || lower.includes("lexicon") || lower.includes("offline") || lower.includes("local-nlp")) {
-    return "StockAI Intelligence";
+  if (!txt || lower.includes("fallback") || lower.includes("lexicon") || lower.includes("offline") || lower.includes("local-nlp") || lower.includes("gemini")) {
+    return "StockAI Custom RAG";
   }
   return txt;
 }
@@ -2862,7 +2862,7 @@ async function askAssistant(question) {
 
     const thinking = document.createElement("div");
   thinking.className = "chat-msg assistant";
-  thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis · Google Gemini 4 Neon</div><div class="chat-bubble muted">Thinking with Gemini 4 Neon...</div>`;
+  thinking.innerHTML = `<div class="chat-meta">AI Stock Analysis · StockAI Custom RAG</div><div class="chat-bubble muted">Analyzing live market &amp; portfolio data...</div>`;
   feed.appendChild(thinking);
   thinking.scrollIntoView({ behavior: "smooth", block: "end" });
 
@@ -2886,7 +2886,7 @@ async function askAssistant(question) {
     state.chatHistory.push({ role: "assistant", content: answerText });
     if (state.chatHistory.length > 10) state.chatHistory = state.chatHistory.slice(-10);
 
-    const metaParts = [formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"), data.language_detected || "auto"];
+    const metaParts = [formatUserFriendlyEngine(data.engine || "StockAI Custom RAG"), data.language_detected || "auto"];
     if (refs) metaParts.push(`Assets: ${refs}`);
     const discHtml = data.disclaimer ? `<div class="chat-disclaimer">${escapeHtml(data.disclaimer)}</div>` : "";
     thinking.innerHTML = `
@@ -2963,11 +2963,11 @@ function setupVoiceInput() {
 
       const aDiv = document.createElement("div");
       aDiv.className = "chat-msg assistant";
-      aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"))} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
+      aDiv.innerHTML = `<div class="chat-meta">${escapeHtml(formatUserFriendlyEngine(data.engine || "StockAI Custom RAG"))} · ${escapeHtml(data.language_detected || "auto")}</div><div class="chat-bubble">${formatChatMarkdown(ans)}</div>`;
       feed.appendChild(aDiv);
 
       document.getElementById("orbReplyBox").innerHTML =
-        `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(formatUserFriendlyEngine(data.engine || "Gemini 4 Neon"))} · ${escapeHtml(data.language_detected || "auto")}</div>` +
+        `<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">${escapeHtml(formatUserFriendlyEngine(data.engine || "StockAI Custom RAG"))} · ${escapeHtml(data.language_detected || "auto")}</div>` +
         formatChatMarkdown(ans);
 
       if (data.action) {
@@ -2981,7 +2981,7 @@ function setupVoiceInput() {
         return;
       }
 
-      if (state.orbOpen) setOrbState("speaking", "Speaking Gemini 4 Neon response...");
+      if (state.orbOpen) setOrbState("speaking", "Speaking StockAI RAG response...");
       speakText(ans, data.language_detected, () => {
         if (state.orbOpen) {
           setOrbState("", "Tap orb to speak again");
@@ -2989,7 +2989,7 @@ function setupVoiceInput() {
         }
       });
     } catch {
-      setOrbState("", "Error reaching Gemini assistant — type below or tap orb to retry");
+      setOrbState("", "Error reaching StockAI assistant — type below or tap orb to retry");
     }
   };
 
@@ -3027,7 +3027,7 @@ function setupVoiceInput() {
     micBtn.classList.add("listening");
     if (state.orbOpen) {
       document.getElementById("orbTranscript").textContent = "Listening...";
-      setOrbState("listening", "Listening... Speak now (Gemini 4 Neon Ready)");
+      setOrbState("listening", "Listening... Speak now (StockAI RAG Ready)");
     }
     try {
       rec.start();
@@ -3919,7 +3919,7 @@ function setupWeeklyDigestModal(stocks) {
       head.textContent = "02 · Top Movers & AI Signals";
       body.innerHTML = `<ul class="guide-list" style="color:var(--text);font-size:0.86rem;line-height:1.65;">` +
         gainers.map((s) => `<li><strong>${s.ticker} (${escapeHtml(s.company_name)})</strong> gained <span class="pos">${fmtSigned(s.daily_return_pct)}</span> today with RSI14 at ${s.rsi_14.toFixed(1)} and AI Sentiment <strong>${s.avg_sentiment >= 0 ? "+" : ""}${s.avg_sentiment.toFixed(2)}</strong>.</li>`).join("") +
-        `<li>Gold (GC=F), Silver (SI=F) &amp; Copper (HG=F) futures remain directly queryable in Tamil, Tanglish &amp; English via Gemini Voice AI.</li>` +
+        `<li>Gold (GC=F), Silver (SI=F) &amp; Copper (HG=F) futures remain directly queryable in Tamil, Tanglish &amp; English via StockAI Voice AI.</li>` +
         `</ul>`;
     } else {
       head.textContent = "03 · Key Market Events & Catalysts";
@@ -4463,7 +4463,7 @@ function bindEvents() {
     const lbl = document.getElementById("orbStateLabel");
     if (lbl) {
       lbl.textContent = perm.granted
-        ? "Mic ready (Gemini 4 Neon Active) — tap orb to speak"
+        ? "Mic ready (StockAI Custom RAG Active) — tap orb to speak"
         : `${perm.reason} Use the text input below.`;
     }
   });
@@ -4655,7 +4655,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=76").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=77").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

@@ -1124,12 +1124,80 @@ class HuggingFaceStockAssistant:
                     return f"Innaiku silver rate ${usd_oz:,.2f} per ounce ({chg:+.2f}%), India la 1kg approx ₹{inr_kg:,.0f} iruku."
                 return f"Today's live global silver rate is ${usd_oz:,.2f} per ounce ({chg:+.2f}%), approximately ₹{inr_kg:,.0f} per kg in India."
 
-        if "stock" in q_low and ("enna" in q_low or "ena" in q_low or "what is" in q_low):
+        if re.search(r"\b(stock\s+na\s+enna|what\s+is\s+(?:a\s+)?stock|stock\s+meaning|pangu\s+na\s+enna)\b", q_low):
             if lang == "tanglish":
                 return "Stock na oru company oda chinna ownership share dhaan. Neenga oru company oda stock vaangina, antha company profit la ungalukum oru pangu kidaikum."
             if lang == "tamil":
                 return "பங்கு (Stock) என்பது ஒரு நிறுவனத்தின் உரிமையில் ஒரு சிறிய பகுதியாகும். ஒரு நிறுவனத்தின் பங்கை வாங்கும்போது அதன் வளர்ச்சியில் நீங்களும் பங்குதாரர் ஆகிறீர்கள்."
             return "A stock represents a share of ownership in a company. When you buy a stock, you own a small piece of that company and participate in its growth."
+
+        wants_buy_rec = bool(
+            re.search(r"\b(vaangalam|vangalam|vaanga|vanga|invest|recommend|suggest|best\s+stock|top\s+stock|which\s+stock|enna\s+stock|ena\s+stock|amount|budget)\b", q_low)
+        )
+        if wants_buy_rec and overview_stocks:
+            # Extract optional budget number (e.g. 5000, 10k, 1lakh)
+            budget = None
+            m_k = re.search(r"(\d+(?:\.\d+)?)\s*k\b", q_low)
+            m_l = re.search(r"(\d+(?:\.\d+)?)\s*(?:lakh|lac)\b", q_low)
+            m_n = re.search(r"(?:₹|\$|rs\.?\s*|inr\s*)?(\d[\d,]{2,}(?:\.\d+)?)", q_low)
+            if m_l:
+                budget = float(m_l.group(1)) * 100000.0
+            elif m_k:
+                budget = float(m_k.group(1)) * 1000.0
+            elif m_n:
+                budget = float(m_n.group(1).replace(",", ""))
+
+            pool = list(overview_stocks)
+            if any(w in q_low for w in ("india", "nse", "nifty", "inr", "rupee", "rupees")):
+                pool = [s for s in pool if s.get("currency") == "INR"] or pool
+            elif any(w in q_low for w in ("us", "usa", "nasdaq", "dollar", "usd")):
+                pool = [s for s in pool if s.get("currency") == "USD"] or pool
+            if budget and budget > 0:
+                affordable = [s for s in pool if 0 < float(s.get("close", 0)) <= budget]
+                if affordable:
+                    pool = affordable
+
+            ranked = sorted(
+                pool,
+                key=lambda s: (
+                    (15 if s.get("trend_signal") == "Bullish" else -10)
+                    + float(s.get("avg_sentiment", 0)) * 38
+                    + float(s.get("period_return_pct", 0)) * 0.35
+                    + (8 if 42 <= float(s.get("rsi_14", 50)) <= 66 else 0)
+                ),
+                reverse=True,
+            )[:3]
+
+            budget_note = f" (Budget ₹{budget:,.0f})" if budget and budget > 0 else ""
+            if lang == "tanglish":
+                hdr = f"**StockAI RAG Investment Picks{budget_note}:** Ippo trend, RSI & AI sentiment base panni intha strong stocks paarkalam:"
+            elif lang == "tamil":
+                hdr = f"**StockAI RAG முதலீட்டு பரிந்துரைகள்{budget_note}:** தற்போதைய போக்கு மற்றும் AI மதிப்பீட்டின் அடிப்படையில் சிறந்த பங்குகள்:"
+            else:
+                hdr = f"**StockAI RAG Top Picks{budget_note}:** Ranked by Bullish trend, RSI momentum & AI sentiment:"
+
+            out_lines = [hdr]
+            for s in ranked:
+                cur = self._currency_symbol(s.get("currency", "INR"))
+                px = float(s.get("close", 0))
+                score, rating = self._signal_rating(s)
+                qty_note = f" (~{int(budget // px)} shares)" if budget and px > 0 and budget >= px else ""
+                if lang == "tanglish":
+                    out_lines.append(
+                        f"• **{s['ticker']} ({s['company_name']})** — {cur}{px:,.2f}{qty_note} ({s['daily_return_pct']:+.2f}% 1D, {s['period_return_pct']:+.1f}% 6M). "
+                        f"Signal **{rating} ({score}/100)**, RSI {s['rsi_14']:.0f}, AI Sentiment {s['avg_sentiment']:+.2f}."
+                    )
+                elif lang == "tamil":
+                    out_lines.append(
+                        f"• **{s['ticker']} ({s['company_name']})** — {cur}{px:,.2f}{qty_note} ({s['daily_return_pct']:+.2f}% 1 நாள்). "
+                        f"மதிப்பீடு **{rating} ({score}/100)**, RSI {s['rsi_14']:.0f}."
+                    )
+                else:
+                    out_lines.append(
+                        f"• **{s['ticker']} ({s['company_name']})** — {cur}{px:,.2f}{qty_note} ({s['daily_return_pct']:+.2f}% 1D, {s['period_return_pct']:+.1f}% 6M). "
+                        f"Signal **{rating} ({score}/100)**, RSI {s['rsi_14']:.0f}, AI Sentiment {s['avg_sentiment']:+.2f}."
+                    )
+            return "\n".join(out_lines)
 
         if wants_portfolio and portfolio_context:
             pf = portfolio_context.get("portfolio") or {}
@@ -1296,7 +1364,8 @@ class HuggingFaceStockAssistant:
         )
 
         is_edu_or_metal = (
-            ("stock" in q_low and any(w in q_low for w in ("enna", "ena", "what is")))
+            bool(re.search(r"\b(stock\s+na\s+enna|what\s+is\s+(?:a\s+)?stock|stock\s+meaning|pangu\s+na\s+enna)\b", q_low))
+            or bool(re.search(r"\b(vaangalam|vangalam|vaanga|vanga|invest|recommend|suggest|best\s+stock|top\s+stock|which\s+stock|enna\s+stock|ena\s+stock|amount|budget)\b", q_low))
             or any(w in q_low for w in ("gold", "thangam", "தங்கம்", "silver", "velli", "வெள்ளி"))
         )
 
