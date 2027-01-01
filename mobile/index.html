@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=68" />
+  <link rel="stylesheet" href="/styles.css?v=69" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -985,6 +985,18 @@
           </form>
         </article>
 
+        <article class="card-block pf-donut-card hidden" id="pfSectorDonutCard">
+          <div class="block-title" style="margin-bottom:8px;">Sector Allocation</div>
+          <div class="pf-donut-stage">
+            <svg class="pf-donut-svg" id="pfSectorDonutSvg" viewBox="0 0 180 180" aria-label="Sector Allocation Donut Chart"></svg>
+            <div class="pf-donut-center">
+              <div class="pf-donut-center-lbl">Total Value</div>
+              <div class="pf-donut-center-val" id="pfDonutTotalVal">₹0.00</div>
+            </div>
+          </div>
+          <div class="pf-donut-legend" id="pfSectorLegend"></div>
+        </article>
+
         <div id="holdingsList"></div>
 
         <article class="card-block">
@@ -1584,7 +1596,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=68" defer></script>
-  <script src="/app.js?v=68" defer></script>
+  <script src="/otp-service.js?v=69" defer></script>
+  <script src="/app.js?v=69" defer></script>
 </body>
 </html>

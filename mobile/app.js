@@ -2925,6 +2925,48 @@ function setupVoiceInput() {
   });
 }
 
+function renderPortfolioSectorDonut(allocList, totalValue) {
+  const card = document.getElementById("pfSectorDonutCard");
+  const svg = document.getElementById("pfSectorDonutSvg");
+  const valEl = document.getElementById("pfDonutTotalVal");
+  const leg = document.getElementById("pfSectorLegend");
+  if (!card || !svg || !leg) return;
+
+  const items = Array.isArray(allocList) ? allocList.filter((x) => Number(x.value) > 0) : [];
+  if (!items.length || totalValue <= 0) {
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+  if (valEl) valEl.textContent = fmtPortfolioPreferred(totalValue);
+
+  const palette = ["#3979ED", "#20C997", "#6B9CFF", "#38BDF8", "#F59E0B", "#94A3B8"];
+  const r = 66;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  const circles = [
+    `<circle cx="90" cy="90" r="${r}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="20"></circle>`
+  ];
+  const pills = [];
+
+  items.forEach((item, idx) => {
+    const color = palette[idx % palette.length];
+    const frac = Math.max(0, Number(item.pct || 0) / 100);
+    const segLen = Math.max(2, frac * circ);
+    circles.push(
+      `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${color}" stroke-width="20" stroke-dasharray="${segLen.toFixed(2)} ${(circ - segLen).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"></circle>`
+    );
+    offset += segLen;
+    pills.push(
+      `<span class="pf-legend-pill"><i class="pf-legend-dot" style="background:${color};"></i><span>${escapeHtml(item.sector)} · ${Number(item.pct).toFixed(1)}%</span></span>`
+    );
+  });
+
+  svg.innerHTML = circles.join("");
+  leg.innerHTML = pills.join("");
+}
+
 async function loadPortfolioTab() {
   const hList = document.getElementById("holdingsList");
   if (hList && !hList.children.length) {
@@ -2962,9 +3004,12 @@ async function loadPortfolioTab() {
     pnlEl.textContent = `${sum.total_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.total_pnl)} (${fmtSigned(sum.total_pnl_pct)})`;
     pnlEl.className = `kpi-val ${sum.total_pnl >= 0 ? "pos" : "neg"}`;
 
+    const dayPct = Number(sum.day_pnl_pct || 0);
     const dayEl = document.getElementById("pfDayPnl");
-    dayEl.textContent = `Day P&L: ${sum.day_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.day_pnl)}`;
+    dayEl.textContent = `${sum.day_pnl >= 0 ? "+" : ""}${fmtPortfolioPreferred(sum.day_pnl)} (${fmtSigned(dayPct)})`;
     dayEl.className = `kpi-sub ${sum.day_pnl >= 0 ? "pos" : "neg"}`;
+
+    renderPortfolioSectorDonut(pf.sector_allocation || [], sum.current_value || 0);
 
     const hList = document.getElementById("holdingsList");
     hList.innerHTML = "";
@@ -2985,7 +3030,10 @@ async function loadPortfolioTab() {
                 <span class="muted stock-row-name" style="font-size:0.76rem;">Qty ${h.quantity} · Avg ${sym}${h.buy_price.toFixed(2)}</span>
               </div>
             </div>
-            <button type="button" class="del-btn" data-id="${h.id}">Remove</button>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <span class="pf-pnl-pill ${cls}">${h.pnl >= 0 ? "+" : ""}${sym}${Math.abs(h.pnl).toFixed(0)} (${fmtSigned(h.pnl_pct)})</span>
+              <button type="button" class="del-btn" data-id="${h.id}">Remove</button>
+            </div>
           </div>
           <div class="sc-metrics">
             <div><div class="sc-m-lbl">LTP</div><strong>${sym}${h.current_price.toFixed(2)}</strong></div>
@@ -4420,7 +4468,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=68").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=69").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });

@@ -1308,7 +1308,8 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/portfolio":
-            self._send_json(PORTFOLIO_STORE.list_portfolio(DATA_STORE.latest_by_ticker()))
+            latest_map = DATA_STORE.latest_by_ticker()
+            self._send_json(PORTFOLIO_STORE.list_portfolio(latest_map))
             return
 
         if path == "/api/alerts":

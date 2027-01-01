@@ -1322,6 +1322,7 @@ class UserPortfolioStore:
                     "currency": latest.get("currency", "INR"),
                     "quantity": round(qty, 4),
                     "buy_price": round(buy, 2),
+                    "avg_buy_price": round(buy, 2),
                     "current_price": round(close, 2),
                     "invested_value": round(invested, 2),
                     "current_value": round(curr_val, 2),
@@ -1337,6 +1338,8 @@ class UserPortfolioStore:
 
         total_pnl = current_value - total_invested
         total_pnl_pct = (total_pnl / total_invested) * 100.0 if total_invested > 0 else 0.0
+        prev_total_val = current_value - day_pnl
+        day_pnl_pct = (day_pnl / prev_total_val) * 100.0 if prev_total_val > 0 else 0.0
         alloc_list = [
             {
                 "sector": sec,
@@ -1354,6 +1357,7 @@ class UserPortfolioStore:
                 "total_pnl": round(total_pnl, 2),
                 "total_pnl_pct": round(total_pnl_pct, 2),
                 "day_pnl": round(day_pnl, 2),
+                "day_pnl_pct": round(day_pnl_pct, 2),
             },
             "sector_allocation": alloc_list,
             "holdings": holdings,
