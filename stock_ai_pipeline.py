@@ -21,6 +21,7 @@ import argparse
 import concurrent.futures
 import csv
 import datetime as dt
+import gc
 import json
 import math
 import os
@@ -667,11 +668,12 @@ def fetch_live_quotes_batch(
     newly_fetched: Dict[str, Dict[str, Any]] = {}
 
     if yf_mod is not None:
-        chunk_size = 40
+        chunk_size = 8
         for idx in range(0, len(missing), chunk_size):
             if time.monotonic() >= deadline:
                 break
             chunk = missing[idx : idx + chunk_size]
+            df = None
             try:
                 def _dl(ch=chunk):
                     return yf_mod.download(
@@ -679,7 +681,7 @@ def fetch_live_quotes_batch(
                         period="1mo",
                         interval="1d",
                         group_by="ticker",
-                        threads=True,
+                        threads=False,
                         progress=False,
                         auto_adjust=False,
                     )
@@ -687,26 +689,28 @@ def fetch_live_quotes_batch(
                 rem = max(1.0, deadline - time.monotonic())
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as dl_pool:
                     fut = dl_pool.submit(_dl)
-                    df = fut.result(timeout=min(6.0, rem))
-                if df is None or df.empty:
-                    continue
-                multi = hasattr(df.columns, "levels")
-                for t in chunk:
-                    try:
-                        sub = df[t] if multi else df
-                        bars = _extract_yf_bars_from_df(sub)
-                        rec = _build_quote_record(t, bars, data_source="live")
-                        if rec is not None:
-                            newly_fetched[t] = rec
-                    except Exception:
-                        continue
+                    df = fut.result(timeout=min(4.5, rem))
+                if df is not None and not df.empty:
+                    multi = hasattr(df.columns, "levels")
+                    for t in chunk:
+                        try:
+                            sub = df[t] if multi else df
+                            bars = _extract_yf_bars_from_df(sub)
+                            rec = _build_quote_record(t, bars, data_source="live")
+                            if rec is not None:
+                                newly_fetched[t] = rec
+                        except Exception:
+                            continue
             except Exception:
                 continue
+            finally:
+                del df
+                gc.collect()
 
     still_missing = [t for t in missing if t not in newly_fetched]
     if still_missing and time.monotonic() < deadline:
         rem = max(0.5, deadline - time.monotonic())
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             futs = {pool.submit(_fetch_yahoo_v8_quote, t): t for t in still_missing}
             try:
                 for fut in concurrent.futures.as_completed(futs, timeout=rem):

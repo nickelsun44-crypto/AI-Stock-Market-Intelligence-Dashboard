@@ -210,7 +210,14 @@ class DataStore:
     def latest_by_ticker(self, force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
         with self._lock:
             snapshot = {t: dict(bars[-1]) for t, bars in self.market_by_ticker.items() if bars}
-        live_map = fetch_live_quotes_batch(list(snapshot.keys()), force_refresh=force_refresh)
+        try:
+            live_map = fetch_live_quotes_batch(
+                list(snapshot.keys()),
+                force_refresh=force_refresh,
+                max_seconds=2.5 if force_refresh else 0.2,
+            )
+        except Exception:
+            live_map = {}
         out: Dict[str, Dict[str, Any]] = {}
         for t, latest in snapshot.items():
             q = live_map.get(t)
@@ -252,7 +259,18 @@ class DataStore:
             latest_market_date = self.latest_market_date
             daily_llm_brief = self.daily_llm_brief
 
-        live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=force_refresh, max_seconds=8.0)
+        try:
+            if force_refresh:
+                live_map = fetch_live_quotes_batch([t for t, _ in filtered], force_refresh=True, max_seconds=6.0)
+            else:
+                # Use cached quotes immediately; only fetch top 12 if cache is cold so Render never OOMs/times out
+                all_t = [t for t, _ in filtered]
+                live_map = fetch_live_quotes_batch(all_t[:12], force_refresh=False, max_seconds=3.5)
+                if len(all_t) > 12:
+                    cached_rest = fetch_live_quotes_batch(all_t[12:], force_refresh=False, max_seconds=0.1)
+                    live_map.update(cached_rest)
+        except Exception:
+            live_map = {}
 
         tickers_summary: List[Dict[str, Any]] = []
         live_count = 0
@@ -630,33 +648,28 @@ def _allow_finbert() -> bool:
 
 
 def _daily_auto_sync_loop() -> None:
-    """Keeps dataset synced with calendar date & refreshes Hugging Face daily briefing."""
+    """Delays initial warmup so Render binds HTTP & passes /api/health, then syncs in small low-RAM chunks."""
+    time.sleep(20)
     try:
-        target_d = latest_trading_date().isoformat()
-        if DATA_STORE.latest_market_date < target_d:
-            ensure_today_dataset(
-                market=os.getenv("STOCK_MARKET", "all"),
-                use_finbert=_allow_finbert(),
-            )
-            DATA_STORE.reload(sync_today=False)
+        all_tickers = list(DATA_STORE.market_by_ticker.keys())
+        for i in range(0, len(all_tickers), 8):
+            try:
+                fetch_live_quotes_batch(all_tickers[i : i + 8], force_refresh=False, max_seconds=4.0)
+            except Exception:
+                pass
+            time.sleep(0.4)
     except Exception:
         pass
     try:
-        fetch_live_quotes_batch(list(DATA_STORE.market_by_ticker.keys()), force_refresh=False)
+        AI_ASSISTANT.warmup()
+        refresh_daily_hf_brief(force=True)
     except Exception:
         pass
-    AI_ASSISTANT.warmup()
-    refresh_daily_hf_brief(force=True)
     last_fast_sync = time.time()
     while True:
         time.sleep(300)
         try:
-            target_d = latest_trading_date().isoformat()
-            if DATA_STORE.latest_market_date < target_d:
-                DATA_STORE.reload(sync_today=True)
-                refresh_daily_hf_brief(force=True)
-                last_fast_sync = time.time()
-            elif time.time() - last_fast_sync >= 1800:
+            if time.time() - last_fast_sync >= 1800:
                 fast_incremental_refresh(
                     focus_ticker=None,
                     market=os.getenv("STOCK_MARKET", "all"),
@@ -1063,9 +1076,12 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
         if path == "/api/health":
             self._send_json({
-                **DATA_STORE.health(),
+                "status": "ok",
+                "tickers": len(DATA_STORE.market_by_ticker),
+                "last_loaded": DATA_STORE.last_loaded,
+                "latest_market_date": DATA_STORE.latest_market_date,
                 "auth_storage": PORTFOLIO_STORE._cloud.mode,
-                "assistant": AI_ASSISTANT.status(),
+                "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             })
             return
 
@@ -1556,7 +1572,12 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
 
             # Refresh focus ticker synchronously (<2s) and full universe in background so Render never times out
             focus_clean = str(focus_ticker).strip().upper() if focus_ticker else None
-            focus_quote = fetch_live_quote(focus_clean, force_refresh=True) if focus_clean else None
+            focus_quote = None
+            if focus_clean:
+                try:
+                    focus_quote = fetch_live_quote(focus_clean, force_refresh=True)
+                except Exception:
+                    focus_quote = None
 
             def _bg_refresh_all() -> None:
                 try:
