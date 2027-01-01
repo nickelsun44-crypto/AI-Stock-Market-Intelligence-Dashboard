@@ -800,7 +800,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
-            payload = json.dumps({**DATA_STORE.health(), "assistant": AI_ASSISTANT.status()}).encode("utf-8")
+            payload = json.dumps({
+                **DATA_STORE.health(),
+                "auth_storage": PORTFOLIO_STORE._cloud.mode,
+                "assistant": AI_ASSISTANT.status(),
+            }).encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
@@ -902,7 +906,11 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/health":
-            self._send_json({**DATA_STORE.health(), "assistant": AI_ASSISTANT.status()})
+            self._send_json({
+                **DATA_STORE.health(),
+                "auth_storage": PORTFOLIO_STORE._cloud.mode,
+                "assistant": AI_ASSISTANT.status(),
+            })
             return
 
         if path == "/api/assistant/status":

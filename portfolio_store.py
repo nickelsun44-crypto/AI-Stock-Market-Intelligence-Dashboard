@@ -25,12 +25,193 @@ from werkzeug.security import check_password_hash, generate_password_hash
 DB_PATH = Path(os.getenv("STOCKAI_DB_PATH", str(Path(__file__).resolve().parent / "stockai_user_data.db")))
 
 
+class _PersistentCloudAdapter:
+    """Persistent external database adapter (PostgreSQL via DATABASE_URL or Cloud Firestore)."""
+
+    def __init__(self) -> None:
+        self.mode = "ephemeral-sqlite"
+        self._pg_params: Optional[Dict[str, Any]] = None
+        self._fs_client: Any = None
+        self._init_backend()
+
+    def _init_backend(self) -> None:
+        db_url = os.getenv("DATABASE_URL", "").strip()
+        if db_url:
+            try:
+                from urllib.parse import urlparse, unquote
+                import pg8000.dbapi  # type: ignore
+
+                u = urlparse(db_url)
+                self._pg_params = {
+                    "host": u.hostname or "localhost",
+                    "port": u.port or 5432,
+                    "database": (u.path or "/postgres").lstrip("/"),
+                    "user": unquote(u.username or "postgres"),
+                    "password": unquote(u.password or ""),
+                    "ssl_context": True if ("render.com" in (u.hostname or "") or "sslmode=require" in db_url) else None,
+                }
+                conn = self._pg_connect()
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS stockai_users (
+                        login_id TEXT PRIMARY KEY,
+                        email TEXT NOT NULL,
+                        full_name TEXT NOT NULL,
+                        provider TEXT DEFAULT 'local',
+                        password_hash TEXT DEFAULT '',
+                        phone TEXT DEFAULT '',
+                        username TEXT DEFAULT '',
+                        avatar_style TEXT DEFAULT 'celestial-gold',
+                        settings_json TEXT DEFAULT '{}',
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
+                conn.close()
+                self.mode = "postgres"
+                print("[AUTH STORAGE] Persistent PostgreSQL DB connected (DATABASE_URL).", flush=True)
+                return
+            except Exception as exc:
+                print(f"[AUTH STORAGE] WARNING: DATABASE_URL init failed ({exc}). Checking Firestore...", flush=True)
+
+        sa_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        sa_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+        if sa_json or (sa_path and os.path.exists(sa_path)):
+            try:
+                import firebase_admin  # type: ignore
+                from firebase_admin import credentials, firestore  # type: ignore
+
+                if not firebase_admin._apps:
+                    if sa_json:
+                        cred = credentials.Certificate(json.loads(sa_json))
+                    else:
+                        cred = credentials.Certificate(sa_path)
+                    firebase_admin.initialize_app(cred)
+                self._fs_client = firestore.client()
+                self.mode = "firestore"
+                print("[AUTH STORAGE] Persistent Cloud Firestore DB connected.", flush=True)
+                return
+            except Exception as exc:
+                print(f"[AUTH STORAGE] WARNING: Firestore init failed ({exc}).", flush=True)
+
+        if os.getenv("FIREBASE_API_KEY", "").strip():
+            self.mode = "firebase-auth-rest"
+            print(
+                "[AUTH STORAGE] Firebase Auth REST backup active (FIREBASE_API_KEY). "
+                "Set DATABASE_URL or FIREBASE_SERVICE_ACCOUNT_JSON for full profile/password-hash persistence.",
+                flush=True,
+            )
+            return
+
+        print(
+            "[AUTH STORAGE] WARNING: No persistent external DB configured "
+            "(DATABASE_URL / FIREBASE_SERVICE_ACCOUNT_JSON / FIREBASE_API_KEY missing). "
+            "Running on ephemeral local SQLite — Render restarts will wipe local accounts!",
+            flush=True,
+        )
+
+    def _pg_connect(self):
+        import pg8000.dbapi  # type: ignore
+
+        params = dict(self._pg_params or {})
+        if params.get("ssl_context"):
+            import ssl
+            params["ssl_context"] = ssl.create_default_context()
+        else:
+            params.pop("ssl_context", None)
+        return pg8000.dbapi.connect(**params)
+
+    def upsert_user(self, row: sqlite3.Row) -> None:
+        if self.mode not in ("postgres", "firestore"):
+            return
+        keys = set(row.keys())
+        rec = {
+            "login_id": (row["login_id"] or "").strip().lower(),
+            "email": (row["email"] or "").strip().lower(),
+            "full_name": row["full_name"] or "",
+            "provider": row["provider"] or "local",
+            "password_hash": row["password_hash"] or "",
+            "phone": (row["phone"] if "phone" in keys else "") or "",
+            "username": (row["username"] if "username" in keys else "") or "",
+            "avatar_style": (row["avatar_style"] if "avatar_style" in keys else "celestial-gold") or "celestial-gold",
+            "settings_json": (row["settings_json"] if "settings_json" in keys else "{}") or "{}",
+            "created_at": row["created_at"] or dt.datetime.now().isoformat(timespec="seconds"),
+        }
+        if self.mode == "postgres":
+            conn = self._pg_connect()
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    INSERT INTO stockai_users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (login_id) DO UPDATE SET
+                        email = EXCLUDED.email,
+                        full_name = EXCLUDED.full_name,
+                        provider = EXCLUDED.provider,
+                        password_hash = EXCLUDED.password_hash,
+                        phone = EXCLUDED.phone,
+                        username = EXCLUDED.username,
+                        avatar_style = EXCLUDED.avatar_style,
+                        settings_json = EXCLUDED.settings_json
+                    """,
+                    (
+                        rec["login_id"], rec["email"], rec["full_name"], rec["provider"],
+                        rec["password_hash"], rec["phone"], rec["username"], rec["avatar_style"],
+                        rec["settings_json"], rec["created_at"],
+                    ),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        elif self.mode == "firestore" and self._fs_client is not None:
+            doc_id = hashlib.sha256(rec["login_id"].encode("utf-8")).hexdigest()[:32]
+            self._fs_client.collection("stockai_users").document(doc_id).set(rec, merge=True)
+
+    def fetch_user(self, identifier: str) -> Optional[Dict[str, Any]]:
+        clean = str(identifier or "").strip().lower()
+        if not clean or self.mode not in ("postgres", "firestore"):
+            return None
+        if self.mode == "postgres":
+            conn = self._pg_connect()
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    SELECT login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at
+                    FROM stockai_users
+                    WHERE LOWER(login_id) = %s OR LOWER(email) = %s OR LOWER(username) = %s OR phone = %s
+                    LIMIT 1
+                    """,
+                    (clean, clean, clean, identifier.strip()),
+                )
+                r = cur.fetchone()
+                if not r:
+                    return None
+                return {
+                    "login_id": r[0], "email": r[1], "full_name": r[2], "provider": r[3],
+                    "password_hash": r[4], "phone": r[5], "username": r[6],
+                    "avatar_style": r[7], "settings_json": r[8], "created_at": r[9],
+                }
+            finally:
+                conn.close()
+        elif self.mode == "firestore" and self._fs_client is not None:
+            doc_id = hashlib.sha256(clean.encode("utf-8")).hexdigest()[:32]
+            snap = self._fs_client.collection("stockai_users").document(doc_id).get()
+            if snap.exists:
+                return snap.to_dict()
+        return None
+
+
 class UserPortfolioStore:
     """Thread-safe SQLite store for user Watchlist and Portfolio holdings."""
 
     def __init__(self, db_path: Path = DB_PATH) -> None:
         self.db_path = db_path
         self._lock = threading.RLock()
+        self._cloud = _PersistentCloudAdapter()
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -331,6 +512,8 @@ class UserPortfolioStore:
                 "SELECT id, provider, password_hash FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
                 (clean_id, clean_id),
             ).fetchone()
+            if existing is None:
+                existing = self._restore_from_cloud(conn, clean_id)
             if existing is not None:
                 if (existing["provider"] or "") == "google" and not (existing["password_hash"] or ""):
                     return {
@@ -351,7 +534,46 @@ class UserPortfolioStore:
                 (clean_id, clean_id, display_name, pw_hash, norm_phone, uname, now),
             )
             user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            conn.commit()
+            if user_row is None:
+                return {"error": "Account creation could not be verified."}
+            self._cloud.upsert_user(user_row)
             return self._create_session(conn, user_row)
+
+    def _restore_from_cloud(self, conn: sqlite3.Connection, identifier: str) -> Optional[sqlite3.Row]:
+        rec = self._cloud.fetch_user(identifier)
+        if not rec:
+            return None
+        clean_id = self.normalize_identifier(rec.get("login_id") or rec.get("email") or "")
+        if not clean_id:
+            return None
+        existing = conn.execute(
+            "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ?",
+            (clean_id, clean_id),
+        ).fetchone()
+        if existing is not None:
+            return existing
+        uname = rec.get("username") or self._make_unique_username(conn, clean_id.split("@")[0])
+        cur = conn.execute(
+            """
+            INSERT INTO users (login_id, email, full_name, provider, password_hash, phone, username, avatar_style, settings_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clean_id,
+                self.normalize_identifier(rec.get("email") or clean_id),
+                rec.get("full_name") or clean_id.split("@")[0].title(),
+                rec.get("provider") or "local",
+                rec.get("password_hash") or "",
+                rec.get("phone") or "",
+                uname,
+                rec.get("avatar_style") or "celestial-gold",
+                rec.get("settings_json") or "{}",
+                rec.get("created_at") or dt.datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
+        conn.commit()
+        return conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
 
     def authenticate_user(self, login_id: str, password: str, country_code: str = "+91") -> Dict[str, Any]:
         clean_id = self.normalize_identifier(login_id)
@@ -369,6 +591,8 @@ class UserPortfolioStore:
                     "SELECT * FROM users WHERE LOWER(login_id) = ? OR LOWER(email) = ? OR LOWER(username) = ?",
                     (clean_id, clean_id, clean_id),
                 ).fetchone()
+            if user_row is None:
+                user_row = self._restore_from_cloud(conn, norm_phone or clean_id)
             if user_row is None:
                 return {"error": "Email not found. Please check your email or Create Account.", "code": "EMAIL_NOT_FOUND"}
             if not (user_row["password_hash"] or ""):
@@ -404,6 +628,9 @@ class UserPortfolioStore:
                     (clean_email, clean_email, display_name, clean_provider, uname, now),
                 )
                 user_row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+                conn.commit()
+            if user_row is not None:
+                self._cloud.upsert_user(user_row)
             return self._create_session(conn, user_row)
 
     def get_session_user(self, token: str) -> Optional[Dict[str, Any]]:
@@ -821,7 +1048,10 @@ class UserPortfolioStore:
             pw_hash = self._hash_password(new_password)
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_row["id"]))
             conn.execute("UPDATE otp_codes SET reset_token = '' WHERE id = ?", (otp_row["id"],))
+            updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
             conn.commit()
+            if updated is not None:
+                self._cloud.upsert_user(updated)
             return {"reset": True, "email": clean_id}
 
     def change_or_set_password(
@@ -844,6 +1074,8 @@ class UserPortfolioStore:
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id))
             updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             conn.commit()
+            if updated is not None:
+                self._cloud.upsert_user(updated)
             return {"ok": True, "user": self._serialize_user(updated)}
 
     def update_user_profile(
@@ -872,6 +1104,8 @@ class UserPortfolioStore:
             )
             conn.commit()
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is not None:
+                self._cloud.upsert_user(row)
             return {"updated": True, "user": self._serialize_user(row)}
 
     def update_user_settings(self, user_id: int, settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -888,6 +1122,8 @@ class UserPortfolioStore:
             conn.execute("UPDATE users SET settings_json = ? WHERE id = ?", (json.dumps(merged), user_id))
             conn.commit()
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is not None:
+                self._cloud.upsert_user(row)
             return {"saved": True, "user": self._serialize_user(row)}
 
     def create_bug_report(
