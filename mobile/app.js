@@ -4420,7 +4420,7 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=67").then((reg) => {
+    navigator.serviceWorker.register("/sw.js?v=68").then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   });
@@ -5764,12 +5764,327 @@ function initMagneticButtons() {
   });
 }
 
+function initCompareMode() {
+  const modal = document.getElementById("compareModal");
+  if (!modal) return;
+
+  const inpA = document.getElementById("compareInputA");
+  const inpB = document.getElementById("compareInputB");
+  const dropA = document.getElementById("compareDropA");
+  const dropB = document.getElementById("compareDropB");
+  const colA = document.getElementById("compareColA");
+  const colB = document.getElementById("compareColB");
+  const legA = document.getElementById("compareLegA");
+  const legB = document.getElementById("compareLegB");
+  const canvas = document.getElementById("compareChartCanvas");
+
+  const cmpState = {
+    tickerA: "",
+    tickerB: "",
+    days: 22,
+    detailA: null,
+    detailB: null
+  };
+
+  const getCompareDetail = async (ticker, daysNeeded) => {
+    const norm = String(ticker || "").trim().toUpperCase();
+    if (!norm) return null;
+    const now = Date.now();
+    const cached = __stockDetailCache.get(norm);
+    if (cached && (now - cached.ts) < API_CACHE_TTL_MS && (!cached.data.series || cached.data.series.length >= Math.min(daysNeeded, 170) || daysNeeded <= 180)) {
+      return cached.data;
+    }
+    const fetchDays = Math.max(180, daysNeeded);
+    const data = await apiGet(`/api/stocks/${encodeURIComponent(norm)}?days=${fetchDays}`);
+    if (data && data.latest) {
+      __stockDetailCache.set(norm, { ts: Date.now(), data });
+      state.stockCache[norm] = data;
+    }
+    return data;
+  };
+
+  const renderCompareCard = (el, detail, variant) => {
+    if (!el) return;
+    if (!detail || !detail.latest) {
+      el.innerHTML = `<div class="cmp-name" style="padding:18px 4px;text-align:center;">Select a stock…</div>`;
+      return;
+    }
+    const lt = detail.latest;
+    const sym = curSym(detail.currency);
+    const chgPct = Number(lt.daily_return_pct || detail.day_change_pct || 0);
+    const chgCls = chgPct >= 0 ? "pos" : "neg";
+    const metrics = computeSpeedometerMetrics([], detail);
+    const mktCap = Number(lt.market_cap_b || 0) > 0 ? `${sym}${Number(lt.market_cap_b).toFixed(0)}B` : "On-Demand";
+    const series = Array.isArray(detail.series) ? detail.series : [];
+    const hi52 = Number(lt.high_52w || (series.length ? Math.max(...series.map((b) => Number(b.high || b.close))) : lt.high || lt.close));
+    const lo52 = Number(lt.low_52w || (series.length ? Math.min(...series.map((b) => Number(b.low || b.close))) : lt.low || lt.close));
+    const fillCls = variant === "a" ? "cmp-bar-fill-a" : "cmp-bar-fill-b";
+
+    el.innerHTML = `
+      <div class="cmp-card-head">
+        ${renderStockLogoHtml(detail.ticker, detail.company_name, "stock-logo-xs")}
+        <div class="cmp-card-titles">
+          <div class="cmp-sym">${escapeHtml(detail.ticker.replace(".NS", ""))}</div>
+          <div class="cmp-name">${escapeHtml(detail.company_name)}</div>
+        </div>
+      </div>
+      <div class="cmp-price">${sym}${Number(lt.close).toFixed(2)}</div>
+      <div class="cmp-chg ${chgCls}">${fmtSigned(chgPct)}</div>
+      <div class="cmp-score-row">
+        <span class="cmp-score-num">${metrics.score}<small style="font-size:0.62rem;opacity:0.7;">/100</small></span>
+        <span class="cmp-score-lbl ${metrics.zoneClass}">${escapeHtml(metrics.statusLabel)}</span>
+      </div>
+      <div class="cmp-stat-row"><span>Mkt Cap</span><span class="cmp-stat-val">${mktCap}</span></div>
+      <div class="cmp-stat-row"><span>52W Range</span><span class="cmp-stat-val">${sym}${lo52.toFixed(0)}–${sym}${hi52.toFixed(0)}</span></div>
+      <div class="cmp-bar-wrap">
+        <div class="cmp-bar-hdr"><span>Momentum</span><span>${metrics.momentum}/100</span></div>
+        <div class="cmp-bar-track"><div class="${fillCls}" style="width:${metrics.momentum}%"></div></div>
+      </div>
+      <div class="cmp-bar-wrap">
+        <div class="cmp-bar-hdr"><span>Sentiment</span><span>${metrics.sentiment}/100</span></div>
+        <div class="cmp-bar-track"><div class="${fillCls}" style="width:${metrics.sentiment}%"></div></div>
+      </div>
+    `;
+  };
+
+  const drawNormalizedChart = (dA, dB, days) => {
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const w = Math.max(260, Math.floor(rect.width || 320));
+    const h = 180;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const buildNorm = (detail) => {
+      if (!detail || !Array.isArray(detail.series) || !detail.series.length) return [];
+      const sl = detail.series.slice(-Math.min(days, detail.series.length));
+      const base = Number(sl[0].close) || 1;
+      return sl.map((b) => ({
+        date: b.date,
+        pct: ((Number(b.close) - base) / base) * 100
+      }));
+    };
+
+    const sA = buildNorm(dA);
+    const sB = buildNorm(dB);
+    if (legA) {
+      const endA = sA.length ? sA[sA.length - 1].pct : 0;
+      legA.textContent = dA ? `${dA.ticker.replace(".NS", "")} (${fmtSigned(endA)})` : "--";
+    }
+    if (legB) {
+      const endB = sB.length ? sB[sB.length - 1].pct : 0;
+      legB.textContent = dB ? `${dB.ticker.replace(".NS", "")} (${fmtSigned(endB)})` : "--";
+    }
+
+    const allVals = [...sA.map((p) => p.pct), ...sB.map((p) => p.pct), 0];
+    let minV = Math.min(...allVals);
+    let maxV = Math.max(...allVals);
+    if (maxV - minV < 1) { maxV += 1; minV -= 1; }
+    const padL = 40;
+    const padR = 10;
+    const padT = 12;
+    const padB = 22;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const yOf = (v) => padT + ((maxV - v) / (maxV - minV)) * plotH;
+
+    // Zero baseline
+    const y0 = yOf(0);
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y0);
+    ctx.lineTo(w - padR, y0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Y axis labels
+    ctx.fillStyle = "rgba(235,240,255,0.62)";
+    ctx.font = "600 10px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(`${maxV >= 0 ? "+" : ""}${maxV.toFixed(1)}%`, padL - 5, padT + 8);
+    ctx.fillText("0%", padL - 5, y0 + 3);
+    ctx.fillText(`${minV >= 0 ? "+" : ""}${minV.toFixed(1)}%`, padL - 5, h - padB);
+
+    const drawSeries = (pts, color) => {
+      if (pts.length < 2) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = padL + (idx / (pts.length - 1)) * plotW;
+        const y = yOf(p.pct);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    drawSeries(sA, "#3979ED");
+    drawSeries(sB, "#20C997");
+
+    const ref = sA.length >= sB.length ? sA : sB;
+    if (ref.length >= 2) {
+      ctx.fillStyle = "rgba(235,240,255,0.52)";
+      ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(ref[0].date, padL, h - 6);
+      ctx.textAlign = "right";
+      ctx.fillText(ref[ref.length - 1].date, w - padR, h - 6);
+    }
+  };
+
+  const refreshCompare = async () => {
+    setTopProgress(true);
+    try {
+      const [dA, dB] = await Promise.all([
+        cmpState.tickerA ? getCompareDetail(cmpState.tickerA, cmpState.days).catch(() => null) : Promise.resolve(null),
+        cmpState.tickerB ? getCompareDetail(cmpState.tickerB, cmpState.days).catch(() => null) : Promise.resolve(null)
+      ]);
+      cmpState.detailA = dA;
+      cmpState.detailB = dB;
+      renderCompareCard(colA, dA, "a");
+      renderCompareCard(colB, dB, "b");
+      drawNormalizedChart(dA, dB, cmpState.days);
+    } finally {
+      setTopProgress(false);
+    }
+  };
+
+  const bindPicker = (inp, drop, slot) => {
+    let timer = null;
+    let seq = 0;
+    inp.addEventListener("input", () => {
+      clearTimeout(timer);
+      const q = inp.value.trim();
+      if (!q) {
+        drop.classList.add("hidden");
+        return;
+      }
+      timer = setTimeout(async () => {
+        const qLow = q.toLowerCase();
+        const stocks = (state.overview && Array.isArray(state.overview.stocks)) ? state.overview.stocks : [];
+        const local = stocks.filter((s) => s.ticker.toLowerCase().includes(qLow) || String(s.company_name || "").toLowerCase().includes(qLow)).slice(0, 5);
+        const renderList = (items) => {
+          if (!items.length) { drop.classList.add("hidden"); return; }
+          drop.innerHTML = items.map((r) => `
+            <button type="button" class="gs-item" data-cmp-sym="${escapeHtml(r.symbol || r.ticker)}">
+              <span class="gs-left">
+                ${renderStockLogoHtml(r.symbol || r.ticker, r.name || r.company_name, "stock-logo-xs")}
+                <span class="gs-meta">
+                  <div class="gs-sym">${escapeHtml(r.symbol || r.ticker)}</div>
+                  <div class="gs-name">${escapeHtml(r.name || r.company_name)}</div>
+                </span>
+              </span>
+              <span class="gs-badges">
+                ${r.in_universe === false ? `<span class="gs-ondemand-pill">On-Demand</span>` : ""}
+              </span>
+            </button>
+          `).join("");
+          drop.classList.remove("hidden");
+          drop.querySelectorAll(".gs-item").forEach((b) => {
+            b.addEventListener("click", () => {
+              const sym = b.dataset.cmpSym;
+              inp.value = sym;
+              drop.classList.add("hidden");
+              if (slot === "a") cmpState.tickerA = sym;
+              else cmpState.tickerB = sym;
+              refreshCompare();
+            });
+          });
+        };
+        renderList(local);
+        if (q.length >= 2 && !state.offlineMode) {
+          const mySeq = ++seq;
+          try {
+            const res = await apiGetCached(`/api/search?q=${encodeURIComponent(q)}`, 60000);
+            if (mySeq !== seq) return;
+            const seen = new Set(local.map((x) => x.ticker));
+            const merged = [...local, ...(res.results || []).filter((r) => !seen.has(r.symbol))].slice(0, 8);
+            renderList(merged);
+          } catch {}
+        }
+      }, 250);
+    });
+  };
+
+  bindPicker(inpA, dropA, "a");
+  bindPicker(inpB, dropB, "b");
+
+  const openCompare = () => {
+    const cur = String(state.activeTicker || "TSLA").toUpperCase();
+    cmpState.tickerA = cur;
+    if (!cmpState.tickerB || cmpState.tickerB === cur) {
+      if (cur.endsWith(".NS")) {
+        cmpState.tickerB = cur === "TCS.NS" ? "INFY.NS" : "TCS.NS";
+      } else {
+        cmpState.tickerB = cur === "NVDA" ? "TSLA" : "NVDA";
+      }
+    }
+    inpA.value = cmpState.tickerA;
+    inpB.value = cmpState.tickerB;
+    dropA.classList.add("hidden");
+    dropB.classList.add("hidden");
+    modal.classList.remove("hidden");
+    updateBackButtonState();
+    refreshCompare();
+  };
+
+  const closeCompare = () => {
+    modal.classList.add("hidden");
+    updateBackButtonState();
+  };
+
+  const hdrBtn = document.getElementById("headerCompareBtn");
+  const heroBtn = document.getElementById("heroCompareBtn");
+  const closeBtn = document.getElementById("closeCompareBtn");
+  const swapBtn = document.getElementById("compareSwapBtn");
+
+  if (hdrBtn) hdrBtn.addEventListener("click", openCompare);
+  if (heroBtn) heroBtn.addEventListener("click", openCompare);
+  if (closeBtn) closeBtn.addEventListener("click", closeCompare);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeCompare();
+  });
+  if (swapBtn) {
+    swapBtn.addEventListener("click", () => {
+      const tmp = cmpState.tickerA;
+      cmpState.tickerA = cmpState.tickerB;
+      cmpState.tickerB = tmp;
+      inpA.value = cmpState.tickerA;
+      inpB.value = cmpState.tickerB;
+      refreshCompare();
+    });
+  }
+
+  document.querySelectorAll("#compareTimeframeGroup .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#compareTimeframeGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      cmpState.days = Number(btn.dataset.days || 22);
+      if (cmpState.days > 180) {
+        refreshCompare();
+      } else {
+        drawNormalizedChart(cmpState.detailA, cmpState.detailB, cmpState.days);
+      }
+    });
+  });
+}
+
 bindAuthEvents();
 bindAccountEvents();
 bindEvents();
 initLiquidGlassBottomBar();
 initLiquidCrystalProfile();
 initLiquidGlassSelects();
+initCompareMode();
 initThreeJsExperiences();
 initScrollParallax();
 initMagneticButtons();

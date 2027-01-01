@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <link rel="stylesheet" href="/styles.css?v=67" />
+  <link rel="stylesheet" href="/styles.css?v=68" />
 </head>
 <body>
   <div id="topProgressBar" class="top-progress-bar" aria-hidden="true"></div>
@@ -473,6 +473,7 @@
             <span class="hdr-user-handle" id="headerUsername"></span>
           </span>
         </button>
+        <button class="icon-btn" id="headerCompareBtn" type="button" title="Compare Two Stocks" aria-label="Compare Two Stocks">⇄</button>
         <button class="icon-btn hidden" id="installBtn" type="button" title="Install Mobile App">Install</button>
         <button class="icon-btn" id="refreshBtn" type="button" title="Sync Today & Live Prices">↻</button>
         <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out">⎋</button>
@@ -552,6 +553,7 @@
                   <span class="hero-ticker" id="heroTicker">--</span>
                   <span class="pill pill-sector" id="heroSector">--</span>
                   <button class="star-btn" id="watchToggleBtn" type="button" title="Add to Watchlist">☆ Watch</button>
+                  <button class="star-btn compare-open-btn" id="heroCompareBtn" type="button" title="Compare with another stock">⇄ Compare</button>
                 </div>
                 <div class="hero-company" id="heroCompany">Loading company...</div>
               </div>
@@ -1520,6 +1522,55 @@
     </div>
   </div>
 
+  <!-- Side-by-Side Stock Compare Modal -->
+  <div id="compareModal" class="modal-backdrop celestial-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="compareModalTitle">
+    <div class="compare-shell">
+      <div class="compare-head">
+        <div>
+          <div class="compare-title" id="compareModalTitle">Side-by-Side Stock Compare</div>
+          <div class="compare-sub">Live quotes, 3D Speedometer scores &amp; normalized % return</div>
+        </div>
+        <button type="button" class="celestial-close-btn" id="closeCompareBtn" aria-label="Close Compare">✕</button>
+      </div>
+
+      <div class="compare-pickers">
+        <div class="compare-picker-box">
+          <span class="compare-dot compare-dot-a" aria-hidden="true"></span>
+          <input type="search" id="compareInputA" class="compare-search-inp" placeholder="Stock A (e.g. TSLA)" autocomplete="off" />
+          <div id="compareDropA" class="global-search-dropdown hidden"></div>
+        </div>
+        <button type="button" id="compareSwapBtn" class="compare-swap-btn" title="Swap Stocks" aria-label="Swap Stocks">⇄</button>
+        <div class="compare-picker-box">
+          <span class="compare-dot compare-dot-b" aria-hidden="true"></span>
+          <input type="search" id="compareInputB" class="compare-search-inp" placeholder="Stock B (e.g. NVDA)" autocomplete="off" />
+          <div id="compareDropB" class="global-search-dropdown hidden"></div>
+        </div>
+      </div>
+
+      <div class="compare-grid-2col" id="compareGrid">
+        <div class="compare-col-card" id="compareColA"></div>
+        <div class="compare-col-card" id="compareColB"></div>
+      </div>
+
+      <div class="compare-chart-card">
+        <div class="compare-chart-top">
+          <div class="compare-legend" id="compareLegend">
+            <span class="compare-leg-item"><i class="compare-dot compare-dot-a"></i><span id="compareLegA">--</span></span>
+            <span class="compare-leg-item"><i class="compare-dot compare-dot-b"></i><span id="compareLegB">--</span></span>
+          </div>
+          <div class="seg-group" id="compareTimeframeGroup">
+            <button type="button" class="seg-btn active" data-days="22">1M</button>
+            <button type="button" class="seg-btn" data-days="180">6M</button>
+            <button type="button" class="seg-btn" data-days="252">1Y</button>
+          </div>
+        </div>
+        <div class="compare-canvas-wrap">
+          <canvas id="compareChartCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Custom Liquid Glass Bottom-Sheet Selector -->
   <div id="glassSelectBackdrop" class="glass-select-backdrop hidden" role="dialog" aria-modal="true" aria-label="Select Option">
     <div class="glass-select-sheet">
@@ -1533,7 +1584,7 @@
 
   <div class="toast hidden" id="toast"></div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
-  <script src="/otp-service.js?v=67" defer></script>
-  <script src="/app.js?v=67" defer></script>
+  <script src="/otp-service.js?v=68" defer></script>
+  <script src="/app.js?v=68" defer></script>
 </body>
 </html>
