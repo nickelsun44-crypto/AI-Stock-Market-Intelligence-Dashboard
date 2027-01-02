@@ -35,20 +35,27 @@ class _PersistentCloudAdapter:
         self._init_backend()
 
     def _init_backend(self) -> None:
-        db_url = os.getenv("DATABASE_URL", "").strip()
+        db_url = (os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL") or "").strip()
         if db_url:
             try:
                 from urllib.parse import urlparse, unquote
                 import pg8000.dbapi  # type: ignore
 
                 u = urlparse(db_url)
+                host = u.hostname or "localhost"
+                needs_ssl = (
+                    "render.com" in host
+                    or "supabase.co" in host
+                    or "supabase.com" in host
+                    or "sslmode=require" in db_url
+                )
                 self._pg_params = {
-                    "host": u.hostname or "localhost",
+                    "host": host,
                     "port": u.port or 5432,
                     "database": (u.path or "/postgres").lstrip("/"),
                     "user": unquote(u.username or "postgres"),
                     "password": unquote(u.password or ""),
-                    "ssl_context": True if ("render.com" in (u.hostname or "") or "sslmode=require" in db_url) else None,
+                    "ssl_context": True if needs_ssl else None,
                 }
                 conn = self._pg_connect()
                 cur = conn.cursor()
@@ -206,6 +213,12 @@ class _PersistentCloudAdapter:
             snap = self._fs_client.collection("stockai_users").document(doc_id).get()
             if snap.exists:
                 return snap.to_dict()
+            for field, val in (("email", clean), ("phone", identifier.strip())):
+                if not val:
+                    continue
+                q_snaps = list(self._fs_client.collection("stockai_users").where(field, "==", val).limit(1).stream())
+                if q_snaps:
+                    return q_snaps[0].to_dict()
         return None
 
 
@@ -737,7 +750,31 @@ class UserPortfolioStore:
                 "SELECT * FROM users WHERE phone = ? OR login_id = ? LIMIT 1",
                 (phone, phone),
             ).fetchone()
+            if row is None:
+                row = self._restore_from_cloud(conn, phone)
             return self._serialize_user(row) if row is not None else None
+
+    def restore_user_phone(self, user_id: int, phone_raw: str, country_code: str = "+91") -> Dict[str, Any]:
+        phone = self.normalize_phone(phone_raw, country_code)
+        if not phone:
+            return {"error": "Invalid phone number."}
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                return {"error": "User not found.", "code": "USER_NOT_FOUND"}
+            conflict = conn.execute(
+                "SELECT id FROM users WHERE phone = ? AND id != ?",
+                (phone, user_id),
+            ).fetchone()
+            if conflict is not None:
+                return {"error": "Phone number is linked to another account."}
+            if not (row["phone"] or "").strip():
+                conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, user_id))
+                conn.commit()
+                row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                if row is not None:
+                    self._cloud.upsert_user(row)
+            return {"user": self._serialize_user(row)}
 
     def invalidate_otp(self, otp_id: int) -> None:
         with self._lock, self._connect() as conn:

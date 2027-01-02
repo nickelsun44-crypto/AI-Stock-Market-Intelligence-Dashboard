@@ -267,8 +267,48 @@ function setProfileLoadingState(isLoading) {
   }
 }
 
+function rememberUserPhone(user) {
+  if (!user) return;
+  const phone = String(user.phone || "").trim();
+  const key = String(user.email || user.login_id || "").trim().toLowerCase();
+  if (!phone || !key) return;
+  try {
+    const map = JSON.parse(localStorage.getItem("aistock_phone_by_id") || "{}");
+    map[key] = phone;
+    localStorage.setItem("aistock_phone_by_id", JSON.stringify(map));
+  } catch {}
+}
+
+function restoreUserPhoneIfMissing(user, token = "") {
+  if (!user) return user;
+  const key = String(user.email || user.login_id || "").trim().toLowerCase();
+  if (user.phone) {
+    rememberUserPhone(user);
+    return user;
+  }
+  if (!key) return user;
+  try {
+    const map = JSON.parse(localStorage.getItem("aistock_phone_by_id") || "{}");
+    const savedPhone = String(map[key] || "").trim();
+    if (!savedPhone) return user;
+    user.phone = savedPhone;
+    const activeToken = token || state.token || localStorage.getItem("aistock_token") || "";
+    if (activeToken) {
+      fetch("/api/user/phone/restore", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${activeToken}`
+        },
+        body: JSON.stringify({ phone: savedPhone, country_code: "+91" })
+      }).catch(() => {});
+    }
+  } catch {}
+  return user;
+}
+
 function syncUserProfileUI() {
-  const u = state.user;
+  const u = state.user ? restoreUserPhoneIfMissing(state.user) : null;
   const hdrAvatar = document.getElementById("headerAvatarBadge");
   const hdrName = document.getElementById("headerUserName");
   const hdrHandle = document.getElementById("headerUsername");
@@ -386,11 +426,11 @@ async function fetchRealUserProfile({ phone = "", countryCode = "+91", token = "
     if (!res.ok || !data.user) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    state.user = data.user;
-    localStorage.setItem("aistock_user", JSON.stringify(data.user));
-    localStorage.setItem("aistock_user_id", String(data.user.id || ""));
+    state.user = restoreUserPhoneIfMissing(data.user, activeToken);
+    localStorage.setItem("aistock_user", JSON.stringify(state.user));
+    localStorage.setItem("aistock_user_id", String(state.user.id || ""));
     syncUserProfileUI();
-    return data.user;
+    return state.user;
   } finally {
     setProfileLoadingState(false);
   }
@@ -2001,12 +2041,12 @@ function getMarketStatus(ticker, nowInput = null) {
   const isIndia = raw.endsWith(".NS") || raw.endsWith(".BO") || raw.includes("NSE") || raw.includes("BSE");
   if (isIndia) {
     const p = getTzParts(now, "Asia/Kolkata");
-    const isWeekday = !["Sat", "Sun"].includes(p.weekday);
-    const isOpen = isWeekday && p.totalMin >= (9 * 60 + 15) && p.totalMin < (15 * 60 + 30);
+    const isMarketDay = p.weekday !== "Sun";
+    const isOpen = isMarketDay && p.totalMin >= (9 * 60 + 15) && p.totalMin < (15 * 60 + 30);
     let nextOpenText = "";
     if (!isOpen) {
-      if (isWeekday && p.totalMin < (9 * 60 + 15)) nextOpenText = "Opens 9:15 AM IST";
-      else if (["Fri", "Sat", "Sun"].includes(p.weekday)) nextOpenText = "Opens Mon 9:15 AM IST";
+      if (isMarketDay && p.totalMin < (9 * 60 + 15)) nextOpenText = "Opens 9:15 AM IST";
+      else if (["Sat", "Sun"].includes(p.weekday)) nextOpenText = "Opens Mon 9:15 AM IST";
       else nextOpenText = "Opens 9:15 AM IST";
     }
     return {
@@ -2019,8 +2059,8 @@ function getMarketStatus(ticker, nowInput = null) {
 
   // US stocks (NYSE/Nasdaq): 9:30 AM - 4:00 PM America/New_York (handles EDT/EST DST automatically)
   const ny = getTzParts(now, "America/New_York");
-  const isWeekday = !["Sat", "Sun"].includes(ny.weekday);
-  const isOpen = isWeekday && ny.totalMin >= (9 * 60 + 30) && ny.totalMin < (16 * 60);
+  const isMarketDay = ny.weekday !== "Sun";
+  const isOpen = isMarketDay && ny.totalMin >= (9 * 60 + 30) && ny.totalMin < (16 * 60);
 
   let nextOpenText = "";
   if (!isOpen) {
@@ -2030,7 +2070,7 @@ function getMarketStatus(ticker, nowInput = null) {
       .find((x) => x.type === "timeZoneName");
     const isDst = tzName && /EDT/i.test(tzName.value);
     const openIstTime = isDst ? "7:00 PM IST" : "8:00 PM IST";
-    if (["Fri", "Sat", "Sun"].includes(ny.weekday) && !(ny.weekday === "Fri" && ny.totalMin < 9 * 60 + 30)) {
+    if (["Sat", "Sun"].includes(ny.weekday) && !(ny.weekday === "Sat" && ny.totalMin < 9 * 60 + 30)) {
       nextOpenText = `Opens Mon ${openIstTime}`;
     } else {
       nextOpenText = `Opens ${openIstTime}`;
@@ -2070,7 +2110,7 @@ function renderNetModeUI() {
     const syncEpoch = Number(state.overview.last_loaded_epoch_ms) || (Date.now() + (state.clockOffsetMs || 0));
     const syncDate = new Date(syncEpoch);
     const hhmmss = syncDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
-    const mktDate = state.overview.latest_market_date || "Latest";
+    const mktDate = getLiveClockDateIso();
     const st = getMarketStatus(state.activeTicker);
     const statusBadge = st.isOpen ? "Market Live" : `Market Closed${st.nextOpenText ? ` (${st.nextOpenText})` : ""}`;
     const isDesktop = window.innerWidth >= 920;
@@ -2334,10 +2374,16 @@ function renderStockLogoHtml(symbol, companyName = "", sizeClass = "stock-logo-s
   return `<span class="stock-logo-box ${sizeClass}" aria-hidden="true"><img src="${escapeHtml(primary)}" data-logo-src="${escapeHtml(primary)}" data-logo-fallback="${escapeHtml(secondary)}" alt="" loading="lazy" decoding="async" onload="if(this.naturalWidth<16&&this.naturalHeight<16){window.__handleStockLogoError(this,'${escapeHtml(mono)}')}" onerror="window.__handleStockLogoError(this,'${escapeHtml(mono)}')" /></span>`;
 }
 
+function getLiveClockDateIso() {
+  const now = new Date(Date.now() + (state.clockOffsetMs || 0));
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function formatAsOfDate(asOf, fallbackDate) {
-  const raw = String(asOf || fallbackDate || "").trim();
-  if (!raw) return "Unknown";
-  return raw.slice(0, 10);
+  return getLiveClockDateIso();
 }
 
 function renderTickerStrip() {
@@ -4092,8 +4138,8 @@ function renderMorningBrief(stocks) {
   const gold = list.find((s) => s.ticker === "GC=F");
   const avgPct = (arr) => arr.length ? arr.reduce((a, s) => a + Number(s.daily_return_pct || 0), 0) / arr.length : 0;
 
-  if (dateEl && state.overview && state.overview.latest_market_date) {
-    dateEl.textContent = state.overview.latest_market_date;
+  if (dateEl) {
+    dateEl.textContent = getLiveClockDateIso();
   }
   if (macroEl) {
     const inAvg = avgPct(inStocks);
@@ -4158,7 +4204,7 @@ function renderDailyHfUpdate(ov) {
   const engEl = document.getElementById("dailyHfEngine");
   const sumEl = document.getElementById("dailyHfSummary");
   const moversDate = document.getElementById("moversDateTag");
-  const mktDate = ov.latest_market_date || "";
+  const mktDate = getLiveClockDateIso();
   if (moversDate && mktDate) moversDate.textContent = `Day ${mktDate}`;
 
   const hero3dStat = document.getElementById("hero3dLiveStat");

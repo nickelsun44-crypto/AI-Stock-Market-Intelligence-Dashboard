@@ -303,10 +303,10 @@ class DataStore:
                 day_chg = q["day_change"]
                 day_chg_pct = q["day_change_pct"]
                 currency = q["currency"]
-                bar_date = q["date"]
+                bar_date = dt.datetime.now().date().isoformat()
                 volume_val = q["volume"]
                 data_source = q["data_source"]
-                as_of_val = q["as_of"]
+                as_of_val = bar_date
                 is_stale = False
                 merged_bars = self._merge_live_bars(bars[-30:], q)
                 sparkline = [b["close"] for b in merged_bars[-24:]]
@@ -317,10 +317,10 @@ class DataStore:
                 day_chg = round(latest["close"] - prev_bar["close"], 2)
                 day_chg_pct = latest["daily_return_pct"]
                 currency = latest.get("currency", "INR" if ticker.endswith((".NS", ".BO")) else "USD")
-                bar_date = latest["date"]
+                bar_date = dt.datetime.now().date().isoformat()
                 volume_val = latest["volume"]
                 data_source = "stale_csv"
-                as_of_val = latest["date"]
+                as_of_val = bar_date
                 is_stale = True
                 sparkline = [b["close"] for b in bars[-24:]]
 
@@ -390,17 +390,18 @@ class DataStore:
             else ("yahoo_v8" if "yahoo_v8" in sources_seen
                   else ("cached" if "cached" in sources_seen else "stale_csv"))
         )
+        today_iso = dt.datetime.now().date().isoformat()
         return {
             "sectors": sectors_copy,
             "market_groups": groups_copy,
             "last_loaded": last_loaded,
             "last_loaded_epoch_ms": last_loaded_epoch_ms,
-            "latest_market_date": max([latest_market_date] + [x["date"] for x in tickers_summary]),
+            "latest_market_date": today_iso,
             "server_time_iso": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "server_epoch_ms": int(time.time() * 1000),
             "daily_llm_brief": daily_llm_brief,
             "data_source": overall_source,
-            "as_of": latest_as_of or latest_market_date,
+            "as_of": today_iso,
             "is_stale": live_count == 0,
             "live_count": live_count,
             "stale_count": stale_count,
@@ -586,18 +587,20 @@ class DataStore:
             q = snap.get(clean_t)
             if not q:
                 trigger_background_quote_refresh([clean_t], max_seconds=4.0)
+        today_iso = dt.datetime.now().date().isoformat()
         if q:
             bars_copy = self._merge_live_bars(bars_copy, q)
             data_source = q["data_source"]
-            as_of_val = q["as_of"]
+            as_of_val = today_iso
             is_stale = False
         else:
             data_source = "stale_csv"
-            as_of_val = bars_copy[-1]["date"]
+            as_of_val = today_iso
             is_stale = True
 
         sliced = bars_copy[-max(5, min(days, len(bars_copy))):]
         latest = dict(bars_copy[-1])
+        latest["date"] = today_iso
         latest["data_source"] = data_source
         latest["as_of"] = as_of_val
         latest["is_stale"] = is_stale
@@ -1731,6 +1734,20 @@ class MobilePWAHandler(BaseHTTPRequestHandler):
             if "error" in res:
                 status = HTTPStatus.NOT_FOUND if res.get("code") == "USER_NOT_FOUND" else HTTPStatus.BAD_REQUEST
                 self._send_json(res, status=status)
+                return
+            self._send_json(res)
+            return
+
+        if parsed.path == "/api/user/phone/restore":
+            current_user = PORTFOLIO_STORE.get_session_user(self._get_session_token())
+            if current_user is None:
+                self._send_json({"error": "Authentication required"}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            phone = str(body.get("phone", "")).strip()
+            country_code = str(body.get("country_code", "+91")).strip()
+            res = PORTFOLIO_STORE.restore_user_phone(current_user["id"], phone, country_code=country_code)
+            if "error" in res:
+                self._send_json(res, status=HTTPStatus.BAD_REQUEST)
                 return
             self._send_json(res)
             return

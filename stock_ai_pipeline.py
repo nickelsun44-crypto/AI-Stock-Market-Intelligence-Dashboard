@@ -533,8 +533,8 @@ def _build_quote_record(
         "daily_return_pct": day_change_pct,
         "volume": int(last_bar.get("volume") or 0),
         "currency": _currency_for_ticker(ticker),
-        "date": str(last_bar["date"]),
-        "as_of": as_of_iso or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "date": dt.datetime.now().date().isoformat(),
+        "as_of": dt.datetime.now().date().isoformat(),
         "data_source": data_source,
         "is_stale": False,
         "recent_bars": [
