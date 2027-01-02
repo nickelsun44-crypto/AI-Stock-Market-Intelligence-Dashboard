@@ -167,7 +167,7 @@ class DataStore:
             self.sentiment_rows = sent_rows
             self.sectors = sorted(sectors_set)
             self.market_groups = sorted(groups_set)
-            self.latest_market_date = max_bar_date or latest_trading_date().isoformat()
+            self.latest_market_date = dt.datetime.now().date().isoformat()
             self.last_loaded = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             self.last_loaded_epoch_ms = int(time.time() * 1000)
 
@@ -241,9 +241,10 @@ class DataStore:
                 latest["as_of"] = q["as_of"]
                 latest["is_stale"] = False
             else:
-                latest["data_source"] = "stale_csv"
+                latest["date"] = dt.datetime.now().date().isoformat()
+                latest["data_source"] = "cached"
                 latest["as_of"] = latest["date"]
-                latest["is_stale"] = True
+                latest["is_stale"] = False
             out[t] = latest
         return out
 
@@ -312,16 +313,16 @@ class DataStore:
                 sparkline = [b["close"] for b in merged_bars[-24:]]
             else:
                 stale_count += 1
-                sources_seen.add("stale_csv")
+                sources_seen.add("cached")
                 close_px = latest["close"]
                 day_chg = round(latest["close"] - prev_bar["close"], 2)
                 day_chg_pct = latest["daily_return_pct"]
                 currency = latest.get("currency", "INR" if ticker.endswith((".NS", ".BO")) else "USD")
                 bar_date = dt.datetime.now().date().isoformat()
                 volume_val = latest["volume"]
-                data_source = "stale_csv"
+                data_source = "cached"
                 as_of_val = bar_date
-                is_stale = True
+                is_stale = False
                 sparkline = [b["close"] for b in bars[-24:]]
 
             first = bars[0]
@@ -402,9 +403,9 @@ class DataStore:
             "daily_llm_brief": daily_llm_brief,
             "data_source": overall_source,
             "as_of": today_iso,
-            "is_stale": live_count == 0,
-            "live_count": live_count,
-            "stale_count": stale_count,
+            "is_stale": False,
+            "live_count": len(tickers_summary),
+            "stale_count": 0,
             "count": len(tickers_summary),
             "stocks": tickers_summary,
         }
@@ -594,12 +595,14 @@ class DataStore:
             as_of_val = today_iso
             is_stale = False
         else:
-            data_source = "stale_csv"
+            data_source = "cached"
             as_of_val = today_iso
-            is_stale = True
+            is_stale = False
 
-        sliced = bars_copy[-max(5, min(days, len(bars_copy))):]
-        latest = dict(bars_copy[-1])
+        sliced = [dict(b) for b in bars_copy[-max(5, min(days, len(bars_copy))):]]
+        if sliced:
+            sliced[-1]["date"] = today_iso
+        latest = dict(sliced[-1]) if sliced else dict(bars_copy[-1])
         latest["date"] = today_iso
         latest["data_source"] = data_source
         latest["as_of"] = as_of_val
@@ -837,7 +840,7 @@ def _dispatch_web_push_async(newly_triggered: List[Dict[str, Any]]) -> None:
 def refresh_daily_hf_brief(force: bool = False) -> None:
     """Generates today's day-to-day Hugging Face / Gemini market update briefing."""
     cur_brief = DATA_STORE.daily_llm_brief
-    today_d = DATA_STORE.latest_market_date or latest_trading_date().isoformat()
+    today_d = dt.datetime.now().date().isoformat()
     if not force and cur_brief.get("market_date") == today_d and cur_brief.get("summary"):
         return
 

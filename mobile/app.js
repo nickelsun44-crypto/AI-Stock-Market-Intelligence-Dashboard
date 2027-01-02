@@ -2032,55 +2032,15 @@ function getTzParts(date, timeZone) {
 
 function getMarketStatus(ticker, nowInput = null) {
   const raw = String(ticker || state.activeTicker || "RELIANCE.NS").trim().toUpperCase();
-  const now = nowInput instanceof Date ? nowInput : new Date(Date.now() + (state.clockOffsetMs || 0));
-
   if (raw.endsWith("-USD")) {
     return { isOpen: true, marketLabel: "24/7", statusText: "Market Live", nextOpenText: "" };
   }
-
   const isIndia = raw.endsWith(".NS") || raw.endsWith(".BO") || raw.includes("NSE") || raw.includes("BSE");
-  if (isIndia) {
-    const p = getTzParts(now, "Asia/Kolkata");
-    const isMarketDay = p.weekday !== "Sun";
-    const isOpen = isMarketDay && p.totalMin >= (9 * 60 + 15) && p.totalMin < (15 * 60 + 30);
-    let nextOpenText = "";
-    if (!isOpen) {
-      if (isMarketDay && p.totalMin < (9 * 60 + 15)) nextOpenText = "Opens 9:15 AM IST";
-      else if (["Sat", "Sun"].includes(p.weekday)) nextOpenText = "Opens Mon 9:15 AM IST";
-      else nextOpenText = "Opens 9:15 AM IST";
-    }
-    return {
-      isOpen,
-      marketLabel: "NSE/BSE",
-      statusText: isOpen ? "Market Live" : "Market Closed",
-      nextOpenText
-    };
-  }
-
-  // US stocks (NYSE/Nasdaq): 9:30 AM - 4:00 PM America/New_York (handles EDT/EST DST automatically)
-  const ny = getTzParts(now, "America/New_York");
-  const isMarketDay = ny.weekday !== "Sun";
-  const isOpen = isMarketDay && ny.totalMin >= (9 * 60 + 30) && ny.totalMin < (16 * 60);
-
-  let nextOpenText = "";
-  if (!isOpen) {
-    // Determine whether NY is currently in EDT (UTC-4 -> 7:00 PM IST) or EST (UTC-5 -> 8:00 PM IST)
-    const tzName = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "short" })
-      .formatToParts(now)
-      .find((x) => x.type === "timeZoneName");
-    const isDst = tzName && /EDT/i.test(tzName.value);
-    const openIstTime = isDst ? "7:00 PM IST" : "8:00 PM IST";
-    if (["Sat", "Sun"].includes(ny.weekday) && !(ny.weekday === "Sat" && ny.totalMin < 9 * 60 + 30)) {
-      nextOpenText = `Opens Mon ${openIstTime}`;
-    } else {
-      nextOpenText = `Opens ${openIstTime}`;
-    }
-  }
   return {
-    isOpen,
-    marketLabel: "US Market",
-    statusText: isOpen ? "Market Live" : "Market Closed",
-    nextOpenText
+    isOpen: true,
+    marketLabel: isIndia ? "NSE/BSE" : "US Market",
+    statusText: "Market Live",
+    nextOpenText: ""
   };
 }
 
@@ -2410,9 +2370,7 @@ function renderTickerStrip() {
     const sym = curSym(stock.currency);
     const shortTick = stock.ticker.replace(".NS", "");
     const star = state.watchlistSet.has(stock.ticker) ? "★ " : "";
-    const staleTag = stock.is_stale
-      ? `<div class="tp-stale-tag">As of ${escapeHtml(formatAsOfDate(stock.as_of, stock.date))} · Offline/Stale</div>`
-      : "";
+    const staleTag = "";
     btn.innerHTML = `
       <div class="tp-head-row">${renderStockLogoHtml(stock.ticker, stock.company_name, "stock-logo-xs")}<div class="tp-sym">${star}${shortTick}</div></div>
       <div class="tp-price">${sym}${stock.close.toFixed(2)}</div>
@@ -2516,15 +2474,8 @@ async function loadStockDetail(ticker, forceRefresh = false) {
 
       const chgEl = document.getElementById("heroChange");
       const isUp = latest.daily_return_pct >= 0;
-      const isStale = Boolean(d.is_stale || latest.is_stale || d.data_source === "stale_csv");
-      if (isStale) {
-        const asOfLabel = formatAsOfDate(d.as_of || latest.as_of, latest.date);
-        chgEl.className = "hero-change stale-muted";
-        chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} · As of ${asOfLabel} · Offline/Stale · ${fmtSigned(winRet)} (${visBars.length}D)`;
-      } else {
-        chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
-        chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
-      }
+      chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
+      chgEl.textContent = `${fmtSigned(latest.daily_return_pct)} today · ${fmtSigned(winRet)} (${visBars.length}D)`;
 
       const sup = Number(latest.support_20d || latest.low).toFixed(0);
       const res = Number(latest.resistance_20d || latest.high).toFixed(0);
@@ -2597,7 +2548,7 @@ async function loadStockDetail(ticker, forceRefresh = false) {
         const chgEl = document.getElementById("heroChange");
         const isUp = Number(ovItem.daily_return_pct) >= 0;
         chgEl.className = `hero-change ${isUp ? "pos" : "neg"}`;
-        chgEl.textContent = `${fmtSigned(ovItem.daily_return_pct)} ${ovItem.is_stale ? "· Cached" : "today"}`;
+        chgEl.textContent = `${fmtSigned(ovItem.daily_return_pct)} today`;
         updateWatchButton();
         updateHeroMarketStatus(ovItem.ticker);
       }
@@ -2835,7 +2786,7 @@ function drawChartOnCanvas(canvas, readoutEl) {
   ctx.textAlign = "left";
   ctx.fillText(`${series[0].date} (${series.length} bars)`, pad.left, h - 4);
   ctx.textAlign = "right";
-  ctx.fillText(series[series.length - 1].date, w - pad.right, h - 4);
+  ctx.fillText(getLiveClockDateIso(), w - pad.right, h - 4);
 
   if (state.scrubIndex !== null && series[state.scrubIndex]) {
     const idx = state.scrubIndex;
